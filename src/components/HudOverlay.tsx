@@ -1,0 +1,889 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  CloudRain,
+  Coins,
+  FlaskConical,
+  Hand,
+  Heart,
+  Layers,
+  Leaf,
+  Moon,
+  PawPrint,
+  ScrollText,
+  Settings,
+  Shield,
+  Sparkles,
+  Store,
+  Sun,
+  Volume2,
+  VolumeX,
+  Wind,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { ensureSpritesLoaded, getLoadedSprite, subscribeSpritesLoaded } from '../game/assetLoader';
+import { CARD_ACTIONS, ELEMENT_META, TIER_META, WEATHER_META, WEAPON_META } from '../game/data';
+import { ComboCard, LiveHudSnapshot, PlayerSave, WeaponType, ZoneId } from '../game/types';
+import { CardSkillGlyph, WeaponGlyph } from './CardArt';
+import { PixelPortrait } from './PixelPortrait';
+
+interface HudOverlayProps {
+  hud: LiveHudSnapshot;
+  save: PlayerSave;
+  muted: boolean;
+  onToggleMute: () => void;
+  onOpenModal: (modal: 'deck' | 'pets' | 'shop' | 'blacksmith' | 'farm' | 'profile' | 'settings') => void;
+  onTeleportZone: (zone: ZoneId) => void;
+  onSetWeapon: (w: WeaponType) => void;
+  onAttack: () => void;
+  onManualCard: (slot: number) => void;
+  onDash: () => void;
+  onBlockStart: () => void;
+  onBlockEnd: () => void;
+  onThrowOrb: () => void;
+  onUsePotion: () => void;
+  onInteract: () => void;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onClaimQuest: (questId: string) => void;
+  onJoystick: (x: number, y: number) => void;
+}
+
+const ZONE_LABELS: Record<ZoneId, string> = {
+  town: 'Thị Trấn',
+  farm: 'Nông Trại',
+  forest: 'Rừng Săn',
+};
+
+const MODE_LABELS = {
+  auto_combo: '1 nút',
+  manual: 'Đánh tay',
+  rhythm: 'Canh nhịp',
+};
+
+function MiniHeroBadge({ tint }: { tint: string }) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    ensureSpritesLoaded();
+    return subscribeSpritesLoaded(() => setTick((t) => t + 1));
+  }, []);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, 56, 56);
+    const grad = ctx.createRadialGradient(28, 30, 3, 28, 30, 26);
+    grad.addColorStop(0, `${tint}55`);
+    grad.addColorStop(1, `${tint}00`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 56, 56);
+    const sp = getLoadedSprite('hero');
+    if (sp) {
+      const ratio = Math.min(48 / sp.width, 48 / sp.height);
+      const dw = Math.round(sp.width * ratio);
+      const dh = Math.round(sp.height * ratio);
+      ctx.drawImage(sp, Math.round((56 - dw) / 2), Math.round((56 - dh) / 2), dw, dh);
+    }
+  }, [tint, tick]);
+
+  return (
+    <canvas
+      ref={ref}
+      width={56}
+      height={56}
+      className="h-11 w-11 shrink-0"
+      style={{ imageRendering: 'pixelated' }}
+      aria-hidden="true"
+    />
+  );
+}
+
+export function HudOverlay({
+  hud,
+  save,
+  muted,
+  onToggleMute,
+  onOpenModal,
+  onTeleportZone,
+  onSetWeapon,
+  onAttack,
+  onManualCard,
+  onDash,
+  onBlockStart,
+  onBlockEnd,
+  onThrowOrb,
+  onUsePotion,
+  onInteract,
+  onZoomIn,
+  onZoomOut,
+  onClaimQuest,
+  onJoystick,
+}: HudOverlayProps) {
+  const [showQuests, setShowQuests] = useState(false);
+  const joyBaseRef = useRef<HTMLDivElement | null>(null);
+  const cardStripRef = useRef<HTMLDivElement | null>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+  const [joyKnob, setJoyKnob] = useState({ x: 0, y: 0 });
+
+  const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
+  const stamPct = Math.max(0, Math.min(100, (hud.stamina / Math.max(1, hud.maxStamina)) * 100));
+  const xpPct = Math.max(0, Math.min(100, (hud.xp / Math.max(1, hud.xpNext)) * 100));
+  const isEvening = hud.timeOfDay >= 0.65 && hud.timeOfDay < 0.92;
+  const readyQuests = hud.dailyQuests.filter((q) => !q.claimed && q.progress >= q.target).length;
+
+  // HP damage lag bar
+  const [hpTrail, setHpTrail] = useState(hpPct);
+  useEffect(() => {
+    if (hpPct >= hpTrail) {
+      setHpTrail(hpPct);
+      return;
+    }
+    const timer = window.setTimeout(() => setHpTrail(hpPct), 140);
+    return () => window.clearTimeout(timer);
+  }, [hpPct, hpTrail]);
+
+  // Currency pop animations when values increase
+  const prevResRef = useRef({ gold: hud.gold, dust: hud.dust, orbs: hud.heartOrbs, potions: hud.potions });
+  const [popKeys, setPopKeys] = useState({ gold: 0, dust: 0, orbs: 0, potions: 0 });
+  useEffect(() => {
+    const prev = prevResRef.current;
+    const next = { ...popKeys };
+    let changed = false;
+    if (hud.gold > prev.gold) { next.gold += 1; changed = true; }
+    if (hud.dust > prev.dust) { next.dust += 1; changed = true; }
+    if (hud.heartOrbs > prev.orbs) { next.orbs += 1; changed = true; }
+    if (hud.potions > prev.potions) { next.potions += 1; changed = true; }
+    prevResRef.current = { gold: hud.gold, dust: hud.dust, orbs: hud.heartOrbs, potions: hud.potions };
+    if (changed) setPopKeys(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud.gold, hud.dust, hud.heartOrbs, hud.potions]);
+
+  // Fired card slot flash/bounce
+  const lastFiredRef = useRef(hud.lastCardFiredAt);
+  const [firedFlash, setFiredFlash] = useState<{ slot: number; key: number } | null>(null);
+  useEffect(() => {
+    if (hud.lastCardFiredAt > 0 && hud.lastCardFiredAt !== lastFiredRef.current && hud.lastCardSlot >= 0) {
+      lastFiredRef.current = hud.lastCardFiredAt;
+      const nextKey = Date.now();
+      setFiredFlash({ slot: hud.lastCardSlot, key: nextKey });
+      const timer = window.setTimeout(() => {
+        setFiredFlash((curr) => (curr && curr.key === nextKey ? null : curr));
+      }, 260);
+      return () => window.clearTimeout(timer);
+    }
+    lastFiredRef.current = hud.lastCardFiredAt;
+  }, [hud.lastCardFiredAt, hud.lastCardSlot]);
+
+  // Hurt shake retrigger on each incoming hit without remounting the portrait canvas
+  const prevHurtRef = useRef(0);
+  const [isHurtShaking, setIsHurtShaking] = useState(false);
+  useEffect(() => {
+    if (hud.hurtFlash > 0.7 && hud.hurtFlash > prevHurtRef.current + 0.15) {
+      setIsHurtShaking(false);
+      const raf = window.requestAnimationFrame(() => setIsHurtShaking(true));
+      const timer = window.setTimeout(() => setIsHurtShaking(false), 280);
+      prevHurtRef.current = hud.hurtFlash;
+      return () => {
+        window.cancelAnimationFrame(raf);
+        window.clearTimeout(timer);
+      };
+    }
+    prevHurtRef.current = hud.hurtFlash;
+  }, [hud.hurtFlash]);
+
+  const updateStripOverflow = () => {
+    const el = cardStripRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  };
+
+  useEffect(() => {
+    updateStripOverflow();
+    window.addEventListener('resize', updateStripOverflow);
+    return () => window.removeEventListener('resize', updateStripOverflow);
+  }, [hud.comboSlotCount, save.cards.length]);
+
+  const scrollStrip = (dir: -1 | 1) => {
+    const el = cardStripRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * 180, behavior: 'smooth' });
+  };
+
+  const handleJoyMove = (clientX: number, clientY: number) => {
+    const el = joyBaseRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const maxR = 28;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxR) {
+      dx = (dx / dist) * maxR;
+      dy = (dy / dist) * maxR;
+    }
+    setJoyKnob({ x: dx, y: dy });
+    onJoystick(dx / maxR, dy / maxR);
+  };
+  const resetJoy = () => {
+    setJoyKnob({ x: 0, y: 0 });
+    onJoystick(0, 0);
+  };
+
+  const preset = save.presets[save.activePreset];
+  const equippedSlots: Array<{ slot: number; card: ComboCard | null }> = [];
+  for (let i = 0; i < hud.comboSlotCount; i += 1) {
+    const uid = preset[i];
+    const card = uid ? save.cards.find((c) => c.uid === uid) ?? null : null;
+    equippedSlots.push({ slot: i, card });
+  }
+
+  return (
+    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-2.5 md:p-3.5">
+      {/* Low-HP Pulsing Red Edge Vignette */}
+      {hpPct <= 25 && hud.hp > 0 && (
+        <div
+          className="rpg-low-hp-pulse pointer-events-none fixed inset-0 -z-10 bg-[radial-gradient(circle,transparent_48%,rgba(196,26,22,0.72)_100%)]"
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Damage Impact Red Edge Flash */}
+      {hud.hurtFlash > 0.02 && (
+        <div
+          className="pointer-events-none fixed inset-0 -z-10 bg-[radial-gradient(circle,transparent_40%,rgba(220,38,28,0.82)_100%)]"
+          style={{ opacity: Math.min(0.85, hud.hurtFlash * 0.8) }}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Floating Hit Combo Counter (right-center margin) */}
+      {hud.hitCombo >= 2 && (
+        <div
+          key={hud.hitCombo}
+          className={`rpg-pop pointer-events-none fixed top-1/2 right-3 -translate-y-1/2 text-right select-none sm:right-5 ${
+            hud.hitCombo >= 20
+              ? 'text-[#FF8552] drop-shadow-[0_0_14px_rgba(255,110,48,0.85)]'
+              : hud.hitCombo >= 10
+                ? 'text-[#FFD166] drop-shadow-[0_0_12px_rgba(255,209,102,0.78)]'
+                : 'text-[#FFF2CC] drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)]'
+          }`}
+          aria-live="polite"
+        >
+          <div className="font-display text-3xl font-black leading-none tracking-tight tabular-nums sm:text-4xl">
+            ×{hud.hitCombo}
+          </div>
+          <div className="text-[10px] font-extrabold tracking-widest uppercase">HIT</div>
+        </div>
+      )}
+
+      {/* Top Bar */}
+      <div className="flex items-start justify-between gap-2">
+        {/* Top-left Hero Identity Frame */}
+        <div className="relative pointer-events-auto">
+          <div
+            className={`rpg-wood-panel rpg-gold-trim rounded-xl p-2 text-[#FFF6E0] ${
+              isHurtShaking ? 'rpg-hurt-shake' : ''
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {/* Hero Portrait button -> opens Profile */}
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onOpenModal('profile')}
+                  className="rpg-parchment flex h-12 w-12 items-center justify-center rounded-lg transition-transform hover:scale-105"
+                  title={`${hud.heroName} — Bấm xem Hồ sơ & Chỉ số`}
+                >
+                  <MiniHeroBadge tint={hud.heroTint} />
+                </button>
+                {hud.activePet && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenModal('pets')}
+                    className="absolute -right-1.5 -bottom-1.5 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#E5B44C] bg-[#3B2518] shadow-md transition-transform hover:scale-110"
+                    title={`Pet: ${hud.activePet.nickname} (Lv.${hud.activePet.level})`}
+                  >
+                    <PixelPortrait species={hud.activePet.species} tamed size={18} />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-col">
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => onOpenModal('profile')}
+                    className="max-w-[92px] truncate font-extrabold text-[#FFE082] hover:underline"
+                    title="Mở hồ sơ nhân vật"
+                  >
+                    {hud.heroName}
+                  </button>
+                  <span className="font-bold text-[#F0E2C4] tabular-nums">Lv.{hud.level}</span>
+                  <span aria-hidden="true" className="hidden text-[#D9A74A]/50 sm:inline">·</span>
+                  <span className="hidden text-[#F0E2C4] tabular-nums sm:inline">N{hud.dayCount}</span>
+                  {hud.weather === 'rain' ? (
+                    <CloudRain className="h-3.5 w-3.5 text-[#9ECBFF]" aria-hidden="true" />
+                  ) : hud.weather === 'autumn' ? (
+                    <Leaf className="h-3.5 w-3.5 text-[#FF9B54]" aria-hidden="true" />
+                  ) : isEvening ? (
+                    <Moon className="h-3.5 w-3.5 text-[#9ECBFF]" aria-hidden="true" />
+                  ) : (
+                    <Sun className="h-3.5 w-3.5 text-[#FFD87A]" aria-hidden="true" />
+                  )}
+                  <span className="hidden text-[10px] text-[#E5D4B2]/85 lg:inline">
+                    {WEATHER_META[hud.weather].label}
+                  </span>
+                </div>
+
+                {/* HP Bar with trailing damage lag bar */}
+                <div className="rpg-bar-track relative mt-1 h-3.5 w-36 overflow-hidden rounded-md sm:w-44">
+                  <div
+                    className="absolute inset-y-0 left-0 bg-[#FFD591]/85 transition-all duration-500 ease-out"
+                    style={{ width: `${hpTrail}%` }}
+                  />
+                  <div
+                    className="relative h-full bg-gradient-to-b from-[#FF8B73] via-[#E24E3E] to-[#B63226] transition-all duration-150"
+                    style={{ width: `${hpPct}%` }}
+                  />
+                  <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-[9px] font-bold text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)] tabular-nums">
+                    {hud.hp} / {hud.maxHp} HP
+                  </span>
+                </div>
+
+                {/* Stamina Bar */}
+                <div
+                  className="rpg-bar-track relative mt-1 h-2 w-36 overflow-hidden rounded-md sm:w-44"
+                  title={`Thể lực: ${hud.stamina}/${hud.maxStamina}`}
+                >
+                  <div
+                    className="h-full bg-gradient-to-b from-[#8CE6E6] to-[#3B9EA8] transition-all duration-100"
+                    style={{ width: `${stamPct}%` }}
+                  />
+                  <span className="pointer-events-none absolute inset-0 hidden items-center justify-end pr-1 text-[8px] font-bold text-[#0F2A2D] sm:flex tabular-nums">
+                    {hud.stamina}
+                  </span>
+                </div>
+
+                {/* XP Bar */}
+                <div
+                  className="relative mt-1 h-1.5 w-36 overflow-hidden rounded-full bg-[#1C120C] sm:w-44"
+                  title={`XP: ${hud.xp}/${hud.xpNext}`}
+                >
+                  <div
+                    className="h-full bg-gradient-to-r from-[#E6AA35] to-[#FFE885]"
+                    style={{ width: `${xpPct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Currency row */}
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-[#D9A74A]/25 pt-1 text-[10px] font-semibold tabular-nums sm:text-[11px]">
+              <span
+                key={`g-${popKeys.gold}`}
+                className={`inline-flex items-center gap-1 text-[#FFE082] ${popKeys.gold > 0 ? 'rpg-pop' : ''}`}
+                title="Vàng"
+              >
+                <Coins className="h-3 w-3" aria-hidden="true" />{hud.gold}
+              </span>
+              <span
+                key={`d-${popKeys.dust}`}
+                className={`inline-flex items-center gap-1 text-[#DFB8FF] ${popKeys.dust > 0 ? 'rpg-pop' : ''}`}
+                title="Bụi cường hóa"
+              >
+                <Sparkles className="h-3 w-3" aria-hidden="true" />{hud.dust}
+              </span>
+              <span
+                key={`o-${popKeys.orbs}`}
+                className={`inline-flex items-center gap-1 text-[#FFB0CB] ${popKeys.orbs > 0 ? 'rpg-pop' : ''}`}
+                title="Tinh Thể Tim"
+              >
+                <Heart className="h-3 w-3 fill-current" aria-hidden="true" />{hud.heartOrbs}
+              </span>
+              <span
+                key={`p-${popKeys.potions}`}
+                className={`inline-flex items-center gap-1 text-[#9CF0A6] ${popKeys.potions > 0 ? 'rpg-pop' : ''}`}
+                title="Thuốc hồi máu"
+              >
+                <FlaskConical className="h-3 w-3" aria-hidden="true" />{hud.potions}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowQuests((v) => !v)}
+                className={`ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
+                  readyQuests > 0 ? 'rpg-btn-gold' : 'text-[#FFE082] hover:bg-white/10'
+                }`}
+                title="Nhiệm vụ ngày"
+              >
+                <ScrollText className="h-3 w-3" aria-hidden="true" />
+                NV{readyQuests > 0 ? ` (${readyQuests})` : ''}
+              </button>
+            </div>
+          </div>
+
+          {/* Active Hero Buff / Status Chips */}
+          {(hud.parryBuff || hud.invulnActive || hud.blocking || hud.fishingState === 'bite') && (
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {hud.parryBuff && (
+                <span className="rounded-md border border-[#FFD166] bg-[#5C3A09]/95 px-2 py-0.5 text-[10px] font-bold text-[#FFE885]">
+                  Đỡ chuẩn +50%
+                </span>
+              )}
+              {hud.blocking && (
+                <span className="rounded-md border border-[#7EC4FF] bg-[#16344F]/95 px-2 py-0.5 text-[10px] font-bold text-[#B8E0FF]">
+                  Đang đỡ
+                </span>
+              )}
+              {hud.invulnActive && !hud.blocking && (
+                <span className="rounded-md border border-white/50 bg-[#2C1F17]/90 px-2 py-0.5 text-[10px] font-bold text-[#FFF6E0]">
+                  Bất tử
+                </span>
+              )}
+              {hud.fishingState === 'bite' && (
+                <span className="animate-pulse rounded-md border border-[#FFD166] bg-[#5C3A09]/95 px-2 py-0.5 text-[10px] font-bold text-[#FFE885]">
+                  Cá cắn câu!!
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Floating Daily Quest Panel (does NOT push main frame height!) */}
+          {showQuests && (
+            <div className="rpg-wood-panel rpg-gold-trim absolute top-full left-0 z-30 mt-2 w-64 space-y-1.5 rounded-xl p-2.5 text-[#FFF6E0]">
+              <div className="flex items-center justify-between border-b border-[#D9A74A]/25 pb-1 text-[11px] font-bold text-[#FFE082]">
+                <span>Nhiệm vụ Ngày {hud.dayCount}</span>
+                <button
+                  type="button"
+                  onClick={() => setShowQuests(false)}
+                  className="text-[10px] text-[#E5D4B2] hover:text-white"
+                >
+                  Ẩn
+                </button>
+              </div>
+              {hud.dailyQuests.map((q) => {
+                const done = q.progress >= q.target;
+                const pct = Math.min(100, (q.progress / Math.max(1, q.target)) * 100);
+                return (
+                  <div
+                    key={q.id}
+                    className="rounded-lg bg-[#2A190F]/85 px-2.5 py-1.5 text-[10px]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className={`truncate font-semibold ${q.claimed ? 'text-[#B5A082] line-through' : 'text-[#FFF6E0]'}`}>
+                        {q.title}
+                      </p>
+                      {done && !q.claimed && (
+                        <button
+                          type="button"
+                          onClick={() => onClaimQuest(q.id)}
+                          className="rpg-btn-gold shrink-0 rounded px-2 py-0.5 text-[9px] font-bold"
+                        >
+                          Nhận
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#140C07]">
+                      <div
+                        className={`h-full transition-all ${q.claimed ? 'bg-[#74D176]/60' : 'bg-[#FFD166]'}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <p className="mt-0.5 text-[9px] text-[#E5D4B2]/80 tabular-nums">
+                      {q.progress}/{q.target} · +{q.rewardGold}v +{q.rewardDust} bụi +{q.rewardOrbs}♥
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Top-center: Zone Switcher + Pinned Boss Bar + Pinned Toast */}
+        <div className="pointer-events-none flex flex-col items-center gap-1.5">
+          <div className="rpg-wood-panel pointer-events-auto hidden items-center gap-1 rounded-xl p-1 md:flex">
+            {(['town', 'farm', 'forest'] as ZoneId[]).map((z) => (
+              <button
+                key={z}
+                type="button"
+                onClick={() => onTeleportZone(z)}
+                className={`whitespace-nowrap shrink-0 rounded-lg px-3 py-1 text-xs font-bold transition-colors ${
+                  hud.zone === z ? 'rpg-btn-gold' : 'text-[#EADBC0] hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                {ZONE_LABELS[z]}
+              </button>
+            ))}
+          </div>
+
+          {hud.zone === 'forest' && hud.bossAlive && (
+            <div className="rpg-wood-panel rpg-gold-trim w-56 rounded-xl px-3 py-1.5 sm:w-64">
+              <div className="flex items-center justify-between text-[10px] font-bold text-[#FFD87A]">
+                <span>
+                  Cổ Thụ Golem Vương
+                  {hud.bossPhase2 && <span className="ml-1 text-[#FF8562]">· GĐ2</span>}
+                </span>
+                <span className="tabular-nums">{Math.round(hud.bossHpPct)}%</span>
+              </div>
+              <div className="rpg-bar-track mt-1 h-2.5 w-full overflow-hidden rounded-full">
+                <div
+                  className="h-full bg-gradient-to-r from-[#C93B2B] via-[#E86F38] to-[#FFD166] transition-all duration-150"
+                  style={{ width: `${hud.bossHpPct}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {hud.toast && (
+            <div className="rpg-parchment rpg-gold-trim max-w-[82vw] rounded-xl px-3.5 py-1 text-center text-[11px] font-bold text-[#3B2311] shadow-md">
+              {hud.toast.text}
+            </div>
+          )}
+        </div>
+
+        {/* Top-right Actions */}
+        <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+          <div className="flex flex-wrap items-center justify-end gap-1">
+            <button
+              type="button"
+              onClick={() => onOpenModal('deck')}
+              className="rpg-btn-gold inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-xl px-2.5 py-1.5 text-[11px] font-bold sm:px-3 sm:py-2 sm:text-xs"
+              title="Combo Card (C)"
+            >
+              <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Combo (C)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenModal('pets')}
+              className="rpg-btn-wood inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold sm:px-3 sm:py-2 sm:text-xs"
+              title="Pet (P)"
+            >
+              <PawPrint className="h-3.5 w-3.5 text-[#FFB0CB]" aria-hidden="true" />
+              <span className="hidden sm:inline">Pet (P)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenModal('shop')}
+              className="rpg-btn-wood inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold sm:px-3 sm:py-2 sm:text-xs"
+              title="Tiệm (B)"
+            >
+              <Store className="h-3.5 w-3.5 text-[#FFE082]" aria-hidden="true" />
+              <span className="hidden sm:inline">Tiệm (B)</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1 rounded-xl bg-[#2A170C]/65 p-1 backdrop-blur-sm">
+            <button
+              type="button"
+              onClick={onZoomOut}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#F0E2C4] hover:bg-white/15"
+              aria-label="Thu nhỏ góc nhìn"
+              title="Thu nhỏ"
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onZoomIn}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#F0E2C4] hover:bg-white/15"
+              aria-label="Phóng to góc nhìn"
+              title="Phóng to"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onToggleMute}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#F0E2C4] hover:bg-white/15"
+              aria-label={muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
+              title={muted ? 'Bật tiếng' : 'Tắt tiếng'}
+            >
+              {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenModal('settings')}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#FFE082] hover:bg-white/15"
+              aria-label="Cài đặt và phím tắt"
+              title="Cài đặt & Phím tắt"
+            >
+              <Settings className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Mobile Zone Switcher strip (compact) */}
+      <div className="pointer-events-auto flex justify-center md:hidden">
+        <div className="rpg-wood-panel flex items-center gap-1 rounded-xl p-1">
+          {(['town', 'farm', 'forest'] as ZoneId[]).map((z) => (
+            <button
+              key={z}
+              type="button"
+              onClick={() => onTeleportZone(z)}
+              className={`rounded-lg px-2.5 py-1 text-[10px] font-bold ${
+                hud.zone === z ? 'rpg-btn-gold' : 'text-[#EADBC0]'
+              }`}
+            >
+              {ZONE_LABELS[z]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Bottom Interact Prompt + Combo Bar */}
+      <div className="flex flex-col items-center gap-1.5">
+        {hud.interactHint && (
+          <button
+            type="button"
+            onClick={onInteract}
+            className="rpg-btn-gold pointer-events-auto rounded-xl px-4 py-1.5 text-xs font-bold shadow-lg"
+          >
+            {hud.interactHint}
+          </button>
+        )}
+        {hud.nearbyCatchable && (
+          <span className="rpg-float rounded-xl border-2 border-[#FF85AE] bg-[#5E1D34]/95 px-3.5 py-1 text-[11px] font-bold text-[#FFE0EB] shadow-lg">
+            ♥ Quái yếu máu — bấm F để thu phục!
+          </span>
+        )}
+        {(hud.parryBuff || hud.lastSynergy) && (
+          <div className="rpg-btn-gold inline-flex items-center gap-1.5 rounded-lg px-3 py-0.5 text-[10px] font-bold">
+            <Sparkles className="h-3 w-3" aria-hidden="true" />
+            <span>{hud.parryBuff ? 'Đỡ chuẩn! Đòn kế +50% sát thương' : hud.lastSynergy}</span>
+          </div>
+        )}
+
+        <div className="rpg-wood-panel rpg-gold-trim pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl px-2.5 py-2 sm:px-3">
+          {/* Weapon Switcher */}
+          <div className="flex items-center gap-1 border-r border-[#D9A74A]/30 pr-2">
+            {(['sword', 'bow', 'staff'] as WeaponType[]).map((w) => (
+              <button
+                key={w}
+                type="button"
+                onClick={() => onSetWeapon(w)}
+                className={`inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg px-2 py-1 text-[10px] font-bold transition-all sm:px-2.5 sm:py-1.5 sm:text-[11px] ${
+                  hud.weapon === w ? 'rpg-btn-green' : 'text-[#EADBC0] hover:bg-white/10'
+                }`}
+                title={`${WEAPON_META[w].name} (Q)`}
+              >
+                <WeaponGlyph weapon={w} className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{WEAPON_META[w].short}</span>
+              </button>
+            ))}
+          </div>
+
+          {/* Scrollable Combo Card Strip with subtle scroll arrows */}
+          <div className="relative flex items-center gap-1">
+            {canScrollLeft && (
+              <button
+                type="button"
+                onClick={() => scrollStrip(-1)}
+                className="rpg-btn-wood flex h-11 w-5 shrink-0 items-center justify-center rounded-md"
+                aria-label="Cuộn thẻ sang trái"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <div
+              ref={cardStripRef}
+              onScroll={updateStripOverflow}
+              className="flex max-w-[46vw] items-center gap-1 overflow-x-auto py-0.5 sm:max-w-[50vw]"
+            >
+              {(() => {
+                const filledSlots = equippedSlots.filter((e) => e.card !== null);
+                const nextComboSlot =
+                  filledSlots.length > 0 && hud.controlMode !== 'manual'
+                    ? filledSlots[hud.comboCursor % filledSlots.length].slot
+                    : -1;
+                return equippedSlots.map(({ slot, card }, idx) => {
+                  const isCurrent = slot === nextComboSlot;
+                  const meta = card ? CARD_ACTIONS[card.actionId] : null;
+                  const tier = card ? TIER_META[card.tier] : null;
+                  const isSynergyNext = hud.activeSynergySlots.includes(slot);
+                  const isJustFired = firedFlash?.slot === slot;
+                  return (
+                    <div key={slot} className="flex shrink-0 items-center gap-0.5">
+                      {idx > 0 && (
+                        <span
+                          className={`text-[10px] font-bold ${isSynergyNext ? 'text-[#FFD166]' : 'text-[#D9A74A]/45'}`}
+                          title={isSynergyNext ? 'Có liên kích!' : undefined}
+                          aria-hidden="true"
+                        >
+                          {isSynergyNext ? '✦' : '›'}
+                        </span>
+                      )}
+                      <button
+                        key={isJustFired ? `fired-${firedFlash.key}` : `slot-${slot}`}
+                        type="button"
+                        onClick={() => (card ? onManualCard(slot) : onOpenModal('deck'))}
+                        className={`relative flex h-12 w-[58px] flex-col items-center justify-between rounded-lg border-2 px-0.5 py-0.5 text-center transition-all sm:h-13 sm:w-[62px] ${
+                          isJustFired
+                            ? 'rpg-pop -translate-y-1.5 scale-110 ring-2 ring-[#FFF8D6] shadow-[0_0_18px_rgba(255,244,186,0.95)] brightness-115'
+                            : isCurrent
+                              ? '-translate-y-1 scale-105 ring-2 ring-[#FFE885] shadow-[0_0_12px_rgba(255,216,122,0.75)]'
+                              : 'hover:-translate-y-0.5'
+                        }`}
+                        style={{
+                          background: tier
+                            ? `linear-gradient(180deg, #FDF6E4 0%, #EFE0BE 65%, ${tier.border}55 100%)`
+                            : 'rgba(26,18,12,0.45)',
+                          borderColor: isJustFired ? '#FFFFFF' : isCurrent ? '#FFD166' : tier ? tier.border : 'rgba(217,167,74,0.3)',
+                        }}
+                        title={meta ? `${meta.weaponNames[hud.weapon]} — ${meta.weaponEffects[hud.weapon]}` : 'Ô trống'}
+                      >
+                        <span className="absolute top-0.5 left-1 text-[8px] font-bold text-[#6E4926] tabular-nums">
+                          {slot === 9 ? 0 : slot + 1}
+                        </span>
+                        {meta && card ? (
+                          <>
+                            <div className="mt-1 flex h-5 w-5 items-center justify-center rounded-md bg-[#3B2518]/90 sm:h-6 sm:w-6">
+                              <CardSkillGlyph actionId={card.actionId} className="h-3.5 w-3.5" color={meta.accent} />
+                            </div>
+                            <span className="max-w-[54px] truncate text-[8px] font-bold leading-tight text-[#2E1C10] sm:text-[9px]">
+                              {meta.name}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="my-auto text-[10px] font-medium text-[#E0CFAF]/50">+</span>
+                        )}
+                        {card && meta && (
+                          <>
+                            <span className="absolute top-0.5 right-1 text-[8px] font-extrabold text-[#3B2311] tabular-nums">
+                              +{card.level}
+                            </span>
+                            <span
+                              className="absolute right-0.5 bottom-0.5 h-2 w-2 rounded-full border border-[#2B180A]/60"
+                              style={{ backgroundColor: ELEMENT_META[meta.element].color }}
+                              title={`Hệ ${ELEMENT_META[meta.element].name}`}
+                            />
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+            {canScrollRight && (
+              <button
+                type="button"
+                onClick={() => scrollStrip(1)}
+                className="rpg-btn-wood flex h-11 w-5 shrink-0 items-center justify-center rounded-md"
+                aria-label="Cuộn thẻ sang phải"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onOpenModal('deck')}
+              className="rpg-btn-wood hidden shrink-0 rounded-lg px-2 py-1.5 text-[10px] font-bold text-[#FFE082] sm:block"
+              title="Đổi kiểu điều khiển combo"
+            >
+              {MODE_LABELS[hud.controlMode]}
+            </button>
+          </div>
+
+          {/* Core Action Buttons with keycaps + cooldown seconds */}
+          <div className="flex items-center gap-1 border-l border-[#D9A74A]/30 pl-2">
+            <button
+              type="button"
+              onClick={onAttack}
+              className="rpg-btn-gold rounded-lg px-2.5 py-1.5 text-[11px] font-bold md:hidden"
+            >
+              Đánh
+            </button>
+            <button
+              type="button"
+              onClick={onInteract}
+              className="rpg-btn-wood inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold md:hidden"
+              title="Tương tác (E)"
+            >
+              <Hand className="h-3.5 w-3.5 text-[#FFE082]" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onPointerDown={onBlockStart}
+              onPointerUp={onBlockEnd}
+              onPointerLeave={onBlockEnd}
+              className={`relative inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-bold sm:px-2.5 sm:text-[11px] ${
+                hud.blocking ? 'rpg-btn-gold' : 'rpg-btn-wood'
+              }`}
+              title={`Đỡ (${WEAPON_META[hud.weapon].blockName} · Chuột phải)`}
+            >
+              <Shield className="h-3.5 w-3.5 text-[#A6CEF7]" aria-hidden="true" />
+              <span className="hidden lg:inline">Đỡ</span>
+            </button>
+            <button
+              type="button"
+              onClick={onDash}
+              disabled={hud.dashCooldown > 0.05}
+              className="rpg-btn-wood relative inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-bold disabled:opacity-55 sm:px-2.5 sm:text-[11px]"
+              title="Lướt né (Space)"
+            >
+              <Wind className="h-3.5 w-3.5 text-[#B4F0C8]" aria-hidden="true" />
+              <span className="tabular-nums">
+                {hud.dashCooldownSec > 0.05 ? `${hud.dashCooldownSec.toFixed(1)}s` : <span className="hidden lg:inline">Space</span>}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={onThrowOrb}
+              disabled={hud.orbCooldown > 0.05}
+              className={`relative inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-bold disabled:opacity-55 sm:px-2.5 sm:text-[11px] ${
+                hud.nearbyCatchable ? 'rpg-btn-gold' : 'rpg-btn-wood'
+              }`}
+              title="Ném Tinh Thể Tim bắt quái (F)"
+            >
+              <Heart className="h-3.5 w-3.5 fill-[#FF75A0] text-[#FF75A0]" aria-hidden="true" />
+              <span className="tabular-nums">
+                {hud.orbCooldownSec > 0.05 ? `${hud.orbCooldownSec.toFixed(1)}s` : hud.heartOrbs}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={onUsePotion}
+              className="rpg-btn-green inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-bold sm:px-2.5 sm:text-[11px]"
+              title="Uống thuốc hồi máu (R)"
+            >
+              <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="tabular-nums">{hud.potions}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Compact mobile touch joystick positioned cleanly above bottom deck bar */}
+      <div
+        ref={joyBaseRef}
+        className="pointer-events-auto fixed bottom-36 left-3 z-30 flex h-18 w-18 touch-none items-center justify-center rounded-full border-2 border-[#E5B44C]/65 bg-[#2A170C]/55 backdrop-blur-sm md:hidden"
+        onPointerDown={(e) => {
+          (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+          handleJoyMove(e.clientX, e.clientY);
+        }}
+        onPointerMove={(e) => {
+          if (e.buttons > 0) handleJoyMove(e.clientX, e.clientY);
+        }}
+        onPointerUp={resetJoy}
+        onPointerCancel={resetJoy}
+      >
+        <div
+          className="h-8 w-8 rounded-full border-2 border-[#FFE082] bg-[#985E33]/90 shadow-md"
+          style={{ transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)` }}
+        />
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,305 @@
+export type WeaponType = 'sword' | 'bow' | 'staff';
+
+export type ControlMode = 'auto_combo' | 'manual' | 'rhythm';
+
+export type CardTier = 'common' | 'rare' | 'epic' | 'legend';
+
+export type CardElement = 'wind' | 'earth' | 'nature' | 'spirit' | 'fire';
+
+export type CardRole = 'attack' | 'control' | 'mobility' | 'support';
+
+export type CardActionId =
+  | 'sweep'
+  | 'thrust'
+  | 'launch'
+  | 'spin'
+  | 'dash_strike'
+  | 'meteor_slam'
+  | 'heal_bloom'
+  | 'bind_vine'
+  | 'spirit_burst'
+  | 'ember_nova';
+
+export type AffixType =
+  | 'dmg_pct'
+  | 'crit_pct'
+  | 'speed_pct'
+  | 'lifesteal'
+  | 'seed_drop'
+  | 'catch_bonus'
+  | 'stamina_gain'
+  | 'area_pct';
+
+export interface CardAffix {
+  id: string;
+  type: AffixType;
+  value: number;
+  locked?: boolean;
+}
+
+export interface ComboCard {
+  uid: string;
+  actionId: CardActionId;
+  tier: CardTier;
+  level: number;
+  affixes: CardAffix[];
+  locked?: boolean;
+}
+
+export type MonsterSpecies = 'slime' | 'mushroom' | 'fox' | 'sheep' | 'golem';
+
+export interface CaughtPet {
+  uid: string;
+  species: MonsterSpecies;
+  nickname: string;
+  level: number;
+  bond: number; // 0..100
+  bonusDmg: number;
+  bonusHp: number;
+}
+
+export type CropId = 'moon_berry' | 'gold_shroom' | 'ember_flower' | 'moss_fruit';
+
+export type WeatherType = 'sunny' | 'rain' | 'autumn';
+
+export type FishId = 'golden_carp' | 'koi_flower' | 'moon_fish' | 'forest_eel';
+
+export type DailyQuestKind = 'defeat_monsters' | 'harvest_crops' | 'catch_fish';
+
+export interface DailyQuest {
+  id: string;
+  kind: DailyQuestKind;
+  title: string;
+  progress: number;
+  target: number;
+  rewardGold: number;
+  rewardDust: number;
+  rewardOrbs: number;
+  claimed: boolean;
+}
+
+export interface FarmPlot {
+  id: number;
+  cropId: CropId | null;
+  progress: number; // 0..1
+  watered: boolean;
+}
+
+export interface PlayerSave {
+  version: number;
+  level: number;
+  xp: number;
+  gold: number;
+  dust: number;
+  hp: number;
+  potions: number;
+  heartOrbs: number;
+  cottageLevel: number; // 1..4
+  weapon: WeaponType;
+  controlMode: ControlMode;
+  activePreset: 0 | 1;
+  presets: [Array<string | null>, Array<string | null>]; // length 10 each
+  cards: ComboCard[];
+  pets: CaughtPet[];
+  activePetUid: string | null;
+  seeds: Record<CropId, number>;
+  harvested: Record<CropId, number>;
+  plots: FarmPlot[];
+  monstersDefeated: number;
+  petsCaught: number;
+  perfectBlocks: number;
+  dayCount: number;
+  timeOfDay: number; // 0..1 (0.0 dawn, 0.35 noon, 0.75 dusk, 0.92 night)
+  weather: WeatherType;
+  fishCaught: Record<FishId, number>;
+  dailyQuests: DailyQuest[];
+  bossDefeats: number;
+  heroName?: string;
+  heroTint?: string;
+  presetNames?: [string, string];
+  caughtSpecies?: MonsterSpecies[];
+  caughtFishSpecies?: FishId[];
+}
+
+export type ZoneId = 'town' | 'farm' | 'forest';
+
+export interface LiveHudSnapshot {
+  hp: number;
+  maxHp: number;
+  stamina: number;
+  maxStamina: number;
+  level: number;
+  xp: number;
+  xpNext: number;
+  gold: number;
+  dust: number;
+  potions: number;
+  heartOrbs: number;
+  zone: ZoneId;
+  timeOfDay: number;
+  dayCount: number;
+  weapon: WeaponType;
+  controlMode: ControlMode;
+  comboCursor: number;
+  comboSlotCount: number;
+  activeCardUid: string | null;
+  lastSynergy: string | null;
+  blocking: boolean;
+  parryBuff: boolean;
+  rhythmWindow: number; // 0..1 (0.62..0.92 sweet spot)
+  rhythmActive: boolean;
+  dashCooldown: number; // 0..1
+  orbCooldown: number; // 0..1
+  interactHint: string | null;
+  toast: { id: number; text: string; tone: 'info' | 'good' | 'gold' | 'warn' } | null;
+  nearbyCatchable: boolean;
+  activePet: CaughtPet | null;
+  weather: WeatherType;
+  fishingState: 'idle' | 'waiting' | 'bite';
+  nearBridge: boolean;
+  dailyQuests: DailyQuest[];
+  bossAlive: boolean;
+  bossHpPct: number;
+  bossPhase2: boolean;
+  invulnActive: boolean;
+  dashCooldownSec: number;
+  orbCooldownSec: number;
+  knockoutFade: number;
+  heroName: string;
+  heroTint: string;
+  activeSynergySlots: number[];
+  hitCombo: number;
+  lastCardFiredAt: number;
+  lastCardSlot: number;
+  hurtFlash: number;
+}
+
+export interface WorldNpc {
+  id: 'merchant' | 'blacksmith' | 'farmer';
+  name: string;
+  role: string;
+  x: number;
+  y: number;
+  color: string;
+  hair: string;
+}
+
+export interface ActiveMonster {
+  id: number;
+  species: MonsterSpecies;
+  x: number;
+  y: number;
+  homeX: number;
+  homeY: number;
+  vx: number;
+  vy: number;
+  hp: number;
+  maxHp: number;
+  dmg: number;
+  radius: number;
+  state: 'idle' | 'chase' | 'windup' | 'attack' | 'recover' | 'stunned';
+  stateTimer: number;
+  hitFlash: number;
+  attackAngle: number;
+  attackRange: number;
+  bobPhase: number;
+  elite: boolean;
+  boss?: boolean;
+  burnTimer?: number;
+  burnTick?: number;
+  wallSlamCd?: number;
+  bowlingCd?: number;
+}
+
+export interface WorldDrop {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  kind: 'gold' | 'dust' | 'seed' | 'card' | 'heart_orb' | 'potion';
+  value?: number;
+  cropId?: CropId;
+  card?: ComboCard;
+  age: number;
+}
+
+export interface Projectile {
+  id: number;
+  fromPlayer: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  dmg: number;
+  radius: number;
+  color: string;
+  kind: 'arrow' | 'orb' | 'fire' | 'vine' | 'capture_orb' | 'enemy_shot' | 'wave';
+  life: number;
+  maxLife: number;
+  hitIds: Set<number>;
+  pierce: boolean;
+  targetMonsterId?: number;
+  statusEffect?: 'stun' | 'slow' | 'burn';
+  critBonus?: number;
+  lifesteal?: number;
+  seedDropBonus?: number;
+  tierRank?: number;
+}
+
+export interface SlashEffect {
+  id: number;
+  x: number;
+  y: number;
+  angle: number;
+  radius: number;
+  spread: number;
+  color: string;
+  kind:
+    | 'arc'
+    | 'thrust'
+    | 'ring'
+    | 'parry'
+    | 'boom'
+    | 'heal'
+    | 'shield'
+    | 'spin'
+    | 'meteor'
+    | 'nova'
+    | 'vine'
+    | 'spirit'
+    | 'launch'
+    | 'dash';
+  life: number;
+  maxLife: number;
+  seed?: number;
+  tierRank?: number;
+}
+
+export interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  shape?: 'square' | 'heart' | 'spark' | 'circle' | 'star' | 'petal' | 'ember' | 'ring';
+  gravity?: number;
+  drag?: number;
+  rot?: number;
+  vrot?: number;
+  glow?: boolean;
+}
+
+export interface FloatingText {
+  x: number;
+  y: number;
+  vy: number;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+  big?: boolean;
+}

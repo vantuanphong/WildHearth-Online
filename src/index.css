@@ -1,0 +1,192 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  html, body, #root {
+    height: 100%;
+    font-family: var(--font-sans);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  canvas {
+    image-rendering: pixelated;
+  }
+}
+
+/* Pixel 2D honey-oak timber, brass corner studs & cream parchment UI matching the town artwork */
+.rpg-wood-panel {
+  background-color: #7D4B26;
+  background-image:
+    radial-gradient(circle at 8px 8px, #F2C864 0 2.5px, #3B2210 2.5px 4px, transparent 4px),
+    radial-gradient(circle at calc(100% - 8px) 8px, #F2C864 0 2.5px, #3B2210 2.5px 4px, transparent 4px),
+    radial-gradient(circle at 8px calc(100% - 8px), #F2C864 0 2.5px, #3B2210 2.5px 4px, transparent 4px),
+    radial-gradient(circle at calc(100% - 8px) calc(100% - 8px), #F2C864 0 2.5px, #3B2210 2.5px 4px, transparent 4px),
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 224, 168, 0.08) 0px,
+      rgba(255, 224, 168, 0.08) 3px,
+      rgba(42, 22, 10, 0.16) 3px,
+      rgba(42, 22, 10, 0.16) 5px,
+      transparent 5px,
+      transparent 14px
+    ),
+    linear-gradient(180deg, #985E33 0%, #6F401F 100%);
+  border: 3px solid #2A170C;
+  box-shadow:
+    inset 0 0 0 2px #C88C4B,
+    inset 0 3px 0 2px rgba(255, 232, 178, 0.42),
+    inset 0 -3px 0 2px rgba(38, 20, 10, 0.42),
+    0 5px 0 rgba(28, 16, 9, 0.52),
+    0 12px 26px rgba(14, 10, 8, 0.5);
+}
+
+.rpg-gold-trim {
+  border: 3px solid #E5B44C;
+  box-shadow:
+    0 0 0 3px #2A170C,
+    inset 0 0 0 2px #784819,
+    inset 0 2px 0 rgba(255, 246, 204, 0.72),
+    inset 0 -2px 0 rgba(102, 58, 14, 0.6),
+    0 5px 0 rgba(28, 16, 9, 0.52),
+    0 12px 26px rgba(12, 9, 7, 0.48);
+}
+
+.rpg-parchment {
+  background-color: #F6E6C2;
+  background-image: linear-gradient(180deg, #FFF7E2 0%, #F1DCAB 100%);
+  border: 3px solid #6E4222;
+  color: #362012;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 250, 234, 0.75),
+    inset 0 -3px 0 rgba(125, 78, 36, 0.22),
+    0 2px 0 rgba(42, 23, 12, 0.28);
+}
+
+.rpg-parchment-inset {
+  background-color: #E7CFA0;
+  background-image: linear-gradient(180deg, #DEC38E 0%, #F0DEB7 100%);
+  border: 3px solid #7A4C28;
+  color: #362012;
+  box-shadow:
+    inset 0 3px 0 rgba(78, 46, 20, 0.2),
+    inset 0 -2px 0 rgba(255, 248, 224, 0.55);
+}
+
+.rpg-btn-gold {
+  background: linear-gradient(180deg, #FFE07D 0%, #EAA634 55%, #C97F1E 100%);
+  border: 3px solid #2A170C;
+  color: #2B1608;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 250, 220, 0.85),
+    inset 0 -3px 0 rgba(130, 72, 10, 0.48),
+    0 3px 0 #24130A;
+  transition: transform 100ms ease, filter 100ms ease;
+}
+.rpg-btn-gold:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+.rpg-btn-gold:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 250, 220, 0.7),
+    0 1px 0 #24130A;
+}
+
+.rpg-btn-green {
+  background: linear-gradient(180deg, #74D176 0%, #449D4E 55%, #2D753A 100%);
+  border: 3px solid #1C2E1F;
+  color: #FFFDF5;
+  text-shadow: 0 1px 0 #172619;
+  box-shadow:
+    inset 0 2px 0 rgba(208, 252, 208, 0.55),
+    inset 0 -3px 0 rgba(18, 56, 26, 0.52),
+    0 3px 0 #162419;
+  transition: transform 100ms ease, filter 100ms ease;
+}
+.rpg-btn-green:hover:not(:disabled) {
+  filter: brightness(1.07);
+  transform: translateY(-1px);
+}
+.rpg-btn-green:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 0 rgba(208, 252, 208, 0.45),
+    0 1px 0 #162419;
+}
+
+.rpg-btn-wood {
+  background: linear-gradient(180deg, #8F5B35 0%, #683E20 100%);
+  border: 3px solid #2A170C;
+  color: #FFF5DE;
+  text-shadow: 0 1px 0 #24140A;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 228, 178, 0.34),
+    inset 0 -3px 0 rgba(36, 18, 8, 0.46),
+    0 3px 0 #1E1109;
+  transition: transform 100ms ease, filter 100ms ease;
+}
+.rpg-btn-wood:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+.rpg-btn-wood:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 228, 178, 0.25),
+    0 1px 0 #1E1109;
+}
+
+.rpg-bar-track {
+  background: #2C1B11;
+  border: 2px solid #1C1009;
+  box-shadow:
+    inset 0 2px 0 rgba(0, 0, 0, 0.55),
+    0 1px 0 rgba(255, 224, 168, 0.22);
+}
+
+@keyframes softFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-3px); }
+}
+
+.rpg-float {
+  animation: softFloat 2.4s ease-in-out infinite;
+}
+
+@keyframes rpgPop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.24); }
+  100% { transform: scale(1); }
+}
+
+.rpg-pop {
+  animation: rpgPop 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes rpgHurtShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px); }
+  45% { transform: translateX(4px); }
+  70% { transform: translateX(-2px); }
+}
+
+.rpg-hurt-shake {
+  animation: rpgHurtShake 260ms ease-in-out;
+}
+
+@keyframes rpgLowHpPulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.85; }
+}
+
+.rpg-low-hp-pulse {
+  animation: rpgLowHpPulse 1.35s ease-in-out infinite;
+}
