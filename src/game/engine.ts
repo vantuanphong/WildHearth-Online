@@ -4,8 +4,10 @@ import {
   CARD_ACTIONS,
   COTTAGE_UPGRADES,
   CROP_META,
+  ELEMENT_META,
   FISH_META,
   MONSTER_META,
+  PASSIVE_SKILLS,
   TOWN_NPCS,
   WEATHER_META,
   WEAPON_META,
@@ -17,11 +19,13 @@ import {
   generateCard,
   getCardMilestoneBonus,
   getCardPowerMultiplier,
+  getCardSlotCooldown,
   getFarmPlotPosition,
   getMaxHp,
   getMaxStamina,
   getUnlockedSlots,
   getXpForNextLevel,
+  isPassiveCardAction,
 } from './data';
 import {
   drawBenchPixel,
@@ -58,6 +62,7 @@ import {
   LiveHudSnapshot,
   MonsterSpecies,
   Particle,
+  PassiveSkillId,
   PlayerSave,
   Projectile,
   SlashEffect,
@@ -70,7 +75,7 @@ import {
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: LiveHudSnapshot) => void;
   onSaveChange: (save: PlayerSave) => void;
-  onOpenModal: (modal: 'deck' | 'pets' | 'shop' | 'blacksmith' | 'farm') => void;
+  onOpenModal: (modal: 'deck' | 'pets' | 'shop' | 'blacksmith' | 'farm' | 'quests') => void;
 }
 
 interface TreeProp {
@@ -132,15 +137,31 @@ const BUSHES: Array<[number, number, boolean]> = [
   [885, 310, false], [1160, 290, true], [1100, 445, false], [920, 620, true],
 ];
 
-const SPAWN_POINTS: Array<{ x: number; y: number; species: MonsterSpecies[] }> = [
-  { x: 830, y: 250, species: ['slime', 'mushroom'] },
-  { x: 960, y: 500, species: ['slime', 'fox'] },
-  { x: 1120, y: 245, species: ['mushroom', 'sheep'] },
-  { x: 1200, y: 545, species: ['fox', 'slime'] },
-  { x: 1365, y: 280, species: ['fox', 'golem'] },
-  { x: 1370, y: 645, species: ['sheep', 'mushroom'] },
-  { x: 960, y: 790, species: ['slime', 'sheep'] },
-  { x: 1235, y: 805, species: ['golem', 'fox'] },
+const SPAWN_POINTS: Array<{ x: number; y: number; species: MonsterSpecies[]; zone?: 'forest' | 'cavern' }> = [
+  { x: 830, y: 250, species: ['slime', 'mushroom'], zone: 'forest' },
+  { x: 960, y: 500, species: ['slime', 'fox'], zone: 'forest' },
+  { x: 1120, y: 245, species: ['mushroom', 'sheep'], zone: 'forest' },
+  { x: 1200, y: 545, species: ['fox', 'slime'], zone: 'forest' },
+  { x: 1365, y: 280, species: ['fox', 'golem'], zone: 'forest' },
+  { x: 1370, y: 645, species: ['sheep', 'mushroom'], zone: 'forest' },
+  { x: 960, y: 790, species: ['slime', 'sheep'], zone: 'forest' },
+  { x: 1235, y: 805, species: ['golem', 'fox'], zone: 'forest' },
+  // Hang Đá Lửa guardians (Cavern East Zone)
+  { x: 1690, y: 250, species: ['fox', 'golem'], zone: 'cavern' },
+  { x: 1715, y: 660, species: ['golem', 'mushroom'], zone: 'cavern' },
+  { x: 1990, y: 235, species: ['fox', 'golem'], zone: 'cavern' },
+];
+
+const CAVERN_CRYSTALS: Array<{ x: number; y: number; h: number; color: string; glow: string }> = [
+  { x: 1625, y: 170, h: 64, color: '#FF5C77', glow: '#FF8A9E' },
+  { x: 1795, y: 145, h: 72, color: '#FF8E42', glow: '#FFC185' },
+  { x: 1965, y: 140, h: 68, color: '#E04868', glow: '#FF8FA8' },
+  { x: 2090, y: 260, h: 78, color: '#FF6B4A', glow: '#FFB085' },
+  { x: 2095, y: 675, h: 74, color: '#D94885', glow: '#FF94C2' },
+  { x: 1630, y: 785, h: 66, color: '#FF7D4D', glow: '#FFC294' },
+  { x: 1850, y: 810, h: 70, color: '#E04868', glow: '#FF8FA8' },
+  { x: 1785, y: 390, h: 52, color: '#FF9E57', glow: '#FFD59E' },
+  { x: 2015, y: 540, h: 56, color: '#FF5C77', glow: '#FF9EB0' },
 ];
 
 export class WildHearthEngine {
@@ -204,6 +225,10 @@ export class WildHearthEngine {
   private rhythmElapsed = 0;
   private rhythmPeriod = 0.58;
   private rhythmActive = false;
+  private cardCooldowns = new Map<string, number>();
+  private cardMaxCooldowns = new Map<string, number>();
+  private bufferedAction: { type: 'attack' | 'card' | 'dash'; slot?: number; timer: number } | null = null;
+  private lowStamWarnCd = 0;
 
   // Pet companion live state
   private petX = 336;
@@ -252,12 +277,16 @@ export class WildHearthEngine {
 
   // Dash ghost trails, pond fishing, cottage sleep fade & forest boss timer
   private dashGhosts: Array<{ x: number; y: number; facingLeft: boolean; key: 'hero' | 'heroWalk' | 'heroAttack'; life: number; maxLife: number }> = [];
+  private hoveredTarget: null | { kind: 'npc' | 'noticeboard' | 'cottage' | 'plot'; x: number; y: number; rx: number; ry: number } = null;
   private fishingState: 'idle' | 'waiting' | 'bite' = 'idle';
   private fishingTimer = 0;
   private sleepFade = 0;
   private knockoutFade = 0;
   private bossRespawnTimer = 0;
   private bossSummonedPhase2 = false;
+  private cavernBossRespawnTimer = 0;
+  private cavernBossPhase2 = false;
+  private auraTickTimer = 0;
   private castHealUsed = 0;
   private heroEmote: null | { glyph: string; color: string; life: number; maxLife: number } = null;
 
@@ -277,8 +306,47 @@ export class WildHearthEngine {
     life: number;
     maxLife: number;
     seed: number;
+    tierRank?: number;
+    tintColor?: string;
+  }> = [];
+  private shockwaves: Array<{
+    x: number;
+    y: number;
+    maxR: number;
+    color: string;
+    secondaryColor: string;
+    life: number;
+    maxLife: number;
+    lineWidth: number;
+    seed: number;
+    glow: boolean;
+  }> = [];
+  private pendingSlams: Array<{
+    x: number;
+    y: number;
+    angle: number;
+    radius: number;
+    baseDmg: number;
+    critPct: number;
+    lifesteal: number;
+    seedDrop: number;
+    isFire: boolean;
+    color: string;
+    element: CardElement;
+    tierRank: number;
+    delay: number;
+    maxDelay: number;
   }> = [];
   private waterRipples: Array<{ x: number; y: number; life: number; maxLife: number; maxR: number }> = [];
+  private dynamicLights: Array<{
+    x: number;
+    y: number;
+    radius: number;
+    color: string;
+    intensity: number;
+    life: number;
+    maxLife: number;
+  }> = [];
   private treeShake: number[] = TREES.map(() => 0);
   private bushBurn: number[] = BUSHES.map(() => 0);
   private lanternShake: number[] = LANTERNS.map(() => 0);
@@ -352,6 +420,7 @@ export class WildHearthEngine {
       this.spawnMonsterAtSlot(i);
     }
     this.spawnForestBoss();
+    this.spawnCavernBoss();
 
     ensureSpritesLoaded();
     this.bakeGround();
@@ -437,6 +506,12 @@ export class WildHearthEngine {
     this.lastCardSlot = -1;
     this.hurtFlash = 0;
     this.decals = [];
+    this.shockwaves = [];
+    this.pendingSlams = [];
+    this.dynamicLights = [];
+    this.cardCooldowns.clear();
+    this.cardMaxCooldowns.clear();
+    this.bufferedAction = null;
     this.waterRipples = [];
     this.treeShake = TREES.map(() => 0);
     this.bushBurn = BUSHES.map(() => 0);
@@ -455,7 +530,11 @@ export class WildHearthEngine {
       this.spawnMonsterAtSlot(i);
     }
     this.spawnForestBoss();
+    this.spawnCavernBoss();
     this.bossRespawnTimer = 0;
+    this.cavernBossRespawnTimer = 0;
+    this.cavernBossPhase2 = false;
+    this.auraTickTimer = 0;
     this.fishingState = 'idle';
     this.dashGhosts = [];
     this.comboCursor = 0;
@@ -492,18 +571,41 @@ export class WildHearthEngine {
       this.showToast(`Ô ${slotIndex + 1} chưa lắp thẻ`, 'warn');
       return;
     }
-    if (this.attackCooldown <= 0) {
+    if (isPassiveCardAction(card.actionId)) {
+      this.showToast(`${CARD_ACTIONS[card.actionId].name} tự kích hoạt khi lắp vào bộ!`, 'info');
+      return;
+    }
+    const cd = this.cardCooldowns.get(card.uid) ?? 0;
+    if (cd > 0.08) {
+      // Allow crisp input buffer if card is almost ready
+      if (cd <= 0.2) {
+        this.bufferedAction = { type: 'card', slot: slotIndex, timer: 0.2 };
+      } else {
+        this.showToast(`${CARD_ACTIONS[card.actionId].name} đang hồi (${cd.toFixed(1)}s)`, 'warn');
+      }
+      return;
+    }
+    if (this.attackCooldown <= 0 && !this.blocking) {
       this.executeCard(card, slotIndex, 1.0);
+    } else {
+      this.bufferedAction = { type: 'card', slot: slotIndex, timer: 0.18 };
     }
   }
 
   public triggerDash() {
-    if (this.dashCooldown > 0 || this.dashTimer > 0) return;
+    if (this.dashCooldown > 0 || this.dashTimer > 0) {
+      if (this.dashCooldown <= 0.2) {
+        this.bufferedAction = { type: 'dash', timer: 0.18 };
+      }
+      return;
+    }
     const maxStam = getMaxStamina(this.save.level);
     if (this.stamina < 16) {
       this.showToast('Thiếu thể lực để lướt', 'warn');
       return;
     }
+    // Defense-first cancel: dash cleanly cancels trailing attack recovery
+    this.attackCooldown = Math.min(this.attackCooldown, 0.05);
     this.stamina = Math.max(0, this.stamina - 16);
     const move = this.getMoveVector();
     if (move.x !== 0 || move.y !== 0) {
@@ -515,20 +617,48 @@ export class WildHearthEngine {
     }
     this.dashTimer = 0.16;
     this.invulnTimer = Math.max(this.invulnTimer, 0.24);
-    this.dashCooldown = 0.85;
+    const windCard = this.getEquippedAuraCard();
+    const windCdMul = windCard?.actionId === 'aura_wind' ? Math.max(0.68, 1 - 0.13 * this.getPassiveScale(windCard)) : 1.0;
+    this.dashCooldown = 0.85 * windCdMul;
     this.fishingState = 'idle';
     sfx.dash();
     const facingLeft = Math.cos(this.pFacing) < -0.15;
     this.dashGhosts.push({ x: this.px, y: this.py, facingLeft, key: 'heroAttack', life: 0.28, maxLife: 0.28 });
+    // Crisp directional kickback dust puffs + subtle wind streaks opposite dash vector
+    const backX = -this.dashDx;
+    const backY = -this.dashDy;
     for (let i = 0; i < 6; i += 1) {
-      this.spawnParticle(this.px, this.py + 10, (Math.random() - 0.5) * 80, (Math.random() - 0.5) * 40, '#EAE6DC', 5, 0.35);
+      this.spawnParticle(
+        this.px + backX * 8 + (Math.random() - 0.5) * 10,
+        this.py + 12 + (Math.random() - 0.5) * 6,
+        backX * (55 + Math.random() * 55) + (Math.random() - 0.5) * 28,
+        backY * (28 + Math.random() * 35) - 12,
+        i % 2 === 0 ? '#F2ECE1' : '#D4C7B2',
+        i < 3 ? 5.2 : 3.6,
+        0.28 + Math.random() * 0.14,
+        'circle',
+        { drag: 0.9 }
+      );
     }
+    this.spawnParticle(
+      this.px + backX * 14,
+      this.py + 4,
+      backX * 110,
+      backY * 50,
+      this.save.heroTint ?? '#FFE082',
+      10,
+      0.16,
+      'spark',
+      { rot: Math.atan2(this.dashDy, this.dashDx), glow: true }
+    );
     void maxStam;
   }
 
   public setBlockingState(active: boolean) {
     if (active && !this.blocking) {
       this.blockStartTime = this.elapsed;
+      // Defense-first cancel: raising shield cuts attack recovery immediately
+      this.attackCooldown = Math.min(this.attackCooldown, 0.04);
     }
     this.blocking = active;
   }
@@ -675,12 +805,17 @@ export class WildHearthEngine {
       this.interactFarmPlot(bestPlotIdx);
       return;
     }
-    // 3. Check cottage door
+    // 3. Check Village Noticeboard on plaza
+    if (Math.hypot(204 - this.px, 314 - this.py) < 72) {
+      this.callbacks.onOpenModal('quests');
+      return;
+    }
+    // 4. Check cottage door
     if (Math.hypot(136 - this.px, 720 - this.py) < 105) {
       this.callbacks.onOpenModal('shop');
       return;
     }
-    this.showToast('Lại gần ô đất, cầu gỗ hoặc NPC để tương tác (E)', 'info');
+    this.showToast('Lại gần ô đất, bảng nhiệm vụ, cầu gỗ hoặc NPC để tương tác (E)', 'info');
   }
 
   public sleepUntilMorning() {
@@ -803,6 +938,9 @@ export class WildHearthEngine {
     } else if (zone === 'farm') {
       this.px = 370;
       this.py = 595;
+    } else if (zone === 'cavern') {
+      this.px = 1630;
+      this.py = 365;
     } else {
       this.px = 780;
       this.py = 385;
@@ -829,7 +967,60 @@ export class WildHearthEngine {
     return this.save.pets.find((p) => p.uid === this.save.activePetUid) ?? this.save.pets[0] ?? null;
   }
 
+  private getPassiveScale(card: ComboCard | null): number {
+    if (!card) return 0;
+    return Math.min(1.85, 0.85 + getCardPowerMultiplier(card) * 0.25);
+  }
+
+  private getEquippedAuraCard(): ComboCard | null {
+    const unlocked = getUnlockedSlots(this.save.level);
+    const preset = this.save.presets[this.save.activePreset];
+    let best: ComboCard | null = null;
+    let bestPow = -1;
+    for (let i = 0; i < unlocked; i += 1) {
+      const uid = preset[i];
+      if (!uid) continue;
+      const card = this.save.cards.find((c) => c.uid === uid);
+      if (!card || CARD_ACTIONS[card.actionId].role !== 'aura') continue;
+      const pow = getCardPowerMultiplier(card);
+      if (pow > bestPow) {
+        best = card;
+        bestPow = pow;
+      }
+    }
+    return best;
+  }
+
+  private getEquippedPassiveCard(id: PassiveSkillId): ComboCard | null {
+    const unlocked = getUnlockedSlots(this.save.level);
+    const preset = this.save.presets[this.save.activePreset];
+    let best: ComboCard | null = null;
+    let bestPow = -1;
+    for (let i = 0; i < unlocked; i += 1) {
+      const uid = preset[i];
+      if (!uid) continue;
+      const card = this.save.cards.find((c) => c.uid === uid);
+      if (!card || card.actionId !== id) continue;
+      const pow = getCardPowerMultiplier(card);
+      if (pow > bestPow) {
+        best = card;
+        bestPow = pow;
+      }
+    }
+    return best;
+  }
+
+  private getActiveAura(): PassiveSkillId | null {
+    const auraCard = this.getEquippedAuraCard();
+    return auraCard && isPassiveCardAction(auraCard.actionId) ? auraCard.actionId : null;
+  }
+
+  private hasPassive(id: PassiveSkillId): boolean {
+    return Boolean(this.getEquippedPassiveCard(id));
+  }
+
   private getZone(): ZoneId {
+    if (this.px >= 1560) return 'cavern';
     if (this.px >= 660) return 'forest';
     if (this.py >= 520) return 'farm';
     return 'town';
@@ -891,6 +1082,37 @@ export class WildHearthEngine {
     const rect = this.canvas.getBoundingClientRect();
     this.mouseX = e.clientX - rect.left;
     this.mouseY = e.clientY - rect.top;
+    if (this.paused) {
+      this.hoveredTarget = null;
+      this.canvas.style.cursor = 'default';
+      return;
+    }
+    const { x: worldX, y: worldY } = this.screenToWorld(this.mouseX, this.mouseY);
+    let nextHover: typeof this.hoveredTarget = null;
+    for (const npc of TOWN_NPCS) {
+      if (Math.hypot(npc.x - worldX, npc.y - worldY) < 34 && Math.hypot(npc.x - this.px, npc.y - this.py) < 140) {
+        nextHover = { kind: 'npc', x: npc.x, y: npc.y + 13, rx: 19, ry: 8 };
+        break;
+      }
+    }
+    if (!nextHover && Math.hypot(204 - worldX, 294 - worldY) < 36 && Math.hypot(204 - this.px, 314 - this.py) < 140) {
+      nextHover = { kind: 'noticeboard', x: 204, y: 315, rx: 28, ry: 9 };
+    }
+    if (!nextHover && Math.abs(worldX - 136) < 62 && Math.abs(worldY - 686) < 52 && Math.hypot(136 - this.px, 720 - this.py) < 145) {
+      nextHover = { kind: 'cottage', x: 136, y: 720, rx: 56, ry: 12 };
+    }
+    if (!nextHover) {
+      const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
+      for (let i = 0; i < unlockedPlots; i += 1) {
+        const pos = getFarmPlotPosition(i);
+        if (Math.abs(worldX - pos.x) < 28 && Math.abs(worldY - pos.y) < 28 && Math.hypot(pos.x - this.px, pos.y - this.py) < 115) {
+          nextHover = { kind: 'plot', x: pos.x, y: pos.y, rx: 27, ry: 27 };
+          break;
+        }
+      }
+    }
+    this.hoveredTarget = nextHover;
+    this.canvas.style.cursor = nextHover ? 'pointer' : 'crosshair';
   };
 
   private onMouseDown = (e: MouseEvent) => {
@@ -905,20 +1127,30 @@ export class WildHearthEngine {
       return;
     }
     if (e.button === 0) {
-      // Allow clicking directly on nearby NPCs or farm plots!
+      // Allow clicking directly on nearby NPCs, noticeboard, cottage door, or farm plots!
       const { x: worldX, y: worldY } = this.screenToWorld(this.mouseX, this.mouseY);
       for (const npc of TOWN_NPCS) {
-        if (Math.hypot(npc.x - worldX, npc.y - worldY) < 34 && Math.hypot(npc.x - this.px, npc.y - this.py) < 120) {
+        if (Math.hypot(npc.x - worldX, npc.y - worldY) < 34 && Math.hypot(npc.x - this.px, npc.y - this.py) < 140) {
           if (npc.id === 'merchant') this.callbacks.onOpenModal('shop');
           else if (npc.id === 'blacksmith') this.callbacks.onOpenModal('deck');
           else this.callbacks.onOpenModal('farm');
           return;
         }
       }
+      // Click directly on Village Noticeboard to open quests
+      if (Math.hypot(204 - worldX, 294 - worldY) < 36 && Math.hypot(204 - this.px, 314 - this.py) < 140) {
+        this.callbacks.onOpenModal('quests');
+        return;
+      }
+      // Click directly on Cottage Door to open Village Hub
+      if (Math.abs(worldX - 136) < 62 && Math.abs(worldY - 686) < 52 && Math.hypot(136 - this.px, 720 - this.py) < 145) {
+        this.callbacks.onOpenModal('shop');
+        return;
+      }
       const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
       for (let i = 0; i < unlockedPlots; i += 1) {
         const pos = getFarmPlotPosition(i);
-        if (Math.abs(worldX - pos.x) < 28 && Math.abs(worldY - pos.y) < 28 && Math.hypot(pos.x - this.px, pos.y - this.py) < 110) {
+        if (Math.abs(worldX - pos.x) < 28 && Math.abs(worldY - pos.y) < 28 && Math.hypot(pos.x - this.px, pos.y - this.py) < 115) {
           this.interactFarmPlot(i);
           return;
         }
@@ -1058,6 +1290,23 @@ export class WildHearthEngine {
     return off;
   }
 
+  private getTintedSilhouette(key: string, source: HTMLCanvasElement, tint: string): HTMLCanvasElement {
+    const cacheKey = `${key}__${tint}`;
+    const cached = this.flashCache.get(cacheKey);
+    if (cached) return cached;
+    if (this.flashCache.size > 48) this.flashCache.clear();
+    const off = document.createElement('canvas');
+    off.width = source.width;
+    off.height = source.height;
+    const fctx = off.getContext('2d')!;
+    fctx.drawImage(source, 0, 0);
+    fctx.globalCompositeOperation = 'source-in';
+    fctx.fillStyle = tint;
+    fctx.fillRect(0, 0, off.width, off.height);
+    this.flashCache.set(cacheKey, off);
+    return off;
+  }
+
   private interactFarmPlot(index: number) {
     const plot = this.save.plots[index];
     if (!plot) return;
@@ -1115,7 +1364,13 @@ export class WildHearthEngine {
   }
 
   private performAttack() {
-    if (this.attackCooldown > 0 || this.blocking) return;
+    if (this.blocking) return;
+    if (this.attackCooldown > 0) {
+      if (this.attackCooldown <= 0.18) {
+        this.bufferedAction = { type: 'attack', timer: 0.18 };
+      }
+      return;
+    }
 
     const mode = this.save.controlMode;
     const unlocked = getUnlockedSlots(this.save.level);
@@ -1125,7 +1380,7 @@ export class WildHearthEngine {
       const uid = preset[i];
       if (!uid) continue;
       const found = this.save.cards.find((c) => c.uid === uid);
-      if (found) equippedCards.push({ card: found, slot: i });
+      if (found && !isPassiveCardAction(found.actionId)) equippedCards.push({ card: found, slot: i });
     }
 
     if (mode === 'manual' || equippedCards.length === 0) {
@@ -1141,26 +1396,59 @@ export class WildHearthEngine {
       return;
     }
 
+    // Pick next READY card starting from comboCursor (skip cards still recharging!)
+    let chosenIdx = -1;
+    for (let offset = 0; offset < equippedCards.length; offset += 1) {
+      const candIdx = (this.comboCursor + offset) % equippedCards.length;
+      const cand = equippedCards[candIdx].card;
+      const cd = this.cardCooldowns.get(cand.uid) ?? 0;
+      const minStam = CARD_ACTIONS[cand.actionId].staminaCost * 0.55;
+      if (cd <= 0 && this.stamina >= minStam) {
+        chosenIdx = candIdx;
+        break;
+      }
+    }
+
+    if (chosenIdx === -1) {
+      // All equipped cards on cooldown or low stamina: crisp free basic swing so player is never stuck!
+      if (this.lowStamWarnCd <= 0 && equippedCards.some((e) => (this.cardCooldowns.get(e.card.uid) ?? 0) <= 0)) {
+        this.lowStamWarnCd = 1.1;
+        this.spawnText(this.px, this.py - 32, 'Hồi thể lực!', '#9ECBFF');
+      }
+      const basic: ComboCard = {
+        uid: 'basic',
+        actionId: 'sweep',
+        tier: 'common',
+        level: 1,
+        affixes: [],
+      };
+      this.executeCard(basic, -1, 1.0);
+      return;
+    }
+
     let rhythmMul = 1.0;
     if (mode === 'rhythm' && this.rhythmActive) {
       const phase = Math.min(1, this.rhythmElapsed / this.rhythmPeriod);
       if (phase >= 0.58 && phase <= 0.94) {
         rhythmMul = 1.32;
         this.stamina = Math.min(getMaxStamina(this.save.level), this.stamina + 16);
-        this.spawnText(this.px, this.py - 32, 'NHỊP CHUẨN +32%!', '#FFD166', true);
+        this.spawnText(this.px, this.py - 38, 'NHỊP CHUẨN +32%!', '#FFD166', true);
         sfx.synergy();
+      } else if (phase < 0.48) {
+        this.spawnText(this.px, this.py - 28, 'Hơi sớm', '#E5D4B2');
       }
     }
 
-    const entry = equippedCards[this.comboCursor % equippedCards.length];
+    const entry = equippedCards[chosenIdx];
     this.executeCard(entry.card, entry.slot, rhythmMul);
-    this.comboCursor = (this.comboCursor + 1) % equippedCards.length;
-    this.comboResetTimer = 2.1;
+    this.comboCursor = (chosenIdx + 1) % equippedCards.length;
+    this.comboResetTimer = 2.4;
     this.rhythmActive = mode === 'rhythm';
     this.rhythmElapsed = 0;
   }
 
   private executeCard(card: ComboCard, slotIndex: number, rhythmMul: number) {
+    if (isPassiveCardAction(card.actionId)) return;
     const meta = CARD_ACTIONS[card.actionId];
     const weaponMeta = WEAPON_META[this.save.weapon];
     const activePet = this.getActivePet();
@@ -1183,31 +1471,36 @@ export class WildHearthEngine {
       else if (af.type === 'area_pct') areaPct += af.value;
     }
 
-    // Synergy & Elemental Reaction bonus check
+    // Pre-compute visual tier rank so reactions and casts share the same shockwave/scorch intensity
+    const isBasicSwing = card.uid === 'basic';
+    const minStamRequired = isBasicSwing ? 0 : meta.staminaCost * 0.55;
+    if (!isBasicSwing && this.stamina < minStamRequired) {
+      if (this.lowStamWarnCd <= 0) {
+        this.lowStamWarnCd = 0.85;
+        this.spawnText(this.px, this.py - 32, 'Thiếu thể lực!', '#9ECBFF');
+      }
+      return;
+    }
+    const tierRankBase =
+      card.tier === 'legend' ? 3 : card.tier === 'epic' ? 2 : card.tier === 'rare' ? 1 : 0;
+    const tierRank = Math.min(3.5, tierRankBase + (card.level >= 9 ? 0.5 : card.level >= 6 ? 0.35 : 0));
+
+    // Apply per-card individual cooldown (prevents 1-button ultimate / heal spam!)
+    if (!isBasicSwing) {
+      const flowCard = this.getEquippedPassiveCard('pas_combo_flow');
+      const flowCdMul = flowCard ? Math.max(0.8, 1 - 0.09 * this.getPassiveScale(flowCard)) : 1.0;
+      const slotCd = (getCardSlotCooldown(card.actionId) / (1 + speedPct / 200)) * flowCdMul;
+      this.cardCooldowns.set(card.uid, slotCd);
+      this.cardMaxCooldowns.set(card.uid, slotCd);
+    }
+
+    // Sequence Synergy bonus (elemental reactions now trigger ONLY when actually hitting a marked enemy!)
     let synMul = 1.0;
-    const elemReaction = findElementReaction(this.lastElement, meta.element);
-    if (meta.synergyFrom && this.lastActionId === meta.synergyFrom.prev) {
+    if (!isBasicSwing && meta.synergyFrom && this.lastActionId === meta.synergyFrom.prev) {
       synMul = meta.synergyFrom.dmgMul;
       critPct += meta.synergyFrom.critBonus;
       this.lastSynergy = meta.synergyFrom.bonusText;
-      this.spawnText(this.px, this.py - 44, meta.synergyFrom.bonusText, '#FFD166', true);
-      sfx.synergy();
-      if (elemReaction) {
-        synMul *= 1 + (elemReaction.dmgMul - 1) * 0.5;
-        critPct += Math.round(elemReaction.critBonus * 0.5);
-      }
-    } else if (elemReaction) {
-      synMul = elemReaction.dmgMul;
-      critPct += elemReaction.critBonus;
-      this.lastSynergy = elemReaction.bonusText;
-      this.spawnText(this.px, this.py - 44, elemReaction.bonusText, elemReaction.color, true);
-      this.triggerEnvImpact(
-        this.px + Math.cos(this.pFacing) * 40,
-        this.py + Math.sin(this.pFacing) * 40,
-        74,
-        elemReaction.impactKind,
-        this.pFacing
-      );
+      this.spawnText(this.px, this.py - 46, meta.synergyFrom.bonusText, '#FFD166', true);
       sfx.synergy();
     } else {
       this.lastSynergy = null;
@@ -1219,7 +1512,7 @@ export class WildHearthEngine {
       parryMul = 1.5;
       critPct += 35;
       this.parryBuffTimer = 0;
-      this.spawnText(this.px, this.py - 30, 'PHẢN CÔNG +50%!', '#FFE066', true);
+      this.spawnText(this.px, this.py - 34, 'PHẢN CÔNG +50%!', '#FFE066', true);
     }
 
     const levelScale = 1 + (this.save.level - 1) * 0.12;
@@ -1233,19 +1526,17 @@ export class WildHearthEngine {
       parryMul *
       rhythmMul;
 
-    const tierRankBase =
-      card.tier === 'legend' ? 3 : card.tier === 'epic' ? 2 : card.tier === 'rare' ? 1 : 0;
-    const tierRank = Math.min(3.5, tierRankBase + (card.level >= 9 ? 0.5 : card.level >= 6 ? 0.35 : 0));
-
     const areaScale = 1 + areaPct / 100 + Math.min(0.18, tierRank * 0.045);
     const speedFactor = weaponMeta.speedMul * (1 + speedPct / 100);
     this.attackCooldown = Math.max(0.18, meta.cooldown / speedFactor);
     this.rhythmPeriod = this.attackCooldown + 0.24;
     this.swingTimer = 0.22 + (tierRank >= 2 ? 0.04 : 0);
     this.swingAngleOffset = (slotIndex % 2 === 0 ? -1 : 1) * (0.72 + tierRank * 0.06);
-    this.activeCardUid = card.uid;
-    this.lastActionId = card.actionId;
-    this.lastElement = meta.element;
+    this.activeCardUid = isBasicSwing ? this.activeCardUid : card.uid;
+    if (!isBasicSwing) {
+      this.lastActionId = card.actionId;
+      this.lastElement = meta.element;
+    }
     this.heroPoseColor = tierRank >= 3 ? '#FFD87A' : meta.accent;
     this.heroPoseTierRank = tierRank;
     this.weaponGlowTimer = Math.max(this.weaponGlowTimer, 0.35 + tierRank * 0.16);
@@ -1254,7 +1545,7 @@ export class WildHearthEngine {
       this.heroPoseDuration = 0.34 + tierRank * 0.025;
     } else if (card.actionId === 'meteor_slam' || card.actionId === 'ember_nova') {
       this.heroPose = 'slam';
-      this.heroPoseDuration = 0.34 + tierRank * 0.02;
+      this.heroPoseDuration = 0.38 + tierRank * 0.02;
     } else if (card.actionId === 'dash_strike' || card.actionId === 'thrust') {
       this.heroPose = 'lunge';
       this.heroPoseDuration = 0.24;
@@ -1279,14 +1570,21 @@ export class WildHearthEngine {
     critPct += milestone.critBonus;
     this.castHealUsed = 0;
 
-    // Gentle stamina use + gain affix (rebalanced so stamina management matters)
-    this.stamina = Math.max(0, Math.min(getMaxStamina(this.save.level), this.stamina - meta.staminaCost * 0.85 + staminaGain));
+    // Gentle stamina use + gain affix (free basic swing restores stamina slightly!)
+    if (isBasicSwing) {
+      this.stamina = Math.min(getMaxStamina(this.save.level), this.stamina + 4);
+    } else {
+      this.stamina = Math.max(0, Math.min(getMaxStamina(this.save.level), this.stamina - meta.staminaCost * 0.8 + staminaGain));
+    }
 
     // Aim toward cursor in zoomed world coordinates
     const { x: worldX, y: worldY } = this.screenToWorld(this.mouseX, this.mouseY);
     this.pFacing = Math.atan2(worldY - this.py, worldX - this.px);
 
     sfx.swing(this.save.weapon);
+    if (!isBasicSwing) {
+      sfx.elementCast(meta.element, tierRank);
+    }
 
     // Action-specific adaptive execution!
     const w = this.save.weapon;
@@ -1295,6 +1593,9 @@ export class WildHearthEngine {
 
     // Epic elemental cast particles + motion afterimages for higher-tier cards!
     this.spawnElementalCastBurst(this.px, this.py, angle, meta.element, color, tierRank);
+    if (!isBasicSwing) {
+      this.pushLight(this.px + Math.cos(angle) * 20, this.py + Math.sin(angle) * 16, 72 + tierRank * 24, ELEMENT_META[meta.element].color, 0.24 + tierRank * 0.08, 0.26 + tierRank * 0.06);
+    }
     if (tierRank >= 2 && card.actionId !== 'heal_bloom') {
       this.dashGhosts.push({
         x: this.px,
@@ -1338,8 +1639,8 @@ export class WildHearthEngine {
           }
         }
       }
-      this.damageEnemiesInArc(angle, 68 * areaScale, Math.PI * 2, baseDmg * 0.7, critPct, lifesteal, seedDrop);
-      this.triggerEnvImpact(this.px, this.py, 72 * areaScale, 'bloom', angle);
+      this.damageEnemiesInArc(angle, 68 * areaScale, Math.PI * 2, baseDmg * 0.7, critPct, lifesteal, seedDrop, 60, undefined, this.px, this.py, meta.element);
+      this.triggerEnvImpact(this.px, this.py, 72 * areaScale, 'bloom', angle, tierRank, meta.element);
       return;
     }
 
@@ -1380,11 +1681,11 @@ export class WildHearthEngine {
       });
       if (w === 'sword') {
         this.spawnSlashArc(angle, 76 * areaScale, 1.95, color, 'arc', tierRank);
-        this.damageEnemiesInArc(angle, 80 * areaScale, 2.0, baseDmg, critPct, lifesteal, seedDrop, 115);
+        this.damageEnemiesInArc(angle, 80 * areaScale, 2.0, baseDmg, critPct, lifesteal, seedDrop, 115, undefined, this.px, this.py, meta.element);
       } else {
-        this.spawnProjectile(angle, w === 'bow' ? 460 : 340, baseDmg, w === 'bow' ? 'arrow' : 'orb', color, true, undefined, critPct, lifesteal, seedDrop, tierRank);
+        this.spawnProjectile(angle, w === 'bow' ? 460 : 340, baseDmg, w === 'bow' ? 'arrow' : 'orb', color, true, undefined, critPct, lifesteal, seedDrop, tierRank, meta.element);
       }
-      this.triggerEnvImpact(this.px + Math.cos(angle) * 28, this.py + Math.sin(angle) * 28, 70, 'wind', angle);
+      this.triggerEnvImpact(this.px + Math.cos(angle) * 28, this.py + Math.sin(angle) * 28, 70 * areaScale, 'wind', angle, tierRank, meta.element);
       return;
     }
 
@@ -1403,80 +1704,52 @@ export class WildHearthEngine {
         tierRank,
       });
       if (w === 'sword') {
-        this.damageEnemiesInArc(0, 86 * areaScale, Math.PI * 2, baseDmg, critPct, lifesteal, seedDrop, 155);
+        this.damageEnemiesInArc(0, 86 * areaScale, Math.PI * 2, baseDmg, critPct, lifesteal, seedDrop, 155, undefined, this.px, this.py, meta.element);
       } else {
         const count = 8;
         for (let i = 0; i < count; i += 1) {
           const a = angle + (i / count) * Math.PI * 2;
-          this.spawnProjectile(a, w === 'bow' ? 360 : 280, baseDmg * 0.72, w === 'bow' ? 'arrow' : 'orb', color, false, undefined, critPct, lifesteal, seedDrop, tierRank);
+          this.spawnProjectile(a, w === 'bow' ? 360 : 280, baseDmg * 0.72, w === 'bow' ? 'arrow' : 'orb', color, false, undefined, critPct, lifesteal, seedDrop, tierRank, meta.element);
         }
       }
-      this.triggerEnvImpact(this.px, this.py, 94 * areaScale, 'wind', angle);
+      this.triggerEnvImpact(this.px, this.py, 94 * areaScale, 'wind', angle, tierRank, meta.element);
       return;
     }
 
     if (card.actionId === 'meteor_slam' || card.actionId === 'ember_nova') {
       const isFire = card.actionId === 'ember_nova';
       const bonusSeed = !isFire ? seedDrop + 25 : seedDrop;
-      const slamX = this.px + Math.cos(angle) * 44;
-      const slamY = this.py + Math.sin(angle) * 44;
-      if (w === 'sword') {
-        this.slashes.push({
-          id: this.entityId++,
-          x: slamX,
-          y: slamY,
-          angle: 0,
-          radius: 96 * areaScale,
-          spread: Math.PI * 2,
-          color,
-          kind: isFire ? 'nova' : 'meteor',
-          life: isFire ? 0.44 + tierRank * 0.03 : 0.48 + tierRank * 0.03,
-          maxLife: isFire ? 0.44 + tierRank * 0.03 : 0.48 + tierRank * 0.03,
-          seed: Math.random() * 100,
-          tierRank,
-        });
-        this.spawnElementalCastBurst(slamX, slamY, angle, meta.element, color, tierRank + 0.5);
-        this.triggerShake(6.5 + tierRank * 1.2, 0.22);
-        this.zoomPunch = Math.max(this.zoomPunch, 0.055 + tierRank * 0.01);
-        this.hitstop = Math.max(this.hitstop, 0.052 + tierRank * 0.008);
-        this.damageEnemiesInArc(
-          0,
-          98 * areaScale,
-          Math.PI * 2,
-          baseDmg,
-          critPct,
-          lifesteal,
-          bonusSeed,
-          195,
-          isFire ? 'burn' : 'stun',
-          slamX,
-          slamY
-        );
-        this.triggerEnvImpact(slamX, slamY, 96 * areaScale, isFire ? 'fire' : 'crack', angle);
-      } else {
-        // Falling meteor shadow / fire burst at cast point
-        this.slashes.push({
-          id: this.entityId++,
-          x: slamX,
-          y: slamY,
-          angle,
-          radius: 62 * areaScale,
-          spread: Math.PI * 2,
-          color,
-          kind: isFire ? 'nova' : 'meteor',
-          life: 0.38 + tierRank * 0.03,
-          maxLife: 0.38 + tierRank * 0.03,
-          seed: Math.random() * 100,
-          tierRank,
-        });
-        this.spawnElementalCastBurst(slamX, slamY, angle, meta.element, color, tierRank);
-        const count = isFire ? 5 : 3;
+      // Drop AoE blast toward cursor/aim point (clamped by weapon reach!) with crisp 0.12s anticipation!
+      const cursorDist = Math.hypot(worldX - this.px, worldY - this.py);
+      const maxSlamDist = w === 'sword' ? 82 : w === 'bow' ? 195 : 175;
+      const slamDist = Math.max(36, Math.min(maxSlamDist, cursorDist));
+      const slamX = Math.max(48, Math.min(WORLD_WIDTH - 48, this.px + Math.cos(angle) * slamDist));
+      const slamY = Math.max(60, Math.min(WORLD_HEIGHT - 48, this.py + Math.sin(angle) * slamDist));
+      const delay = 0.12;
+      this.pendingSlams.push({
+        x: slamX,
+        y: slamY,
+        angle,
+        radius: (w === 'sword' ? 98 : 88) * areaScale,
+        baseDmg: w === 'sword' ? baseDmg : baseDmg * 0.92,
+        critPct,
+        lifesteal,
+        seedDrop: bonusSeed,
+        isFire,
+        color,
+        element: meta.element,
+        tierRank,
+        delay,
+        maxDelay: delay,
+      });
+      if (w !== 'sword') {
+        const count = isFire ? 3 : 2;
         for (let i = 0; i < count; i += 1) {
           const spread = (i - (count - 1) / 2) * 0.22;
           this.spawnProjectile(
             angle + spread,
-            390,
-            baseDmg * 0.85,
+            400,
+            baseDmg * 0.55,
             isFire ? 'fire' : 'orb',
             color,
             isFire,
@@ -1484,10 +1757,10 @@ export class WildHearthEngine {
             critPct,
             lifesteal,
             bonusSeed,
-            tierRank
+            tierRank,
+            meta.element
           );
         }
-        this.triggerEnvImpact(slamX, slamY, 64, isFire ? 'fire' : 'crack', angle);
       }
       return;
     }
@@ -1508,11 +1781,11 @@ export class WildHearthEngine {
         tierRank,
       });
       if (w === 'sword') {
-        this.damageEnemiesInArc(angle, 88 * areaScale, 2.2, baseDmg, critPct, lifesteal, seedDrop, 45, 'slow');
+        this.damageEnemiesInArc(angle, 88 * areaScale, 2.2, baseDmg, critPct, lifesteal, seedDrop, 45, 'slow', this.px, this.py, meta.element);
       } else {
-        this.spawnProjectile(angle, 350, baseDmg, 'vine', color, true, 'slow', critPct, lifesteal, seedDrop, tierRank);
+        this.spawnProjectile(angle, 350, baseDmg, 'vine', color, true, 'slow', critPct, lifesteal, seedDrop, tierRank, meta.element);
       }
-      this.triggerEnvImpact(this.px + Math.cos(angle) * 44, this.py + Math.sin(angle) * 44, 62, 'bloom', angle);
+      this.triggerEnvImpact(this.px + Math.cos(angle) * 44, this.py + Math.sin(angle) * 44, 64 * areaScale, 'bloom', angle, tierRank, meta.element);
       return;
     }
 
@@ -1531,11 +1804,11 @@ export class WildHearthEngine {
           maxLife: 0.24 + tierRank * 0.02,
           tierRank,
         });
-        this.damageEnemiesInArc(angle, 102 * areaScale, 0.9, baseDmg, critPct, lifesteal, seedDrop, 165);
+        this.damageEnemiesInArc(angle, 102 * areaScale, 0.9, baseDmg, critPct, lifesteal, seedDrop, 165, undefined, this.px, this.py, meta.element);
       } else {
-        this.spawnProjectile(angle, 520, baseDmg, w === 'bow' ? 'arrow' : 'wave', color, true, undefined, critPct, lifesteal, seedDrop, tierRank);
+        this.spawnProjectile(angle, 520, baseDmg, w === 'bow' ? 'arrow' : 'wave', color, true, undefined, critPct, lifesteal, seedDrop, tierRank, meta.element);
       }
-      this.triggerEnvImpact(this.px + Math.cos(angle) * 48, this.py + Math.sin(angle) * 48, 52, 'wind', angle);
+      this.triggerEnvImpact(this.px + Math.cos(angle) * 48, this.py + Math.sin(angle) * 48, 56 * areaScale, 'wind', angle, tierRank, meta.element);
       return;
     }
 
@@ -1555,10 +1828,13 @@ export class WildHearthEngine {
         tierRank,
       });
       if (w === 'sword') {
-        this.damageEnemiesInArc(angle, 86 * areaScale, 1.85, baseDmg, critPct, lifesteal, seedDrop, 215, 'stun');
-        this.triggerEnvImpact(this.px + Math.cos(angle) * 42, this.py + Math.sin(angle) * 42, 68, 'crack', angle);
+        this.damageEnemiesInArc(angle, 86 * areaScale, 1.85, baseDmg, critPct, lifesteal, seedDrop, 215, 'stun', this.px, this.py, meta.element);
+        this.triggerEnvImpact(this.px + Math.cos(angle) * 42, this.py + Math.sin(angle) * 42, 72 * areaScale, 'crack', angle, tierRank, meta.element);
       } else {
-        this.spawnProjectile(angle, 380, baseDmg, w === 'bow' ? 'arrow' : 'orb', color, false, 'stun', critPct, lifesteal, seedDrop, tierRank);
+        this.spawnProjectile(angle, 380, baseDmg, w === 'bow' ? 'arrow' : 'orb', color, false, 'stun', critPct, lifesteal, seedDrop, tierRank, meta.element);
+        if (tierRank >= 1) {
+          this.triggerEnvImpact(this.px + Math.cos(angle) * 32, this.py + Math.sin(angle) * 32, 62 * areaScale, 'crack', angle, tierRank, meta.element);
+        }
       }
       return;
     }
@@ -1577,22 +1853,30 @@ export class WildHearthEngine {
         maxLife: 0.38 + tierRank * 0.03,
         tierRank,
       });
-      this.spawnProjectile(angle, 410, baseDmg, w === 'sword' ? 'wave' : 'orb', color, true, undefined, critPct + 15, lifesteal, seedDrop, tierRank);
-      this.triggerEnvImpact(this.px + Math.cos(angle) * 36, this.py + Math.sin(angle) * 36, 56, 'wind', angle);
+      this.spawnProjectile(angle, 410, baseDmg, w === 'sword' ? 'wave' : 'orb', color, true, undefined, critPct + 15, lifesteal, seedDrop, tierRank, meta.element);
+      this.triggerEnvImpact(this.px + Math.cos(angle) * 36, this.py + Math.sin(angle) * 36, 66 * areaScale, 'wind', angle, tierRank, meta.element);
       return;
     }
 
     // Default: sweep
     if (w === 'sword') {
       this.spawnSlashArc(angle, 74 * areaScale, 1.95, color, 'arc', tierRank);
-      this.damageEnemiesInArc(angle, 76 * areaScale, 1.95, baseDmg, critPct, lifesteal, seedDrop, 105);
-      this.triggerEnvImpact(this.px + Math.cos(angle) * 38, this.py + Math.sin(angle) * 38, 66, 'wind', angle);
+      this.damageEnemiesInArc(angle, 76 * areaScale, 1.95, baseDmg, critPct, lifesteal, seedDrop, 105, undefined, this.px, this.py, isBasicSwing ? undefined : meta.element);
+      if (!isBasicSwing || tierRank >= 1) {
+        this.triggerEnvImpact(this.px + Math.cos(angle) * 38, this.py + Math.sin(angle) * 38, 66 * areaScale, 'wind', angle, tierRank, meta.element);
+      }
     } else if (w === 'bow') {
       for (const offset of [-0.18, 0, 0.18]) {
-        this.spawnProjectile(angle + offset, 430, baseDmg * 0.72, 'arrow', color, false, undefined, critPct, lifesteal, seedDrop, tierRank);
+        this.spawnProjectile(angle + offset, 430, baseDmg * 0.72, 'arrow', color, false, undefined, critPct, lifesteal, seedDrop, tierRank, isBasicSwing ? undefined : meta.element);
+      }
+      if (tierRank >= 2) {
+        this.triggerEnvImpact(this.px + Math.cos(angle) * 28, this.py + Math.sin(angle) * 28, 56 * areaScale, 'wind', angle, tierRank, meta.element);
       }
     } else {
-      this.spawnProjectile(angle, 320, baseDmg, 'wave', color, true, undefined, critPct, lifesteal, seedDrop, tierRank);
+      this.spawnProjectile(angle, 320, baseDmg, 'wave', color, true, undefined, critPct, lifesteal, seedDrop, tierRank, isBasicSwing ? undefined : meta.element);
+      if (tierRank >= 2) {
+        this.triggerEnvImpact(this.px + Math.cos(angle) * 28, this.py + Math.sin(angle) * 28, 60 * areaScale, 'wind', angle, tierRank, meta.element);
+      }
     }
   }
 
@@ -1630,7 +1914,8 @@ export class WildHearthEngine {
     critBonus: number,
     lifesteal: number,
     seedDropBonus: number,
-    tierRank = 0
+    tierRank = 0,
+    element?: CardElement
   ) {
     this.projectiles.push({
       id: this.entityId++,
@@ -1652,6 +1937,7 @@ export class WildHearthEngine {
       lifesteal,
       seedDropBonus,
       tierRank,
+      element,
     });
   }
 
@@ -1666,7 +1952,8 @@ export class WildHearthEngine {
     knockback = 60,
     status?: 'stun' | 'slow' | 'burn',
     originX = this.px,
-    originY = this.py
+    originY = this.py,
+    element?: CardElement
   ) {
     let hitAny = false;
     // Iterate over a snapshot because applyHitToMonster splices defeated monsters from this.monsters
@@ -1679,11 +1966,11 @@ export class WildHearthEngine {
         const diff = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - angle), Math.cos(Math.atan2(dy, dx) - angle)));
         if (diff > spread / 2) continue;
       }
-      this.applyHitToMonster(m, baseDmg, critPct, lifesteal, seedDropBonus, Math.atan2(dy, dx), knockback, status);
+      this.applyHitToMonster(m, baseDmg, critPct, lifesteal, seedDropBonus, Math.atan2(dy, dx), knockback, status, element);
       hitAny = true;
     }
     if (hitAny) {
-      this.hitstop = 0.036;
+      this.hitstop = Math.max(this.hitstop, 0.032);
       this.triggerShake(3.2, 0.09);
     }
   }
@@ -1696,10 +1983,42 @@ export class WildHearthEngine {
     seedDropBonus: number,
     hitAngle: number,
     knockback: number,
-    status?: 'stun' | 'slow' | 'burn'
+    status?: 'stun' | 'slow' | 'burn',
+    element?: CardElement
   ) {
-    const isCrit = Math.random() * 100 < critPct;
-    const dmg = Math.max(1, Math.round(baseDmg * (isCrit ? 1.65 : 1) * (0.94 + Math.random() * 0.12)));
+    // Real aura-based Elemental Reaction: ONLY triggers when hitting a marked enemy!
+    let effDmg = baseDmg;
+    let effCrit = critPct;
+    if (element) {
+      const reaction = m.elementMark ? findElementReaction(m.elementMark, element) : null;
+      if (reaction) {
+        effDmg *= reaction.dmgMul;
+        effCrit += reaction.critBonus;
+        m.elementMark = null;
+        m.elementMarkTimer = 0;
+        this.lastSynergy = reaction.bonusText;
+        this.spawnText(m.x, m.y - 42, reaction.bonusText, reaction.color, true);
+        this.triggerEnvImpact(m.x, m.y, 76, reaction.impactKind, hitAngle, 2, element);
+        this.pushLight(m.x, m.y, 128, reaction.color, 0.45, 0.38);
+        sfx.elementReaction();
+      } else {
+        m.elementMark = element;
+        m.elementMarkTimer = 5.5;
+      }
+    }
+
+    const flowCard = this.getEquippedPassiveCard('pas_combo_flow');
+    if (flowCard) {
+      const step = Math.round(10 * this.getPassiveScale(flowCard));
+      effCrit += Math.min(48, Math.floor(this.hitCombo / 5) * step);
+    }
+    const isCrit = Math.random() * 100 < effCrit;
+    const auraCard = this.getEquippedAuraCard();
+    const critMul =
+      auraCard?.actionId === 'aura_ember'
+        ? 1.65 * (1 + Math.min(0.22, 0.1 * this.getPassiveScale(auraCard)))
+        : 1.65;
+    const dmg = Math.max(1, Math.round(effDmg * (isCrit ? critMul : 1) * (0.94 + Math.random() * 0.12)));
     m.hp -= dmg;
     m.hitFlash = 0.14;
     // Weighted knockback by monster tier: light monsters fly far, Boss resists unless stunned
@@ -1717,7 +2036,8 @@ export class WildHearthEngine {
     this.hitComboTimer = 2.6;
     if (isCrit) {
       this.zoomPunch = Math.max(this.zoomPunch, 0.036);
-      this.hitstop = Math.max(this.hitstop, 0.045);
+      this.hitstop = Math.max(this.hitstop, 0.042);
+      this.pushLight(m.x, m.y, 82, '#FFE082', 0.38, 0.22);
     }
 
     if (status === 'stun' && m.state !== 'stunned') {
@@ -1743,18 +2063,28 @@ export class WildHearthEngine {
       }
     }
 
-    sfx.hit(isCrit);
+    sfx.hit(isCrit, this.hitCombo, knockback >= 170);
     this.spawnText(m.x + (Math.random() - 0.5) * 14, m.y - 20, `${dmg}${isCrit ? '!' : ''}`, isCrit ? '#FFD166' : '#FFFFFF', isCrit);
-    for (let i = 0; i < (isCrit ? 7 : 4); i += 1) {
+    // Crisp directional impact spark cone aligned to blow angle + crit diamond flash
+    const sparkCount = isCrit ? 9 : 5;
+    for (let i = 0; i < sparkCount; i += 1) {
+      const spread = (Math.random() - 0.5) * (isCrit ? 1.5 : 1.05);
+      const sa = hitAngle + spread;
+      const spd = (isCrit ? 125 : 85) + Math.random() * (isCrit ? 130 : 80);
       this.spawnParticle(
         m.x,
         m.y,
-        (Math.random() - 0.5) * 130,
-        (Math.random() - 0.5) * 130,
-        isCrit ? '#FFD166' : '#FFFFFF',
-        isCrit ? 5 : 4,
-        0.28
+        Math.cos(sa) * spd,
+        Math.sin(sa) * spd,
+        isCrit ? (i % 2 === 0 ? '#FFF7D0' : '#FFD166') : '#FFFFFF',
+        isCrit ? 5.5 : 4,
+        isCrit ? 0.28 : 0.2,
+        isCrit && i % 3 === 0 ? 'star' : 'ember',
+        { drag: 0.89, glow: isCrit || i === 0 }
       );
+    }
+    if (isCrit) {
+      this.spawnParticle(m.x, m.y, 0, 0, '#FFF8D6', 18, 0.16, 'ring', { drag: 1, glow: true });
     }
 
     if (m.hp <= 0) {
@@ -1768,8 +2098,15 @@ export class WildHearthEngine {
     this.save.monstersDefeated += 1;
     this.advanceQuest('defeat_monsters', 1);
     if (m.boss) {
-      this.save.bossDefeats += 1;
-      this.gainXp(Math.round(meta.xp * 3.8));
+      const isCavern = m.bossId === 'cavern';
+      const luckyCard = this.getEquippedPassiveCard('pas_lucky_harvest');
+      const luckyMul = luckyCard ? 1 + Math.min(0.4, 0.18 * this.getPassiveScale(luckyCard)) : 1.0;
+      if (isCavern) {
+        this.save.cavernBossDefeats = (this.save.cavernBossDefeats ?? 0) + 1;
+      } else {
+        this.save.bossDefeats += 1;
+      }
+      this.gainXp(Math.round(meta.xp * (isCavern ? 5.2 : 3.8)));
       this.drops.push({
         id: this.entityId++,
         x: m.x,
@@ -1777,7 +2114,7 @@ export class WildHearthEngine {
         vx: (Math.random() - 0.5) * 90,
         vy: -55,
         kind: 'gold',
-        value: 140,
+        value: Math.round((isCavern ? 240 : 140) * luckyMul),
         age: 0,
       });
       this.drops.push({
@@ -1787,7 +2124,7 @@ export class WildHearthEngine {
         vx: (Math.random() - 0.5) * 100,
         vy: -60,
         kind: 'dust',
-        value: 45,
+        value: Math.round((isCavern ? 85 : 45) * luckyMul),
         age: 0,
       });
       this.drops.push({
@@ -1797,7 +2134,7 @@ export class WildHearthEngine {
         vx: (Math.random() - 0.5) * 110,
         vy: -70,
         kind: 'card',
-        card: generateCard(undefined, Math.random() < 0.22 ? 'legend' : 'epic'),
+        card: generateCard(undefined, Math.random() < (isCavern ? 0.38 : 0.22) ? 'legend' : 'epic'),
         age: 0,
       });
       this.drops.push({
@@ -1809,12 +2146,22 @@ export class WildHearthEngine {
         kind: 'heart_orb',
         age: 0,
       });
-      this.bossRespawnTimer = 105;
-      this.bossSummonedPhase2 = false;
+      if (isCavern) {
+        this.cavernBossRespawnTimer = 120;
+        this.cavernBossPhase2 = false;
+      } else {
+        this.bossRespawnTimer = 105;
+        this.bossSummonedPhase2 = false;
+      }
       this.slowMoTimer = 0.55;
       this.zoomPunch = 0.08;
-      this.triggerEnvImpact(m.x, m.y, 130, 'crack', 0);
-      this.showToast('Hạ gục Cổ Thụ Golem Vương! Rớt thẻ Cực Phẩm/Huyền Thoại!', 'gold');
+      this.triggerEnvImpact(m.x, m.y, 130, isCavern ? 'fire' : 'crack', 0);
+      this.showToast(
+        isCavern
+          ? 'Hạ gục Hỏa Giáp Cự Thú! Rớt kho báu & thẻ Huyền Thoại!'
+          : 'Hạ gục Cổ Thụ Golem Vương! Rớt thẻ Cực Phẩm/Huyền Thoại!',
+        'gold'
+      );
       this.triggerShake(9, 0.4);
       sfx.levelUp();
       const bIdx = this.monsters.indexOf(m);
@@ -1823,6 +2170,8 @@ export class WildHearthEngine {
       return;
     }
     this.gainXp(Math.round(meta.xp * (m.elite ? 1.6 : 1)));
+    const luckyCard = this.getEquippedPassiveCard('pas_lucky_harvest');
+    const luckyMul = luckyCard ? 1 + Math.min(0.4, 0.18 * this.getPassiveScale(luckyCard)) : 1.0;
 
     // Gold drop
     this.drops.push({
@@ -1832,7 +2181,7 @@ export class WildHearthEngine {
       vx: (Math.random() - 0.5) * 80,
       vy: -30 - Math.random() * 40,
       kind: 'gold',
-      value: Math.round(meta.gold * eveningBoost * (m.elite ? 1.5 : 1)),
+      value: Math.round(meta.gold * eveningBoost * (m.elite ? 1.5 : 1) * luckyMul),
       age: 0,
     });
 
@@ -1859,7 +2208,7 @@ export class WildHearthEngine {
         vx: (Math.random() - 0.5) * 90,
         vy: -35 - Math.random() * 30,
         kind: 'dust',
-        value: Math.round((6 + Math.random() * 8) * eveningBoost),
+        value: Math.round((6 + Math.random() * 8) * eveningBoost * luckyMul),
         age: 0,
       });
     }
@@ -1927,7 +2276,9 @@ export class WildHearthEngine {
     }
 
     const bowCatchBonus = this.save.weapon === 'bow' ? 10 : 0;
-    const chance = Math.min(0.95, (1 - ratio) * 1.1 + (bonus + bowCatchBonus) / 100);
+    const luckyCard = this.getEquippedPassiveCard('pas_lucky_harvest');
+    const luckyCatchBonus = luckyCard ? Math.min(20, Math.round(9 * this.getPassiveScale(luckyCard))) : 0;
+    const chance = Math.min(0.95, (1 - ratio) * 1.1 + (bonus + bowCatchBonus + luckyCatchBonus) / 100);
     if (Math.random() < chance) {
       const meta = MONSTER_META[m.species];
       const pet: CaughtPet = {
@@ -2020,7 +2371,7 @@ export class WildHearthEngine {
   }
 
   private spawnForestBoss() {
-    if (this.monsters.some((m) => m.boss)) return;
+    if (this.monsters.some((m) => m.boss && m.bossId !== 'cavern')) return;
     const meta = MONSTER_META.golem;
     const scale = 1 + (this.save.level - 1) * 0.15 + Math.min(0.5, (this.save.dayCount - 1) * 0.035);
     const maxHp = Math.round(meta.hp * scale * 4.2);
@@ -2046,6 +2397,38 @@ export class WildHearthEngine {
       bobPhase: 0,
       elite: true,
       boss: true,
+      bossId: 'forest',
+    });
+  }
+
+  private spawnCavernBoss() {
+    if (this.monsters.some((m) => m.boss && m.bossId === 'cavern')) return;
+    const meta = MONSTER_META.golem;
+    const scale = 1 + (this.save.level - 1) * 0.17 + Math.min(0.55, (this.save.dayCount - 1) * 0.04);
+    const maxHp = Math.round(meta.hp * scale * 5.8);
+    this.cavernBossPhase2 = false;
+    this.monsters.push({
+      id: this.entityId++,
+      species: 'golem',
+      x: 1910,
+      y: 470,
+      homeX: 1910,
+      homeY: 470,
+      vx: 0,
+      vy: 0,
+      hp: maxHp,
+      maxHp,
+      dmg: Math.round(meta.dmg * scale * 1.78),
+      radius: meta.radius + 13,
+      state: 'idle',
+      stateTimer: 1.5,
+      hitFlash: 0,
+      attackAngle: 0,
+      attackRange: 195,
+      bobPhase: 0,
+      elite: true,
+      boss: true,
+      bossId: 'cavern',
     });
   }
 
@@ -2054,9 +2437,57 @@ export class WildHearthEngine {
     this.shakeTime = Math.max(this.shakeTime, time);
   }
 
-  private pushDecal(x: number, y: number, kind: 'crack' | 'scorch' | 'bloom', radius: number, life: number) {
-    if (this.decals.length >= 28) this.decals.shift();
-    this.decals.push({ x, y, kind, radius, life, maxLife: life, seed: Math.random() * 100 });
+  private pushDecal(
+    x: number,
+    y: number,
+    kind: 'crack' | 'scorch' | 'bloom',
+    radius: number,
+    life: number,
+    tierRank = 0,
+    tintColor?: string
+  ) {
+    // Deduplicate nearby overlapping decals of the same kind so battleground stays clean & legible
+    const existingIdx = this.decals.findIndex(
+      (d) => d.kind === kind && Math.hypot(d.x - x, d.y - y) < Math.max(36, radius * 0.65)
+    );
+    if (existingIdx >= 0) {
+      const prev = this.decals[existingIdx];
+      prev.x = (prev.x + x) * 0.5;
+      prev.y = (prev.y + y) * 0.5;
+      prev.radius = Math.max(prev.radius, radius);
+      prev.life = Math.max(prev.life, life);
+      prev.maxLife = Math.max(prev.maxLife, life);
+      prev.tierRank = Math.max(prev.tierRank ?? 0, tierRank);
+      if (tintColor) prev.tintColor = tintColor;
+      return;
+    }
+    if (this.decals.length >= 10) this.decals.shift();
+    this.decals.push({ x, y, kind, radius, life, maxLife: life, seed: Math.random() * 100, tierRank, tintColor });
+  }
+
+  private pushShockwave(
+    x: number,
+    y: number,
+    maxR: number,
+    color: string,
+    secondaryColor: string,
+    life = 0.44,
+    lineWidth = 4.5,
+    glow = true
+  ) {
+    if (this.shockwaves.length >= 8) this.shockwaves.shift();
+    this.shockwaves.push({
+      x,
+      y,
+      maxR,
+      color,
+      secondaryColor,
+      life,
+      maxLife: life,
+      lineWidth,
+      seed: Math.random() * 100,
+      glow,
+    });
   }
 
   private pushRipple(x: number, y: number, maxR = 46) {
@@ -2069,38 +2500,113 @@ export class WildHearthEngine {
     y: number,
     radius: number,
     kind: 'wind' | 'fire' | 'crack' | 'bloom',
-    angle: number
+    angle: number,
+    tierRank = 0,
+    element?: CardElement
   ) {
     const isRain = this.save.weather === 'rain';
-    // 1. Ground decals (cracks, scorch craters, blooming rings)
+    const isHighTier = tierRank >= 2;
+    const isLegend = tierRank >= 3;
+    const tierScale = 1 + Math.min(0.45, tierRank * 0.12);
+
+    const elemColors =
+      element === 'fire' || kind === 'fire'
+        ? { main: '#FF8542', sub: '#FFE082', scorchTint: '#FF8C3B' }
+        : element === 'spirit'
+        ? { main: '#76B5FF', sub: '#D39BFF', scorchTint: '#7AB8FF' }
+        : element === 'earth' || kind === 'crack'
+        ? { main: '#E6B255', sub: '#FFF0B8', scorchTint: '#FFB85C' }
+        : element === 'nature' || kind === 'bloom'
+        ? { main: '#74E086', sub: '#FFE885', scorchTint: '#7EE88E' }
+        : { main: '#96F0D8', sub: '#FFFFFF', scorchTint: '#B2F5E5' };
+
+    // 0. Dynamic crisp ground shockwave rings expanding flat across the battlefield
+    if (tierRank >= 1 || kind === 'fire' || kind === 'crack') {
+      const waveR = radius * (1.02 + tierRank * 0.2);
+      this.pushShockwave(
+        x,
+        y,
+        waveR,
+        isLegend ? '#FFE885' : elemColors.main,
+        elemColors.sub,
+        0.38 + tierRank * 0.06,
+        3.8 + tierRank * 1.1,
+        tierRank >= 2 || kind === 'fire'
+      );
+      if (isLegend) {
+        this.pushShockwave(x, y, waveR * 1.32, '#FFF2B2', elemColors.main, 0.56, 2.2, true);
+      }
+    }
+
+    // 1. Ground decals (sculpted craters, clean scorch bowls, crisp bloom rings — no messy stacking)
     if (kind === 'crack') {
-      this.pushDecal(x, y, 'crack', radius * 0.62, 10.5);
+      this.pushDecal(x, y, 'crack', radius * 0.62 * tierScale, 6.2 + tierRank * 1.1, tierRank, elemColors.scorchTint);
       sfx.crack();
-      for (let i = 0; i < 12; i += 1) {
+      for (let i = 0; i < 12 + Math.round(tierRank * 3); i += 1) {
         const a = Math.random() * Math.PI * 2;
-        const spd = 70 + Math.random() * 130;
-        this.spawnParticle(x, y, Math.cos(a) * spd, Math.sin(a) * spd - 20, i % 2 === 0 ? '#7D6A52' : '#A89476', 4.5, 0.42);
+        const spd = 70 + Math.random() * (130 + tierRank * 25);
+        this.spawnParticle(
+          x,
+          y,
+          Math.cos(a) * spd,
+          Math.sin(a) * spd - 20,
+          isLegend && i % 4 === 0 ? '#FFE082' : i % 2 === 0 ? '#7D6A52' : '#A89476',
+          4.5,
+          0.42
+        );
       }
     } else if (kind === 'fire') {
-      this.pushDecal(x, y, 'scorch', radius * 0.66, isRain ? 4.2 : 9.0);
+      this.pushDecal(
+        x,
+        y,
+        'scorch',
+        radius * 0.72 * tierScale,
+        isRain ? 4.2 + tierRank * 0.5 : 9.5 + tierRank * 2.2,
+        tierRank,
+        elemColors.scorchTint
+      );
       if (isRain) {
         sfx.sizzle();
-        for (let i = 0; i < 10; i += 1) {
-          this.spawnParticle(x + (Math.random() - 0.5) * radius * 0.7, y + (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 35, -35 - Math.random() * 45, '#EBF7FF', 7, 0.65, 'circle');
+        for (let i = 0; i < 10 + Math.round(tierRank * 3); i += 1) {
+          this.spawnParticle(x + (Math.random() - 0.5) * radius * 0.8, y + (Math.random() - 0.5) * 26, (Math.random() - 0.5) * 35, -35 - Math.random() * 45, '#EBF7FF', 7, 0.65, 'circle');
         }
       } else {
-        for (let i = 0; i < 12; i += 1) {
+        for (let i = 0; i < 12 + Math.round(tierRank * 4); i += 1) {
           const a = Math.random() * Math.PI * 2;
-          const spd = 45 + Math.random() * 95;
-          this.spawnParticle(x, y, Math.cos(a) * spd, Math.sin(a) * spd - 30, i % 3 === 0 ? '#FFE066' : i % 2 === 0 ? '#FF7D3B' : '#5E534C', i % 2 === 0 ? 4.5 : 6, 0.55);
+          const spd = 45 + Math.random() * (95 + tierRank * 30);
+          this.spawnParticle(
+            x,
+            y,
+            Math.cos(a) * spd,
+            Math.sin(a) * spd - 30,
+            i % 3 === 0 ? '#FFE066' : i % 2 === 0 ? '#FF7D3B' : '#5E534C',
+            i % 2 === 0 ? 4.5 : 6,
+            0.55 + tierRank * 0.08,
+            i % 2 === 0 ? 'ember' : 'circle',
+            { gravity: i % 2 === 0 ? -50 : -20, glow: i % 2 === 0 }
+          );
         }
       }
     } else if (kind === 'bloom') {
-      this.pushDecal(x, y, 'bloom', radius * 0.62, 6.8);
-      for (let i = 0; i < 8; i += 1) {
-        const a = Math.random() * Math.PI * 2;
-        this.spawnParticle(x + Math.cos(a) * 18, y + Math.sin(a) * 14, Math.cos(a) * 30, -28 - Math.random() * 25, i % 2 === 0 ? '#FFB8D6' : '#8CE89A', 4.5, 0.7, 'circle');
+      this.pushDecal(x, y, 'bloom', radius * 0.66 * tierScale, 6.8 + tierRank * 1.1, tierRank, elemColors.scorchTint);
+      if (isLegend) {
+        this.pushDecal(x, y, 'scorch', radius * 0.42, isRain ? 4.0 : 7.5, tierRank, '#9CF0A6');
       }
+      for (let i = 0; i < 8 + Math.round(tierRank * 2); i += 1) {
+        const a = Math.random() * Math.PI * 2;
+        this.spawnParticle(x + Math.cos(a) * 18, y + Math.sin(a) * 14, Math.cos(a) * 30, -28 - Math.random() * 25, i % 2 === 0 ? '#FFB8D6' : '#8CE89A', 4.5, 0.7, 'petal', { vrot: 6, glow: isHighTier });
+      }
+    } else if (isHighTier) {
+      // High-tier Wind/Spirit elemental spells sear a glowing scorch mark into the battlefield ground!
+      this.pushDecal(
+        x,
+        y,
+        'scorch',
+        radius * 0.54 * tierScale,
+        isRain ? 4.0 : 7.5 + tierRank * 1.6,
+        tierRank,
+        elemColors.scorchTint
+      );
     }
 
     // 2. Pond water ripples & Koi scatter when skill lands near or over the pond
@@ -2179,6 +2685,13 @@ export class WildHearthEngine {
     }
   }
 
+  private pushLight(x: number, y: number, radius: number, color: string, intensity: number, life: number) {
+    if (this.dynamicLights.length >= 14) {
+      this.dynamicLights.shift();
+    }
+    this.dynamicLights.push({ x, y, radius, color, intensity, life, maxLife: life });
+  }
+
   private spawnParticle(
     x: number,
     y: number,
@@ -2190,7 +2703,7 @@ export class WildHearthEngine {
     shape: Particle['shape'] = 'square',
     opts?: { gravity?: number; drag?: number; rot?: number; vrot?: number; glow?: boolean }
   ) {
-    if (this.particles.length >= 260) {
+    if (this.particles.length >= 280) {
       this.particles.shift();
     }
     this.particles.push({
@@ -2331,7 +2844,14 @@ export class WildHearthEngine {
   }
 
   private spawnText(x: number, y: number, text: string, color: string, big = false) {
-    this.texts.push({ x, y, vy: -38, text, color, life: big ? 0.95 : 0.72, maxLife: big ? 0.95 : 0.72, big });
+    // Anti-overlap stacking: nudge vertically away from recent nearby text popups
+    let ty = y;
+    for (let i = 0; i < 4; i += 1) {
+      const collides = this.texts.some((t) => Math.abs(t.x - x) < 52 && Math.abs(t.y - ty) < 15);
+      if (!collides) break;
+      ty -= 15;
+    }
+    this.texts.push({ x, y: ty, vy: -38, text, color, life: big ? 0.95 : 0.72, maxLife: big ? 0.95 : 0.72, big });
   }
 
   private getEveningGlow(): number {
@@ -2393,14 +2913,21 @@ export class WildHearthEngine {
     for (const t of TREES) {
       pushCircle(t.x, t.y + 4, 13);
     }
+    for (const c of CAVERN_CRYSTALS) {
+      pushCircle(c.x, c.y + 4, 14);
+    }
+    // Cavern archway pillars (open passage between y=318 and y=418)
+    pushRect(1542, 232, 1574, 314);
+    pushRect(1542, 420, 1574, 510);
 
     // Building AABBs (cottage scales with level, stalls, greenhouse)
     const cottageScale = 1 + (this.save.cottageLevel - 1) * 0.065;
     const cottageHalfW = 142 * cottageScale * 0.39;
     pushRect(136 - cottageHalfW, 674, 136 + cottageHalfW, 716);
-    pushRect(198, 184, 298, 214);
-    pushRect(442, 180, 542, 210);
-    pushRect(516, 604, 628, 660);
+    pushRect(198, 182, 298, 214);
+    pushRect(442, 180, 542, 212);
+    pushRect(514, 608, 630, 666);
+    pushRect(184, 302, 224, 322);
 
     // Timber rail fences (matching visible segments with wide gates)
     pushRect(148, 188, 224, 200);
@@ -2441,17 +2968,22 @@ export class WildHearthEngine {
 
     const activePet = this.getActivePet();
     const sheepDef = activePet?.species === 'sheep' ? 0.82 : 1.0;
+    const ironCard = this.getEquippedPassiveCard('pas_iron_guard');
+    const ironScale = this.getPassiveScale(ironCard);
+    const ironDef = ironCard ? Math.max(0.68, 1 - 0.16 * ironScale) : 1.0;
 
     if (this.blocking) {
       const sinceBlock = this.elapsed - this.blockStartTime;
-      const parryWindow = this.save.weapon === 'sword' ? 0.34 : 0.3;
+      const baseParryWin = this.save.weapon === 'sword' ? 0.34 : 0.3;
+      const parryWindow = baseParryWin + (ironCard ? Math.min(0.16, 0.07 * ironScale) : 0);
       const isPerfect = sinceBlock <= parryWindow;
       if (isPerfect) {
         // Forgiving, super satisfying Perfect Block!
         this.save.perfectBlocks += 1;
         this.parryBuffTimer = 3.2;
         this.invulnTimer = 0.35;
-        this.stamina = Math.min(getMaxStamina(this.save.level), this.stamina + 28);
+        const stamGain = 28 + (ironCard ? Math.round(12 * ironScale) : 0);
+        this.stamina = Math.min(getMaxStamina(this.save.level), this.stamina + stamGain);
         sfx.perfectBlock();
         this.hitstop = 0.068;
         this.zoomPunch = Math.max(this.zoomPunch, 0.055);
@@ -2481,7 +3013,7 @@ export class WildHearthEngine {
 
       // Chill normal block: 72% reduced damage (78% with Sword)!
       const blockFactor = this.save.weapon === 'sword' ? 0.22 : 0.28;
-      const reduced = Math.max(1, Math.round(rawDmg * blockFactor * sheepDef));
+      const reduced = Math.max(1, Math.round(rawDmg * blockFactor * sheepDef * ironDef));
       this.save.hp = Math.max(1, this.save.hp - reduced);
       this.stamina = Math.max(0, this.stamina - 10);
       this.invulnTimer = 0.22;
@@ -2490,7 +3022,7 @@ export class WildHearthEngine {
       return;
     }
 
-    const dmg = Math.max(1, Math.round(rawDmg * sheepDef));
+    const dmg = Math.max(1, Math.round(rawDmg * sheepDef * ironDef));
     this.save.hp -= dmg;
     this.hitFlash = 0.18;
     this.hurtFlash = 1.0;
@@ -2534,6 +3066,16 @@ export class WildHearthEngine {
     }
     if (this.hitstop > 0) {
       this.hitstop -= dt;
+      // Non-blocking hitstop: keep shockwaves and floating feedback alive while bodies freeze momentarily
+      this.shockwaves = this.shockwaves.filter((sw) => {
+        sw.life -= dt * 0.45;
+        return sw.life > 0;
+      });
+      this.texts = this.texts.filter((t) => {
+        t.life -= dt * 0.35;
+        t.y += t.vy * dt * 0.25;
+        return t.life > 0;
+      });
       return;
     }
     if (this.slowMoTimer > 0) {
@@ -2545,19 +3087,25 @@ export class WildHearthEngine {
     const isRain = this.save.weather === 'rain';
     this.decals = this.decals.filter((d) => {
       d.life -= isRain && d.kind === 'scorch' ? dt * 1.9 : dt;
-      if (d.kind === 'scorch' && d.life > 1.2 && Math.random() < dt * (isRain ? 2.5 : 1.6)) {
+      const dTier = d.tierRank ?? 0;
+      if (d.kind === 'scorch' && d.life > 1.2 && Math.random() < dt * (isRain ? 2.8 : 1.6 + dTier * 0.7)) {
         this.spawnParticle(
-          d.x + (Math.random() - 0.5) * d.radius * 1.1,
-          d.y + (Math.random() - 0.5) * d.radius * 0.55,
-          (Math.random() - 0.5) * 14,
-          -20 - Math.random() * 24,
-          isRain ? '#E6F5FF' : Math.random() < 0.45 ? '#FF9233' : '#6A615B',
-          isRain ? 5 : 3.2,
-          0.5,
-          'circle'
+          d.x + (Math.random() - 0.5) * d.radius * 1.15,
+          d.y + (Math.random() - 0.5) * d.radius * 0.58,
+          (Math.random() - 0.5) * 16,
+          -22 - Math.random() * (24 + dTier * 6),
+          isRain ? '#E6F5FF' : Math.random() < 0.5 ? d.tintColor ?? '#FF9233' : '#6A615B',
+          isRain ? 5 : 3.2 + (dTier >= 2 ? 0.8 : 0),
+          0.52,
+          !isRain && dTier >= 2 && Math.random() < 0.4 ? 'ember' : 'circle',
+          { glow: !isRain && dTier >= 2 }
         );
       }
       return d.life > 0;
+    });
+    this.shockwaves = this.shockwaves.filter((sw) => {
+      sw.life -= dt;
+      return sw.life > 0;
     });
     this.waterRipples = this.waterRipples.filter((r) => {
       r.life -= dt;
@@ -2635,12 +3183,20 @@ export class WildHearthEngine {
       });
     }
 
-    // Forest mini-boss respawn timer
+    // Forest mini-boss & Cavern boss respawn timers
     if (this.bossRespawnTimer > 0) {
       this.bossRespawnTimer -= dt;
       if (this.bossRespawnTimer <= 0) {
         this.spawnForestBoss();
         this.showToast('Cổ Thụ Golem Vương đã xuất hiện ở sâu Rừng Săn!', 'warn');
+        sfx.bossAlert();
+      }
+    }
+    if (this.cavernBossRespawnTimer > 0) {
+      this.cavernBossRespawnTimer -= dt;
+      if (this.cavernBossRespawnTimer <= 0) {
+        this.spawnCavernBoss();
+        this.showToast('Hỏa Giáp Cự Thú đã thức tỉnh trong Hang Đá Lửa!', 'warn');
         sfx.bossAlert();
       }
     }
@@ -2674,10 +3230,134 @@ export class WildHearthEngine {
       }
     }
 
-    // Stamina regen (slower while blocking)
+    // Per-card cooldowns & low-stamina warning decay
+    if (this.lowStamWarnCd > 0) this.lowStamWarnCd -= dt;
+    for (const [uid, rem] of this.cardCooldowns) {
+      const next = rem - dt;
+      if (next <= 0) this.cardCooldowns.delete(uid);
+      else this.cardCooldowns.set(uid, next);
+    }
+
+    // Delayed aimed heavy slams (crisp anticipation windup -> massive impact!)
+    if (this.pendingSlams.length > 0) {
+      const remaining: typeof this.pendingSlams = [];
+      for (const ps of this.pendingSlams) {
+        ps.delay -= dt;
+        if (ps.delay <= 0) {
+          this.slashes.push({
+            id: this.entityId++,
+            x: ps.x,
+            y: ps.y,
+            angle: 0,
+            radius: ps.radius,
+            spread: Math.PI * 2,
+            color: ps.color,
+            kind: ps.isFire ? 'nova' : 'meteor',
+            life: ps.isFire ? 0.44 + ps.tierRank * 0.03 : 0.48 + ps.tierRank * 0.03,
+            maxLife: ps.isFire ? 0.44 + ps.tierRank * 0.03 : 0.48 + ps.tierRank * 0.03,
+            seed: Math.random() * 100,
+            tierRank: ps.tierRank,
+          });
+          this.spawnElementalCastBurst(ps.x, ps.y, ps.angle, ps.element, ps.color, ps.tierRank + 0.4);
+          this.pushLight(ps.x, ps.y, ps.radius * 1.45, ps.isFire ? '#FF9442' : '#FFE082', 0.46 + ps.tierRank * 0.08, 0.42);
+          this.triggerShake(5.5 + ps.tierRank * 1.1, 0.2);
+          this.zoomPunch = Math.max(this.zoomPunch, 0.048 + ps.tierRank * 0.008);
+          this.hitstop = Math.max(this.hitstop, 0.048 + ps.tierRank * 0.006);
+          this.damageEnemiesInArc(
+            0,
+            ps.radius,
+            Math.PI * 2,
+            ps.baseDmg,
+            ps.critPct,
+            ps.lifesteal,
+            ps.seedDrop,
+            190,
+            ps.isFire ? 'burn' : 'stun',
+            ps.x,
+            ps.y,
+            ps.element
+          );
+          this.triggerEnvImpact(ps.x, ps.y, ps.radius, ps.isFire ? 'fire' : 'crack', ps.angle, ps.tierRank, ps.element);
+        } else {
+          remaining.push(ps);
+        }
+      }
+      this.pendingSlams = remaining;
+    }
+
+    // Stamina regen (slower while blocking; boosted by Hào Quang Suối Ngọc card)
     const maxStam = getMaxStamina(this.save.level);
-    const regen = this.blocking ? 9 : 30;
+    const activeAuraCard = this.getEquippedAuraCard();
+    const activeAura = activeAuraCard && isPassiveCardAction(activeAuraCard.actionId) ? activeAuraCard.actionId : null;
+    const auraScale = this.getPassiveScale(activeAuraCard);
+    const regen = (this.blocking ? 9 : 30) * (activeAura === 'aura_spring' ? 1 + Math.min(0.35, 0.16 * auraScale) : 1.0);
     this.stamina = Math.min(maxStam, this.stamina + regen * dt);
+
+    // Periodic Aura skill pulses (Ember burn ring / Spring heal pulse scaled by card tier/level)
+    if (activeAura === 'aura_ember' || activeAura === 'aura_spring') {
+      this.auraTickTimer += dt;
+      if (activeAura === 'aura_ember' && this.auraTickTimer >= 1.2) {
+        this.auraTickTimer = 0;
+        let hitAny = false;
+        for (const m of [...this.monsters]) {
+          if (Math.hypot(m.x - this.px, m.y - this.py) <= 110 + m.radius) {
+            hitAny = true;
+            const bDmg = Math.max(4, Math.round((5 + this.save.level * 1.6) * auraScale));
+            m.hp -= bDmg;
+            m.burnTimer = Math.max(m.burnTimer ?? 0, 1.8);
+            m.burnTick = Math.min(m.burnTick ?? 0.6, 0.6);
+            this.spawnText(m.x, m.y - 28, `-${bDmg}`, '#FF9248');
+            this.spawnParticle(m.x, m.y, (Math.random() - 0.5) * 40, -34, '#FF7D3B', 4, 0.35, 'ember', { glow: true });
+            if (m.hp <= 0) this.handleMonsterDefeated(m, 0);
+          }
+        }
+        if (hitAny) {
+          this.pushLight(this.px, this.py, 118, '#FF7D3B', 0.24, 0.28);
+        }
+      } else if (activeAura === 'aura_spring' && this.auraTickTimer >= 4.0) {
+        this.auraTickTimer = 0;
+        const maxHp = getMaxHp(this.save.level, this.save.cottageLevel, this.getActivePet()?.bonusHp ?? 0);
+        if (this.save.hp < maxHp) {
+          const healAmt = Math.max(3, Math.round(maxHp * Math.min(0.06, 0.028 * auraScale)));
+          this.save.hp = Math.min(maxHp, this.save.hp + healAmt);
+          this.spawnText(this.px, this.py - 32, `+${healAmt} HP`, '#6CE08A');
+          for (let i = 0; i < 4; i += 1) {
+            this.spawnParticle(
+              this.px + (Math.random() - 0.5) * 26,
+              this.py + 4,
+              (Math.random() - 0.5) * 18,
+              -32 - Math.random() * 18,
+              '#8CEB9F',
+              4,
+              0.5,
+              'star'
+            );
+          }
+        }
+      }
+    }
+
+    // Input Buffer execution (crisp zero-dropped-input combat feel!)
+    if (this.bufferedAction) {
+      this.bufferedAction.timer -= dt;
+      const ba = this.bufferedAction;
+      if (ba.type === 'dash' && this.dashCooldown <= 0 && this.dashTimer <= 0) {
+        this.bufferedAction = null;
+        this.triggerDash();
+      } else if (ba.type === 'card' && ba.slot !== undefined && this.attackCooldown <= 0 && !this.blocking) {
+        const uid = this.save.presets[this.save.activePreset][ba.slot];
+        const card = uid ? this.save.cards.find((c) => c.uid === uid) : null;
+        if (!card || (this.cardCooldowns.get(card.uid) ?? 0) <= 0) {
+          this.bufferedAction = null;
+          this.triggerManualCard(ba.slot);
+        }
+      } else if (ba.type === 'attack' && this.attackCooldown <= 0 && !this.blocking) {
+        this.bufferedAction = null;
+        this.performAttack();
+      } else if (ba.timer <= 0) {
+        this.bufferedAction = null;
+      }
+    }
 
     // Held left-click keeps chaining combo smoothly!
     if (this.mouseDownLeft && this.attackCooldown <= 0 && !this.blocking) {
@@ -2693,7 +3373,8 @@ export class WildHearthEngine {
     } else {
       const move = this.getMoveVector();
       const baseSpeed = this.save.weapon === 'bow' ? 231 : 210;
-      const speed = this.blocking ? 105 : baseSpeed;
+      const windSpeedMul = activeAura === 'aura_wind' ? 1 + Math.min(0.24, 0.12 * auraScale) : 1.0;
+      const speed = (this.blocking ? 105 : baseSpeed) * windSpeedMul;
       this.px += move.x * speed * dt;
       this.py += move.y * speed * dt;
       if (move.x !== 0 || move.y !== 0) {
@@ -2783,6 +3464,10 @@ export class WildHearthEngine {
       return s.life > 0;
     });
     if (this.weaponGlowTimer > 0) this.weaponGlowTimer = Math.max(0, this.weaponGlowTimer - dt);
+    this.dynamicLights = this.dynamicLights.filter((dl) => {
+      dl.life -= dt;
+      return dl.life > 0;
+    });
     this.particles = this.particles.filter((p) => {
       p.life -= dt;
       if (p.gravity) p.vy += p.gravity * dt;
@@ -2959,6 +3644,10 @@ export class WildHearthEngine {
       if (m.hitFlash > 0) m.hitFlash -= dt;
       if (m.wallSlamCd && m.wallSlamCd > 0) m.wallSlamCd -= dt;
       if (m.bowlingCd && m.bowlingCd > 0) m.bowlingCd -= dt;
+      if (m.elementMarkTimer && m.elementMarkTimer > 0) {
+        m.elementMarkTimer -= dt;
+        if (m.elementMarkTimer <= 0) m.elementMark = null;
+      }
 
       // Burn damage over time (faster cooling in rain!)
       if (m.burnTimer && m.burnTimer > 0) {
@@ -2995,9 +3684,12 @@ export class WildHearthEngine {
       m.vx *= 0.86;
       m.vy *= 0.86;
 
-      // Resolve obstacle collision & keep monsters inside forest hunting ground
+      // Resolve obstacle collision & keep monsters inside their home hunting ground
       const mc1 = this.resolveWorldCollisions(preX, preY, Math.max(12, m.radius * 0.72), true);
-      const clampedX = Math.max(675, Math.min(WORLD_WIDTH - 48, mc1.x));
+      const isCavernMon = m.homeX >= 1560 || m.bossId === 'cavern';
+      const minX = isCavernMon ? 1585 : 675;
+      const maxX = isCavernMon ? WORLD_WIDTH - 48 : 1518;
+      const clampedX = Math.max(minX, Math.min(maxX, mc1.x));
       const clampedY = Math.max(85, Math.min(WORLD_HEIGHT - 48, mc1.y));
       const pushDist = Math.hypot(clampedX - preX, clampedY - preY);
       m.x = clampedX;
@@ -3062,49 +3754,57 @@ export class WildHearthEngine {
         continue;
       }
 
-      // Boss Phase 2 shockwave + summon minions below 50% HP
-      if (m.boss && !this.bossSummonedPhase2 && m.hp / m.maxHp <= 0.5) {
-        this.bossSummonedPhase2 = true;
+      // Boss Phase 2 shockwave + summon minions below 50% HP (distinct Forest & Cavern bosses!)
+      const isCavernBoss = Boolean(m.boss && m.bossId === 'cavern');
+      const bossInP2 = isCavernBoss ? this.cavernBossPhase2 : this.bossSummonedPhase2;
+      if (m.boss && !bossInP2 && m.hp / m.maxHp <= 0.5) {
+        if (isCavernBoss) this.cavernBossPhase2 = true;
+        else this.bossSummonedPhase2 = true;
         sfx.bossAlert();
-        this.triggerShake(7, 0.32);
-        this.showToast('Cổ Thụ Golem Vương nổi giận! Né sóng chấn động!', 'warn');
+        this.triggerShake(7.5, 0.34);
+        this.showToast(
+          isCavernBoss
+            ? 'Hỏa Giáp Cự Thú bộc phát dung nham! Né vòng lửa!'
+            : 'Cổ Thụ Golem Vương nổi giận! Né sóng chấn động!',
+          'warn'
+        );
         this.slashes.push({
           id: this.entityId++,
           x: m.x,
           y: m.y,
           angle: 0,
-          radius: 138,
+          radius: isCavernBoss ? 156 : 138,
           spread: Math.PI * 2,
-          color: '#FF7D4D',
-          kind: 'ring',
-          life: 0.45,
-          maxLife: 0.45,
+          color: isCavernBoss ? '#FF4769' : '#FF7D4D',
+          kind: isCavernBoss ? 'nova' : 'ring',
+          life: 0.48,
+          maxLife: 0.48,
         });
-        if (Math.hypot(this.px - m.x, this.py - m.y) < 138) {
-          this.damagePlayer(Math.round(m.dmg * 1.1), m, Math.atan2(this.py - m.y, this.px - m.x));
+        if (Math.hypot(this.px - m.x, this.py - m.y) < (isCavernBoss ? 156 : 138)) {
+          this.damagePlayer(Math.round(m.dmg * 1.15), m, Math.atan2(this.py - m.y, this.px - m.x));
         }
         const scale = 1 + (this.save.level - 1) * 0.14;
         for (let k = 0; k < 2; k += 1) {
-          const spSpecies = k === 0 ? 'slime' : 'mushroom';
+          const spSpecies: MonsterSpecies = isCavernBoss ? 'fox' : k === 0 ? 'slime' : 'mushroom';
           const spMeta = MONSTER_META[spSpecies];
           this.monsters.push({
             id: this.entityId++,
             species: spSpecies,
             x: Math.min(WORLD_WIDTH - 60, m.x + (k === 0 ? -75 : 75)),
             y: Math.min(WORLD_HEIGHT - 60, m.y + 45),
-            homeX: m.x,
+            homeX: isCavernBoss ? 1910 : m.x,
             homeY: m.y,
             vx: 0,
             vy: 0,
-            hp: Math.round(spMeta.hp * scale * 0.7),
-            maxHp: Math.round(spMeta.hp * scale * 0.7),
-            dmg: Math.round(spMeta.dmg * scale * 0.85),
+            hp: Math.round(spMeta.hp * scale * (isCavernBoss ? 0.85 : 0.7)),
+            maxHp: Math.round(spMeta.hp * scale * (isCavernBoss ? 0.85 : 0.7)),
+            dmg: Math.round(spMeta.dmg * scale * 0.9),
             radius: spMeta.radius,
             state: 'chase',
             stateTimer: 0.6,
             hitFlash: 0,
             attackAngle: 0,
-            attackRange: 52,
+            attackRange: spSpecies === 'fox' ? 175 : 52,
             bobPhase: Math.random() * Math.PI * 2,
             elite: false,
           });
@@ -3116,7 +3816,50 @@ export class WildHearthEngine {
         if (m.stateTimer <= 0) {
           m.state = 'attack';
           m.stateTimer = 0.24;
-          if (m.boss && this.bossSummonedPhase2) {
+          if (isCavernBoss) {
+            // Cavern Boss: 5-orb ruby crystal fan volley (+ magma ring stomp in Phase 2!)
+            const volleyCount = this.cavernBossPhase2 ? 7 : 5;
+            const spread = this.cavernBossPhase2 ? 1.5 : 1.15;
+            for (let v = 0; v < volleyCount; v += 1) {
+              const offset = volleyCount > 1 ? (v / (volleyCount - 1) - 0.5) * spread : 0;
+              const va = m.attackAngle + offset;
+              this.projectiles.push({
+                id: this.entityId++,
+                fromPlayer: false,
+                x: m.x,
+                y: m.y,
+                vx: Math.cos(va) * 255,
+                vy: Math.sin(va) * 255,
+                dmg: Math.round(m.dmg * 0.85),
+                radius: 9,
+                color: v % 2 === 0 ? '#FF4769' : '#FF9442',
+                kind: 'enemy_shot',
+                life: 1.35,
+                maxLife: 1.35,
+                hitIds: new Set(),
+                pierce: false,
+              });
+            }
+            if (this.cavernBossPhase2) {
+              this.slashes.push({
+                id: this.entityId++,
+                x: m.x,
+                y: m.y,
+                angle: 0,
+                radius: 108,
+                spread: Math.PI * 2,
+                color: '#FF5C40',
+                kind: 'nova',
+                life: 0.38,
+                maxLife: 0.38,
+              });
+              this.triggerEnvImpact(m.x, m.y, 118, 'fire', 0);
+              if (Math.hypot(this.px - m.x, this.py - m.y) < 108) {
+                this.damagePlayer(m.dmg, m, Math.atan2(this.py - m.y, this.px - m.x));
+              }
+            }
+            this.triggerShake(5.5, 0.22);
+          } else if (m.boss && this.bossSummonedPhase2) {
             // Phase 2 shockwave stomp!
             this.slashes.push({
               id: this.entityId++,
@@ -3200,7 +3943,10 @@ export class WildHearthEngine {
         }
       }
       const mc2 = this.resolveWorldCollisions(m.x, m.y, Math.max(12, m.radius * 0.72), true);
-      m.x = Math.max(675, Math.min(WORLD_WIDTH - 48, mc2.x));
+      const isCavMon2 = m.homeX >= 1560 || m.bossId === 'cavern';
+      const minX2 = isCavMon2 ? 1585 : 675;
+      const maxX2 = isCavMon2 ? WORLD_WIDTH - 48 : 1518;
+      m.x = Math.max(minX2, Math.min(maxX2, mc2.x));
       m.y = Math.max(85, Math.min(WORLD_HEIGHT - 48, mc2.y));
     }
   }
@@ -3261,7 +4007,8 @@ export class WildHearthEngine {
               p.seedDropBonus ?? 0,
               Math.atan2(p.vy, p.vx),
               p.kind === 'fire' ? 115 : 85,
-              p.statusEffect
+              p.statusEffect,
+              p.element
             );
             // Rich projectile hit burst scaled by card tier!
             const burstN = 3 + Math.round(pTier * 3);
@@ -3284,7 +4031,9 @@ export class WildHearthEngine {
               this.spawnParticle(p.x, p.y, 0, 0, pTier >= 3 ? '#FFE082' : p.color, 18 + pTier * 6, 0.24, 'ring', { drag: 1, glow: true });
             }
             if (p.kind === 'fire') {
-              this.triggerEnvImpact(p.x, p.y, 58, 'fire', Math.atan2(p.vy, p.vx));
+              this.triggerEnvImpact(p.x, p.y, 62 + pTier * 8, 'fire', Math.atan2(p.vy, p.vx), pTier, 'fire');
+            } else if (pTier >= 2 && (p.kind === 'orb' || p.kind === 'wave')) {
+              this.triggerEnvImpact(p.x, p.y, 52 + pTier * 6, 'wind', Math.atan2(p.vy, p.vx), pTier, p.kind === 'orb' ? 'spirit' : 'wind');
             }
             if (!p.pierce) return false;
           }
@@ -3311,9 +4060,13 @@ export class WildHearthEngine {
       d.vy *= 0.88;
 
       const dist = Math.hypot(this.px - d.x, this.py - d.y);
-      if (dist < 88 && d.age > 0.25) {
-        d.x += ((this.px - d.x) / Math.max(1, dist)) * 280 * dt;
-        d.y += ((this.py - d.y) / Math.max(1, dist)) * 280 * dt;
+      const windCard = this.getEquippedAuraCard();
+      const windScale = windCard?.actionId === 'aura_wind' ? this.getPassiveScale(windCard) : 0;
+      const magnetRange = windScale > 0 ? Math.round(88 + Math.min(115, 72 * windScale)) : 88;
+      const magnetSpeed = windScale > 0 ? Math.round(280 + Math.min(130, 82 * windScale)) : 280;
+      if (dist < magnetRange && d.age > 0.25) {
+        d.x += ((this.px - d.x) / Math.max(1, dist)) * magnetSpeed * dt;
+        d.y += ((this.py - d.y) / Math.max(1, dist)) * magnetSpeed * dt;
       }
       if (dist < 28 && d.age > 0.2) {
         sfx.pickup();
@@ -3381,17 +4134,25 @@ export class WildHearthEngine {
           ? 'Đang chờ cá cắn câu...'
           : 'E · Câu cá bên cầu gỗ';
     }
+    if (!hint && Math.hypot(204 - this.px, 314 - this.py) < 72) {
+      const readyQ = this.save.dailyQuests.filter((q) => q.progress >= q.target && !q.claimed).length;
+      hint = readyQ > 0 ? `E · Bảng Nhiệm Vụ (${readyQ} thưởng chờ!)` : 'E · Bảng Nhiệm Vụ Làng';
+    }
     if (!hint && Math.hypot(136 - this.px, 720 - this.py) < 105) {
       hint = 'E · Nhà Gỗ (Tiệm, Nâng cấp & Ngủ)';
     }
 
-    const boss = this.monsters.find((m) => m.boss);
+    const curZone = this.getZone();
+    const boss =
+      curZone === 'cavern'
+        ? this.monsters.find((m) => m.boss && m.bossId === 'cavern')
+        : this.monsters.find((m) => m.boss && m.bossId !== 'cavern');
     const activeSynergySlots: number[] = [];
     const preset = this.save.presets[this.save.activePreset];
     for (let i = 1; i < unlocked; i += 1) {
       const prev = preset[i - 1] ? this.save.cards.find((c) => c.uid === preset[i - 1]) : null;
       const cur = preset[i] ? this.save.cards.find((c) => c.uid === preset[i]) : null;
-      if (prev && cur) {
+      if (prev && cur && !isPassiveCardAction(prev.actionId) && !isPassiveCardAction(cur.actionId)) {
         const hasPair = CARD_ACTIONS[cur.actionId].synergyFrom?.prev === prev.actionId;
         const hasElem = Boolean(findElementReaction(CARD_ACTIONS[prev.actionId].element, CARD_ACTIONS[cur.actionId].element));
         if (hasPair || hasElem) {
@@ -3399,6 +4160,11 @@ export class WildHearthEngine {
         }
       }
     }
+    const windAuraCard = this.getEquippedAuraCard();
+    const dashCdMax =
+      windAuraCard?.actionId === 'aura_wind'
+        ? 0.85 * Math.max(0.68, 1 - 0.13 * this.getPassiveScale(windAuraCard))
+        : 0.85;
     this.callbacks.onHudUpdate({
       hp: Math.round(this.save.hp),
       maxHp,
@@ -3411,7 +4177,7 @@ export class WildHearthEngine {
       dust: this.save.dust,
       potions: this.save.potions,
       heartOrbs: this.save.heartOrbs,
-      zone: this.getZone(),
+      zone: curZone,
       timeOfDay: this.save.timeOfDay,
       dayCount: this.save.dayCount,
       weapon: this.save.weapon,
@@ -3424,7 +4190,7 @@ export class WildHearthEngine {
       parryBuff: this.parryBuffTimer > 0,
       rhythmWindow: Math.min(1, this.rhythmElapsed / Math.max(0.1, this.rhythmPeriod)),
       rhythmActive: this.rhythmActive,
-      dashCooldown: Math.max(0, Math.min(1, this.dashCooldown / 0.85)),
+      dashCooldown: Math.max(0, Math.min(1, this.dashCooldown / dashCdMax)),
       orbCooldown: Math.max(0, Math.min(1, this.orbCooldown / 0.7)),
       interactHint: hint,
       toast: this.toast,
@@ -3436,7 +4202,9 @@ export class WildHearthEngine {
       dailyQuests: this.save.dailyQuests,
       bossAlive: Boolean(boss),
       bossHpPct: boss ? Math.max(0, Math.min(100, (boss.hp / boss.maxHp) * 100)) : 0,
-      bossPhase2: Boolean(boss && this.bossSummonedPhase2),
+      bossPhase2: Boolean(
+        boss && (boss.bossId === 'cavern' ? this.cavernBossPhase2 : this.bossSummonedPhase2)
+      ),
       invulnActive: this.invulnTimer > 0.1,
       dashCooldownSec: Math.max(0, Number(this.dashCooldown.toFixed(1))),
       orbCooldownSec: Math.max(0, Number(this.orbCooldown.toFixed(1))),
@@ -3448,6 +4216,31 @@ export class WildHearthEngine {
       lastCardFiredAt: this.lastCardFiredAt,
       lastCardSlot: this.lastCardSlot,
       hurtFlash: this.hurtFlash,
+      slotCooldowns: Array.from({ length: unlocked }, (_, i) => {
+        const uid = preset[i];
+        return uid ? Math.max(0, Number((this.cardCooldowns.get(uid) ?? 0).toFixed(2))) : 0;
+      }),
+      slotMaxCooldowns: Array.from({ length: unlocked }, (_, i) => {
+        const uid = preset[i];
+        return uid ? Math.max(0, this.cardMaxCooldowns.get(uid) ?? 0) : 0;
+      }),
+      activeAura: this.getActiveAura(),
+      bossName: boss
+        ? boss.bossId === 'cavern'
+          ? 'Hỏa Giáp Cự Thú'
+          : 'Cổ Thụ Golem Vương'
+        : curZone === 'cavern'
+          ? 'Hỏa Giáp Cự Thú'
+          : curZone === 'forest'
+            ? 'Cổ Thụ Golem Vương'
+            : null,
+      bossRespawnSec: boss
+        ? 0
+        : curZone === 'cavern'
+          ? Math.max(0, Math.ceil(this.cavernBossRespawnTimer))
+          : curZone === 'forest'
+            ? Math.max(0, Math.ceil(this.bossRespawnTimer))
+            : 0,
     });
   }
 
@@ -3494,61 +4287,240 @@ export class WildHearthEngine {
       this.drawGround(ctx);
     }
 
-    // 1b. Persistent-then-fading ground impact decals (scorch craters, ground cracks, blooming flowers)
+    // 1b. Sculpted, high-impact & uncluttered ground decals (crisp beveled craters & tapering wedge fissures)
+    const eveningGlow = this.getEveningGlow();
     for (const d of this.decals) {
       if (!isVisible(d.x, d.y)) continue;
-      const alpha = Math.min(1, d.life / Math.min(2.2, d.maxLife));
+      const age = d.maxLife - d.life;
+      const alpha = Math.min(1, d.life / Math.min(1.8, d.maxLife * 0.45));
+      const dTier = d.tierRank ?? 0;
+      const tint = d.tintColor ?? '#FF8A30';
+      const heatAlpha = Math.max(0, 1 - age / (1.1 + dTier * 0.45));
+
       ctx.save();
       ctx.globalAlpha = alpha;
+
+      // Helper to draw tapering tectonic fissure wedge (wide at core, razor-sharp tip)
+      const drawWedgeFissure = (
+        angle: number,
+        startR: number,
+        len: number,
+        baseWidth: number,
+        coreColor: string,
+        rimColor: string,
+        glowTint: string | null,
+        glowPower: number
+      ) => {
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const px = -sin;
+        const py = cos;
+        const midR = startR + len * 0.52;
+        const bend = Math.sin(d.seed + angle * 3.1) * baseWidth * 1.4;
+        const x0 = d.x + cos * startR;
+        const y0 = d.y + sin * startR * 0.56;
+        const xm = d.x + cos * midR + px * bend;
+        const ym = d.y + (sin * midR + py * bend) * 0.56;
+        const x1 = d.x + cos * (startR + len);
+        const y1 = d.y + sin * (startR + len) * 0.56;
+
+        // Subtle sunlit earth lip along one edge for 3D carved depth
+        ctx.fillStyle = rimColor;
+        ctx.beginPath();
+        ctx.moveTo(x0 + px * (baseWidth + 1.2), y0 + py * (baseWidth + 1.2) * 0.56 + 1.2);
+        ctx.lineTo(xm + px * (baseWidth * 0.58 + 0.8), ym + py * (baseWidth * 0.58 + 0.8) * 0.56 + 1.0);
+        ctx.lineTo(x1, y1 + 0.8);
+        ctx.lineTo(xm - px * baseWidth * 0.35, ym - py * baseWidth * 0.35 * 0.56);
+        ctx.lineTo(x0 - px * baseWidth * 0.5, y0 - py * baseWidth * 0.5 * 0.56);
+        ctx.closePath();
+        ctx.fill();
+
+        // Deep carved dark fissure wedge
+        ctx.fillStyle = coreColor;
+        ctx.beginPath();
+        ctx.moveTo(x0 + px * baseWidth, y0 + py * baseWidth * 0.56);
+        ctx.lineTo(xm + px * (baseWidth * 0.48), ym + py * (baseWidth * 0.48) * 0.56);
+        ctx.lineTo(x1, y1);
+        ctx.lineTo(xm - px * (baseWidth * 0.48), ym - py * (baseWidth * 0.48) * 0.56);
+        ctx.lineTo(x0 - px * baseWidth, y0 - py * baseWidth * 0.56);
+        ctx.closePath();
+        ctx.fill();
+
+        // Short-lived cooling elemental energy deep inside the core fissure
+        if (glowTint && glowPower > 0.04) {
+          ctx.save();
+          ctx.globalAlpha = alpha * glowPower;
+          ctx.fillStyle = glowTint;
+          ctx.beginPath();
+          ctx.moveTo(x0 + px * (baseWidth * 0.42), y0 + py * (baseWidth * 0.42) * 0.56);
+          ctx.lineTo(xm + px * (baseWidth * 0.2), ym + py * (baseWidth * 0.2) * 0.56);
+          ctx.lineTo(x0 + cos * (len * 0.72), y0 + sin * (len * 0.72) * 0.56);
+          ctx.lineTo(xm - px * (baseWidth * 0.2), ym - py * (baseWidth * 0.2) * 0.56);
+          ctx.lineTo(x0 - px * (baseWidth * 0.42), y0 - py * (baseWidth * 0.42) * 0.56);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      };
+
       if (d.kind === 'scorch') {
-        const sg = ctx.createRadialGradient(d.x, d.y, 4, d.x, d.y, d.radius);
-        sg.addColorStop(0, 'rgba(28, 18, 14, 0.72)');
-        sg.addColorStop(0.55, 'rgba(54, 30, 18, 0.5)');
-        sg.addColorStop(1, 'rgba(40, 22, 12, 0)');
+        // Soft clean soot blast bowl (no noisy jagged mud polygon)
+        const sg = ctx.createRadialGradient(d.x, d.y, 2, d.x, d.y, d.radius);
+        sg.addColorStop(0, 'rgba(18, 12, 10, 0.78)');
+        sg.addColorStop(0.5, 'rgba(38, 22, 16, 0.48)');
+        sg.addColorStop(0.82, 'rgba(48, 30, 20, 0.16)');
+        sg.addColorStop(1, 'rgba(20, 12, 8, 0)');
         ctx.fillStyle = sg;
         ctx.beginPath();
         ctx.ellipse(d.x, d.y, d.radius, d.radius * 0.56, 0, 0, Math.PI * 2);
         ctx.fill();
-        // Faint glowing cooling embers inside fresh scorch mark
-        if (d.life > d.maxLife * 0.35 && this.save.weather !== 'rain') {
-          const emberPulse = 0.55 + Math.sin(this.elapsed * 9 + d.seed) * 0.35;
-          ctx.fillStyle = `rgba(255, 138, 48, ${emberPulse * alpha})`;
-          for (let e = 0; e < 5; e += 1) {
-            const ea = d.seed + e * 1.26;
-            const er = d.radius * (0.2 + ((e * 17) % 10) * 0.045);
-            ctx.fillRect(Math.round(d.x + Math.cos(ea) * er), Math.round(d.y + Math.sin(ea) * er * 0.5), 3, 2);
-          }
+
+        // Subtle heat bloom only in the fresh impact moment
+        if (heatAlpha > 0.05 && this.save.weather !== 'rain') {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          const gg = ctx.createRadialGradient(d.x, d.y, 2, d.x, d.y, d.radius * 0.85);
+          gg.addColorStop(0, `${tint}${Math.round((0.18 + eveningGlow * 0.08) * heatAlpha * 255).toString(16).padStart(2, '0')}`);
+          gg.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = gg;
+          ctx.beginPath();
+          ctx.ellipse(d.x, d.y, d.radius * 0.85, d.radius * 0.48, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 4-5 clean tapering obsidian cracks cooling from bright core tint -> charcoal
+        const fissureCount = dTier >= 2 ? 5 : 4;
+        for (let f = 0; f < fissureCount; f += 1) {
+          const fa = d.seed + f * ((Math.PI * 2) / fissureCount) + Math.sin(f * 2.1 + d.seed) * 0.18;
+          drawWedgeFissure(
+            fa,
+            3,
+            d.radius * (0.58 + (f % 2) * 0.18),
+            dTier >= 2 ? 3.2 : 2.3,
+            'rgba(20, 12, 10, 0.85)',
+            'rgba(116, 86, 62, 0.42)',
+            this.save.weather !== 'rain' ? tint : null,
+            heatAlpha * 0.9
+          );
         }
       } else if (d.kind === 'crack') {
-        ctx.strokeStyle = 'rgba(38, 28, 18, 0.72)';
-        ctx.lineWidth = 2.2;
+        // Sculpted 3D impact crater depression: lower sunlit rim + dark inner pit
+        ctx.fillStyle = 'rgba(196, 168, 122, 0.45)';
         ctx.beginPath();
-        ctx.ellipse(d.x, d.y, d.radius * 0.32, d.radius * 0.18, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        for (let r = 0; r < 6; r += 1) {
-          const a = d.seed + r * (Math.PI / 3) + Math.sin(r * 2.1) * 0.25;
-          const midR = d.radius * 0.52;
-          const endR = d.radius * (0.85 + (r % 2) * 0.22);
-          ctx.beginPath();
-          ctx.moveTo(d.x + Math.cos(a) * 6, d.y + Math.sin(a) * 3.5);
-          ctx.lineTo(d.x + Math.cos(a + 0.12) * midR, d.y + Math.sin(a + 0.12) * midR * 0.54);
-          ctx.lineTo(d.x + Math.cos(a - 0.08) * endR, d.y + Math.sin(a - 0.08) * endR * 0.54);
-          ctx.stroke();
+        ctx.ellipse(d.x, d.y + 2.5, d.radius * 0.46, d.radius * 0.25, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const cg = ctx.createRadialGradient(d.x, d.y - 1, 2, d.x, d.y, d.radius * 0.48);
+        cg.addColorStop(0, 'rgba(20, 14, 10, 0.85)');
+        cg.addColorStop(0.65, 'rgba(42, 30, 20, 0.65)');
+        cg.addColorStop(1, 'rgba(72, 54, 38, 0)');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y, d.radius * 0.48, d.radius * 0.27, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp tapering wedge fissures radiating out from the carved pit
+        const rays = dTier >= 2 ? 6 : 5;
+        for (let r = 0; r < rays; r += 1) {
+          const a = d.seed + r * ((Math.PI * 2) / rays) + Math.sin(r * 2.7 + d.seed) * 0.2;
+          drawWedgeFissure(
+            a,
+            d.radius * 0.14,
+            d.radius * (0.68 + (r % 2) * 0.24),
+            dTier >= 2 ? 4.2 : 3.2,
+            'rgba(24, 16, 10, 0.88)',
+            'rgba(204, 174, 128, 0.48)',
+            dTier >= 1 ? tint : null,
+            heatAlpha * 0.82
+          );
+        }
+
+        // Grounded angular stone debris chips framing the crater for tactile mass
+        const chipCount = dTier >= 2 ? 6 : 4;
+        for (let c = 0; c < chipCount; c += 1) {
+          const ca = d.seed * 1.7 + c * ((Math.PI * 2) / chipCount) + 0.35;
+          const cr = d.radius * (0.48 + (c % 2) * 0.22);
+          const cx = Math.round(d.x + Math.cos(ca) * cr);
+          const cy = Math.round(d.y + Math.sin(ca) * cr * 0.56);
+          const sz = c % 2 === 0 ? 4.5 : 3.2;
+          ctx.fillStyle = 'rgba(20, 14, 10, 0.35)';
+          ctx.fillRect(cx - sz * 0.5 + 1, cy + 1, sz + 1, 2.5);
+          ctx.fillStyle = '#5A4A38';
+          ctx.fillRect(cx - sz * 0.5, cy - sz * 0.5, sz, sz * 0.72);
+          ctx.fillStyle = '#B89E7C';
+          ctx.fillRect(cx - sz * 0.5, cy - sz * 0.5, sz * 0.8, 1.5);
         }
       } else {
-        ctx.fillStyle = 'rgba(132, 217, 142, 0.28)';
+        // Clean botanical bloom ring
+        const bg = ctx.createRadialGradient(d.x, d.y, 4, d.x, d.y, d.radius);
+        bg.addColorStop(0, 'rgba(132, 232, 154, 0.14)');
+        bg.addColorStop(0.75, 'rgba(132, 224, 146, 0.26)');
+        bg.addColorStop(1, 'rgba(132, 224, 146, 0)');
+        ctx.fillStyle = bg;
         ctx.beginPath();
         ctx.ellipse(d.x, d.y, d.radius, d.radius * 0.55, 0, 0, Math.PI * 2);
         ctx.fill();
-        for (let b = 0; b < 7; b += 1) {
-          const ba = d.seed + b * 0.9;
-          const br = d.radius * 0.72;
-          ctx.fillStyle = b % 2 === 0 ? '#FFE885' : '#FF9BC2';
-          ctx.beginPath();
-          ctx.arc(d.x + Math.cos(ba) * br, d.y + Math.sin(ba) * br * 0.52, 2.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        ctx.strokeStyle = 'rgba(255, 236, 158, 0.55)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y, d.radius * 0.82, d.radius * 0.45, 0, 0, Math.PI * 2);
+        ctx.stroke();
       }
+      ctx.restore();
+    }
+
+    // 1c. Crisp weighty ground shockwave rings (clean dust band + bright leading rim, NO messy stick ticks)
+    for (const sw of this.shockwaves) {
+      if (!isVisible(sw.x, sw.y)) continue;
+      const t = 1 - sw.life / sw.maxLife;
+      const easeOut = 1 - Math.pow(1 - t, 3.2);
+      const rx = 10 + easeOut * sw.maxR;
+      const ry = rx * 0.56;
+      const fade = Math.max(0, 1 - t);
+      ctx.save();
+      // Soft grounded dust compression band for physical weight
+      ctx.globalAlpha = fade * 0.34;
+      ctx.strokeStyle = '#3B2C1D';
+      ctx.lineWidth = Math.max(2, sw.lineWidth * 2.1 * fade);
+      ctx.beginPath();
+      ctx.ellipse(sw.x, sw.y + 1.5, rx * 0.96, ry * 0.96, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Primary crisp pressure wave ring
+      if (sw.glow) ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = fade * 0.78;
+      ctx.strokeStyle = sw.color;
+      ctx.lineWidth = Math.max(1.2, sw.lineWidth * fade);
+      ctx.beginPath();
+      ctx.ellipse(sw.x, sw.y, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Razor-thin specular inner edge
+      ctx.globalAlpha = fade * 0.6;
+      ctx.strokeStyle = sw.secondaryColor;
+      ctx.lineWidth = Math.max(0.8, sw.lineWidth * 0.35 * fade);
+      ctx.beginPath();
+      ctx.ellipse(sw.x, sw.y, rx * 0.9, ry * 0.9, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 1d. Crisp subtle golden hover highlight ring for direct on-map interactivity
+    if (this.hoveredTarget) {
+      const ht = this.hoveredTarget;
+      const pulse = 0.7 + Math.sin(this.elapsed * 6) * 0.25;
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.strokeStyle = '#FFE082';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      if (ht.kind === 'plot') {
+        ctx.roundRect(ht.x - ht.rx, ht.y - ht.ry, ht.rx * 2, ht.ry * 2, 7);
+      } else {
+        ctx.ellipse(ht.x, ht.y, ht.rx, ht.ry, 0, 0, Math.PI * 2);
+      }
+      ctx.stroke();
       ctx.restore();
     }
 
@@ -3620,27 +4592,31 @@ export class WildHearthEngine {
           if (cottageSprite) {
             const dx = Math.round(cottageX - cottageW / 2);
             const dy = Math.round(cottageY - cottageH);
-            // Grounded dynamic sun-angle contact shadow (leans right in morning, left in golden afternoon)
-            const sunOffX = (this.save.timeOfDay - 0.38) * 28;
-            ctx.fillStyle = 'rgba(28, 22, 14, 0.27)';
+            // Grounded flat-foundation contact shadow flush under the stone base
+            const sunOffX = (this.save.timeOfDay - 0.38) * 18;
+            ctx.fillStyle = 'rgba(24, 18, 10, 0.22)';
             ctx.beginPath();
-            ctx.ellipse(cottageX + sunOffX * 0.45, cottageY - 8, cottageW * 0.45, 17 * cottageScale, 0, 0, Math.PI * 2);
+            ctx.roundRect(dx + 2 + sunOffX * 0.4, cottageY - 4, cottageW - 4, 15 * cottageScale, 7);
+            ctx.fill();
+            ctx.fillStyle = 'rgba(18, 12, 8, 0.34)';
+            ctx.beginPath();
+            ctx.roundRect(dx + 4, cottageY - 5, cottageW - 8, 9, 4);
             ctx.fill();
             // Soft golden flickering hearth window warmth
             if (evening > 0.08) {
               const flicker = 0.88 + Math.sin(this.elapsed * 6.5) * 0.08 + Math.sin(this.elapsed * 11.3) * 0.04;
               ctx.fillStyle = `rgba(255, 206, 108, ${evening * 0.32 * flicker})`;
               ctx.beginPath();
-              ctx.ellipse(cottageX, cottageY - 22, cottageW * 0.56, 46 * cottageScale, 0, 0, Math.PI * 2);
+              ctx.ellipse(cottageX, cottageY - 26, cottageW * 0.56, 46 * cottageScale, 0, 0, Math.PI * 2);
               ctx.fill();
               // Warm hearth light spilling onto porch stones
               ctx.fillStyle = `rgba(255, 222, 140, ${evening * 0.24 * flicker})`;
               ctx.beginPath();
-              ctx.ellipse(cottageX + 8, cottageY + 4, 34 * cottageScale, 14, 0, 0, Math.PI * 2);
+              ctx.ellipse(cottageX, cottageY + 4, 34 * cottageScale, 13, 0, 0, Math.PI * 2);
               ctx.fill();
             }
             ctx.drawImage(cottageSprite, dx, dy, cottageW, cottageH);
-            // Cozy level badge plaque above cottage roof corner
+            // Cozy level badge plaque above cottage roof
             if (this.save.cottageLevel >= 2) {
               ctx.fillStyle = '#2A170C';
               ctx.fillRect(cottageX - 24, dy - 12, 48, 14);
@@ -3661,19 +4637,25 @@ export class WildHearthEngine {
     const stallSprite = getLoadedSprite('stall');
     const greenhouseSprite = getLoadedSprite('greenhouse');
     const wellSprite = getLoadedSprite('well');
-    // Cozy striped market stalls scaled nicely behind town NPCs
+    // Cozy front-facing market stalls grounded flat behind town NPCs
     if (isVisible(248, 206)) {
       renderList.push({
-        y: 205,
+        y: 212,
         draw: () => {
           if (stallSprite) {
-            const sw = 122;
+            const sw = 128;
             const sh = Math.round((stallSprite.height / stallSprite.width) * sw);
-            ctx.fillStyle = 'rgba(20, 26, 20, 0.26)';
+            const sdx = Math.round(248 - sw / 2);
+            const baseY = 216;
+            ctx.fillStyle = 'rgba(24, 18, 10, 0.24)';
             ctx.beginPath();
-            ctx.ellipse(248, 212, 52, 16, 0, 0, Math.PI * 2);
+            ctx.roundRect(sdx + 6, baseY - 3, sw - 12, 12, 6);
             ctx.fill();
-            ctx.drawImage(stallSprite, Math.round(248 - sw / 2), Math.round(220 - sh), sw, sh);
+            ctx.fillStyle = 'rgba(18, 12, 8, 0.36)';
+            ctx.beginPath();
+            ctx.roundRect(sdx + 10, baseY - 4, sw - 20, 7, 3);
+            ctx.fill();
+            ctx.drawImage(stallSprite, sdx, Math.round(baseY - sh), sw, sh);
           } else {
             drawMarketStallPixel(ctx, 248, 206, '#D9534F');
           }
@@ -3682,19 +4664,25 @@ export class WildHearthEngine {
     }
     if (isVisible(492, 202)) {
       renderList.push({
-        y: 200,
+        y: 210,
         draw: () => {
           if (stallSprite) {
-            const sw = 122;
+            const sw = 128;
             const sh = Math.round((stallSprite.height / stallSprite.width) * sw);
-            ctx.fillStyle = 'rgba(20, 26, 20, 0.26)';
+            const sdx = Math.round(492 - sw / 2);
+            const baseY = 214;
+            ctx.fillStyle = 'rgba(24, 18, 10, 0.24)';
             ctx.beginPath();
-            ctx.ellipse(492, 208, 52, 16, 0, 0, Math.PI * 2);
+            ctx.roundRect(sdx + 6, baseY - 3, sw - 12, 12, 6);
+            ctx.fill();
+            ctx.fillStyle = 'rgba(18, 12, 8, 0.36)';
+            ctx.beginPath();
+            ctx.roundRect(sdx + 10, baseY - 4, sw - 20, 7, 3);
             ctx.fill();
             ctx.save();
             ctx.translate(492, 0);
             ctx.scale(-1, 1);
-            ctx.drawImage(stallSprite, Math.round(-sw / 2), Math.round(216 - sh), sw, sh);
+            ctx.drawImage(stallSprite, Math.round(-sw / 2), Math.round(baseY - sh), sw, sh);
             ctx.restore();
           } else {
             drawMarketStallPixel(ctx, 492, 202, '#4A89A8');
@@ -3702,19 +4690,25 @@ export class WildHearthEngine {
         },
       });
     }
-    // Glowing glass greenhouse next to the farm
+    // Glowing front-facing glass greenhouse grounded flat next to the farm
     if (isVisible(572, 650)) {
       renderList.push({
-        y: 662,
+        y: 668,
         draw: () => {
           if (greenhouseSprite) {
-            const gw = 144;
+            const gw = 148;
             const gh = Math.round((greenhouseSprite.height / greenhouseSprite.width) * gw);
-            ctx.fillStyle = 'rgba(20, 28, 20, 0.26)';
+            const gdx = Math.round(572 - gw / 2);
+            const baseY = 668;
+            ctx.fillStyle = 'rgba(20, 28, 20, 0.24)';
             ctx.beginPath();
-            ctx.ellipse(572, 662, 62, 20, 0, 0, Math.PI * 2);
+            ctx.roundRect(gdx + 4, baseY - 4, gw - 8, 14, 7);
             ctx.fill();
-            ctx.drawImage(greenhouseSprite, Math.round(572 - gw / 2), Math.round(676 - gh), gw, gh);
+            ctx.fillStyle = 'rgba(16, 22, 16, 0.36)';
+            ctx.beginPath();
+            ctx.roundRect(gdx + 8, baseY - 4, gw - 16, 8, 4);
+            ctx.fill();
+            ctx.drawImage(greenhouseSprite, gdx, Math.round(baseY - gh), gw, gh);
           } else {
             drawGreenhousePixel(ctx, 572, 652);
           }
@@ -3794,17 +4788,22 @@ export class WildHearthEngine {
             const dw = Math.round((sp.width / sp.height) * targetH);
             const sunOffX = (this.save.timeOfDay - 0.38) * 34;
             const sunStretch = 1 + Math.abs(this.save.timeOfDay - 0.4) * 0.55;
-            ctx.fillStyle = evening > 0.25 ? 'rgba(22, 24, 42, 0.28)' : 'rgba(28, 22, 14, 0.25)';
+            ctx.fillStyle = evening > 0.25 ? 'rgba(22, 24, 42, 0.28)' : 'rgba(28, 22, 14, 0.22)';
             ctx.beginPath();
             ctx.ellipse(
               t.x + 4 + sunOffX,
-              t.y + 9,
+              t.y + 11,
               (t.kind === 'pine' ? 32 : 38) * sunStretch,
-              13,
+              12,
               0,
               0,
               Math.PI * 2
             );
+            ctx.fill();
+            // Tight dark root-anchor contact shadow right under trunk base
+            ctx.fillStyle = 'rgba(18, 12, 8, 0.36)';
+            ctx.beginPath();
+            ctx.ellipse(t.x, t.y + 11, t.kind === 'pine' ? 14 : 18, 6, 0, 0, Math.PI * 2);
             ctx.fill();
             // Breeze sway + impact shake pivoted from trunk base!
             const sway =
@@ -3869,13 +4868,20 @@ export class WildHearthEngine {
 
     const drawBench = (bx: number, by: number) => {
       if (benchSprite) {
-        const bw = 62;
+        const bw = 64;
         const bh = Math.round((benchSprite.height / benchSprite.width) * bw);
-        ctx.fillStyle = 'rgba(36, 26, 12, 0.24)';
+        const baseY = by + 8;
+        // Soft flat bench shadow + tight anchor ovals under both pairs of iron legs
+        ctx.fillStyle = 'rgba(32, 22, 12, 0.24)';
         ctx.beginPath();
-        ctx.ellipse(bx, by + 6, bw * 0.45, 7, 0, 0, Math.PI * 2);
+        ctx.roundRect(bx - bw * 0.44, baseY - 3, bw * 0.88, 9, 4.5);
         ctx.fill();
-        ctx.drawImage(benchSprite, Math.round(bx - bw / 2), Math.round(by + 8 - bh), bw, bh);
+        ctx.fillStyle = 'rgba(20, 14, 8, 0.36)';
+        ctx.beginPath();
+        ctx.ellipse(bx - bw * 0.37, baseY, 7, 3.2, 0, 0, Math.PI * 2);
+        ctx.ellipse(bx + bw * 0.37, baseY, 7, 3.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.drawImage(benchSprite, Math.round(bx - bw / 2), Math.round(baseY - bh), bw, bh);
       } else {
         drawBenchPixel(ctx, bx, by);
       }
@@ -3883,19 +4889,24 @@ export class WildHearthEngine {
     const drawCrateOrBarrel = (cx: number, cy: number, variant: 'apples' | 'greens' | 'barrel') => {
       const sp = variant === 'barrel' ? barrelSprite : crateSprite;
       if (sp) {
-        const w = variant === 'barrel' ? 30 : 34;
+        const w = variant === 'barrel' ? 30 : 36;
         const h = Math.round((sp.height / sp.width) * w);
-        ctx.fillStyle = 'rgba(36, 26, 12, 0.24)';
+        const baseY = cy + 7;
+        ctx.fillStyle = 'rgba(26, 18, 10, 0.28)';
         ctx.beginPath();
-        ctx.ellipse(cx, cy + 5, w * 0.44, 5.5, 0, 0, Math.PI * 2);
+        if (variant === 'barrel') {
+          ctx.ellipse(cx, baseY - 1, w * 0.46, 5.5, 0, 0, Math.PI * 2);
+        } else {
+          ctx.roundRect(cx - w * 0.48, baseY - 3, w * 0.96, 7, 3.5);
+        }
         ctx.fill();
         ctx.save();
         if (variant === 'greens') {
           ctx.translate(cx, 0);
           ctx.scale(-1, 1);
-          ctx.drawImage(sp, Math.round(-w / 2), Math.round(cy + 7 - h), w, h);
+          ctx.drawImage(sp, Math.round(-w / 2), Math.round(baseY - h), w, h);
         } else {
-          ctx.drawImage(sp, Math.round(cx - w / 2), Math.round(cy + 7 - h), w, h);
+          ctx.drawImage(sp, Math.round(cx - w / 2), Math.round(baseY - h), w, h);
         }
         ctx.restore();
       } else {
@@ -3906,9 +4917,9 @@ export class WildHearthEngine {
       if (flowerPotSprite) {
         const w = 24;
         const h = Math.round((flowerPotSprite.height / flowerPotSprite.width) * w);
-        ctx.fillStyle = 'rgba(36, 26, 12, 0.22)';
+        ctx.fillStyle = 'rgba(28, 20, 10, 0.28)';
         ctx.beginPath();
-        ctx.ellipse(fx, fy + 4, 10, 4, 0, 0, Math.PI * 2);
+        ctx.ellipse(fx, fy + 5, 10, 4, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.drawImage(flowerPotSprite, Math.round(fx - w / 2), Math.round(fy + 6 - h), w, h);
       } else {
@@ -3916,7 +4927,79 @@ export class WildHearthEngine {
       }
     };
 
+    const drawNoticeboard = (nx: number, ny: number) => {
+      // Grounded shadow under both wooden posts
+      ctx.fillStyle = 'rgba(24, 16, 10, 0.28)';
+      ctx.beginPath();
+      ctx.roundRect(nx - 24, ny - 2, 48, 9, 4.5);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(16, 10, 6, 0.38)';
+      ctx.beginPath();
+      ctx.ellipse(nx - 14, ny + 2, 6, 2.8, 0, 0, Math.PI * 2);
+      ctx.ellipse(nx + 14, ny + 2, 6, 2.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Support posts
+      ctx.fillStyle = '#2A180D';
+      ctx.fillRect(nx - 17, ny - 26, 7, 29);
+      ctx.fillRect(nx + 10, ny - 26, 7, 29);
+      ctx.fillStyle = '#7C4B26';
+      ctx.fillRect(nx - 15.5, ny - 25, 4, 27);
+      ctx.fillRect(nx + 11.5, ny - 25, 4, 27);
+      // Wooden board backing & sloped shingle roof
+      ctx.fillStyle = '#2A180D';
+      ctx.beginPath();
+      ctx.roundRect(nx - 24, ny - 54, 48, 32, 4);
+      ctx.fill();
+      ctx.fillStyle = '#9E6838';
+      ctx.beginPath();
+      ctx.roundRect(nx - 22, ny - 52, 44, 28, 3);
+      ctx.fill();
+      ctx.fillStyle = '#6E4220';
+      ctx.fillRect(nx - 20, ny - 49, 40, 22);
+      // Terracotta cap roof
+      ctx.fillStyle = '#2A180D';
+      ctx.beginPath();
+      ctx.roundRect(nx - 27, ny - 60, 54, 9, 3);
+      ctx.fill();
+      ctx.fillStyle = '#B85437';
+      ctx.beginPath();
+      ctx.roundRect(nx - 25, ny - 58, 50, 5, 2);
+      ctx.fill();
+      // Pinned parchment notices
+      ctx.fillStyle = '#FFF2D2';
+      ctx.fillRect(nx - 17, ny - 46, 12, 14);
+      ctx.fillRect(nx - 2, ny - 45, 11, 12);
+      ctx.fillRect(nx + 11, ny - 47, 8, 13);
+      ctx.fillStyle = '#8C5B32';
+      ctx.fillRect(nx - 15, ny - 42, 8, 1.5);
+      ctx.fillRect(nx - 15, ny - 38, 6, 1.5);
+      ctx.fillRect(nx, ny - 41, 7, 1.5);
+      // Pins
+      ctx.fillStyle = '#C93A2B';
+      ctx.fillRect(nx - 12, ny - 46, 2.5, 2.5);
+      ctx.fillRect(nx + 3, ny - 45, 2.5, 2.5);
+      ctx.fillRect(nx + 14, ny - 47, 2.5, 2.5);
+      // Pulsing golden/wax-seal indicator when quests are ready to claim
+      const readyQ = this.save.dailyQuests.filter((q) => q.progress >= q.target && !q.claimed).length;
+      if (readyQ > 0) {
+        const bob = Math.sin(this.elapsed * 5) * 2;
+        ctx.fillStyle = '#3B120C';
+        ctx.beginPath();
+        ctx.arc(nx, ny - 68 + bob, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#D94330';
+        ctx.beginPath();
+        ctx.arc(nx, ny - 68 + bob, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFF5DE';
+        ctx.font = '800 10px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('!', nx, ny - 64 + bob);
+      }
+    };
+
     const props: Array<{ y: number; x: number; draw: () => void }> = [
+      { x: 204, y: 314, draw: () => drawNoticeboard(204, 314) },
       { x: 274, y: 344, draw: () => drawBench(274, 344) },
       { x: 470, y: 344, draw: () => drawBench(470, 344) },
       { x: 372, y: 458, draw: () => drawBench(372, 458) },
@@ -3938,6 +5021,99 @@ export class WildHearthEngine {
       if (isVisible(p.x, p.y)) renderList.push({ y: p.y, draw: p.draw });
     }
 
+    // Hang Đá Lửa: Glowing Crystal Pillars & Basalt Archway Portal (depth-sorted!)
+    for (const cr of CAVERN_CRYSTALS) {
+      if (!isVisible(cr.x, cr.y)) continue;
+      renderList.push({
+        y: cr.y,
+        draw: () => {
+          const pulse = 0.68 + Math.sin(this.elapsed * 2.6 + cr.x) * 0.22;
+          // Contact shadow
+          ctx.fillStyle = 'rgba(10, 6, 12, 0.45)';
+          ctx.beginPath();
+          ctx.ellipse(cr.x, cr.y + 6, 22, 8, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Ground crystal glow
+          ctx.save();
+          ctx.globalAlpha = 0.22 * pulse;
+          ctx.fillStyle = cr.glow;
+          ctx.beginPath();
+          ctx.ellipse(cr.x, cr.y + 2, 34, 15, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          // Rock base
+          ctx.fillStyle = '#241B29';
+          ctx.beginPath();
+          ctx.ellipse(cr.x, cr.y + 2, 16, 8, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Main crystal spire
+          ctx.fillStyle = '#2A1812';
+          ctx.beginPath();
+          ctx.moveTo(cr.x - 11, cr.y);
+          ctx.lineTo(cr.x - 4, cr.y - cr.h);
+          ctx.lineTo(cr.x + 8, cr.y - cr.h * 0.78);
+          ctx.lineTo(cr.x + 12, cr.y + 1);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = cr.color;
+          ctx.beginPath();
+          ctx.moveTo(cr.x - 8, cr.y);
+          ctx.lineTo(cr.x - 3, cr.y - cr.h + 5);
+          ctx.lineTo(cr.x + 6, cr.y - cr.h * 0.76 + 3);
+          ctx.lineTo(cr.x + 9, cr.y);
+          ctx.closePath();
+          ctx.fill();
+          // Bright crystal highlight facet
+          ctx.fillStyle = cr.glow;
+          ctx.beginPath();
+          ctx.moveTo(cr.x - 5, cr.y - 4);
+          ctx.lineTo(cr.x - 3, cr.y - cr.h + 9);
+          ctx.lineTo(cr.x + 1, cr.y - cr.h * 0.55);
+          ctx.closePath();
+          ctx.fill();
+          // Secondary side shard
+          ctx.fillStyle = cr.color;
+          ctx.beginPath();
+          ctx.moveTo(cr.x + 5, cr.y + 1);
+          ctx.lineTo(cr.x + 15, cr.y - cr.h * 0.52);
+          ctx.lineTo(cr.x + 16, cr.y + 2);
+          ctx.closePath();
+          ctx.fill();
+        },
+      });
+    }
+
+    if (isVisible(1558, 370)) {
+      renderList.push({
+        y: 300,
+        draw: () => {
+          // Upper basalt pillar of Hang Đá archway
+          ctx.fillStyle = '#1E1520';
+          ctx.fillRect(1542, 232, 32, 82);
+          ctx.fillStyle = '#3B2C42';
+          ctx.fillRect(1546, 236, 24, 74);
+          ctx.fillStyle = '#FF6B4A';
+          ctx.fillRect(1554, 250, 8, 28);
+          ctx.fillStyle = '#FFD166';
+          ctx.fillRect(1556, 254, 4, 16);
+        },
+      });
+      renderList.push({
+        y: 500,
+        draw: () => {
+          // Lower basalt pillar of Hang Đá archway
+          ctx.fillStyle = '#1E1520';
+          ctx.fillRect(1542, 420, 32, 88);
+          ctx.fillStyle = '#3B2C42';
+          ctx.fillRect(1546, 424, 24, 80);
+          ctx.fillStyle = '#FF6B4A';
+          ctx.fillRect(1554, 444, 8, 28);
+          ctx.fillStyle = '#FFD166';
+          ctx.fillRect(1556, 448, 4, 16);
+        },
+      });
+    }
+
     for (const npc of TOWN_NPCS) {
       if (!isVisible(npc.x, npc.y)) continue;
       renderList.push({
@@ -3946,9 +5122,13 @@ export class WildHearthEngine {
           const distHero = Math.hypot(this.px - npc.x, this.py - npc.y);
           const lookLeft = distHero < 145 && this.px < npc.x - 6;
           const bob = Math.sin(this.elapsed * 2.5 + npc.x) * 1.2;
-          ctx.fillStyle = 'rgba(24, 20, 12, 0.25)';
+          ctx.fillStyle = 'rgba(24, 20, 12, 0.22)';
           ctx.beginPath();
-          ctx.ellipse(npc.x + (this.save.timeOfDay - 0.38) * 10, npc.y + 12, 14, 5.5, 0, 0, Math.PI * 2);
+          ctx.ellipse(npc.x + (this.save.timeOfDay - 0.38) * 9, npc.y + 13, 14, 5.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(16, 12, 8, 0.36)';
+          ctx.beginPath();
+          ctx.ellipse(npc.x, npc.y + 13, 10, 3.8, 0, 0, Math.PI * 2);
           ctx.fill();
           let labelTop = npc.y - 38;
           const npcSprite = getLoadedSprite(npc.id);
@@ -3967,14 +5147,19 @@ export class WildHearthEngine {
             const sp = getNpcSprite(npc.color, npc.hair, 2);
             ctx.drawImage(sp, Math.round(npc.x - 16), Math.round(npc.y - 20 + bob));
           }
-          ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
+          // Sleek rounded brass-trimmed nameplate
+          ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillStyle = '#2A170C';
-          ctx.fillRect(npc.x - 36, labelTop, 72, 15);
-          ctx.fillStyle = '#E5B44C';
-          ctx.fillRect(npc.x - 36, labelTop, 72, 1.5);
+          const ntw = Math.max(54, ctx.measureText(npc.name).width + 14);
+          ctx.fillStyle = distHero < 120 ? 'rgba(42, 23, 12, 0.94)' : 'rgba(42, 23, 12, 0.72)';
+          ctx.beginPath();
+          ctx.roundRect(npc.x - ntw / 2, labelTop, ntw, 15, 5);
+          ctx.fill();
+          ctx.strokeStyle = distHero < 120 ? '#E5B44C' : 'rgba(229, 180, 76, 0.5)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
           ctx.fillStyle = '#FFF3CE';
-          ctx.fillText(npc.name, npc.x, labelTop + 11);
+          ctx.fillText(npc.name, npc.x, labelTop + 10.5);
 
           // Cozy warm parchment speech bubble floating softly above speaking NPC
           const speech = this.npcSpeech[npc.id];
@@ -4034,8 +5219,8 @@ export class WildHearthEngine {
 
     // Gentle curling chimney smoke puffs + occasional warm hearth ember sparks at dusk
     if (isVisible(cottageX, cottageY - cottageH)) {
-      const smokeBaseX = cottageSprite ? Math.round(cottageX + 34 * cottageScale) : cottageX + 36;
-      const smokeBaseY = cottageSprite ? Math.round(cottageY - cottageH * 0.85) : cottageY - 122;
+      const smokeBaseX = cottageSprite ? Math.round(cottageX + cottageW * 0.27) : cottageX + 36;
+      const smokeBaseY = cottageSprite ? Math.round(cottageY - cottageH * 0.94) : cottageY - 122;
       for (let i = 0; i < 4; i += 1) {
         const phase = (this.elapsed * 0.45 + i * 0.25) % 1;
         const sx2 = smokeBaseX + Math.sin(this.elapsed * 1.4 + i) * 6 + phase * 18;
@@ -4054,6 +5239,45 @@ export class WildHearthEngine {
 
     // Living world wildlife: fluttering pastel butterflies & startled pecking sparrows
     this.drawWildlife(ctx, isVisible);
+
+    // Contracting ground impact telegraph rings for delayed heavy slams
+    for (const ps of this.pendingSlams) {
+      const prog = Math.max(0, Math.min(1, 1 - ps.delay / ps.maxDelay));
+      ctx.save();
+      ctx.fillStyle = `${ps.color}26`;
+      ctx.strokeStyle = ps.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(ps.x, ps.y, ps.radius, ps.radius * 0.56, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(ps.x, ps.y, ps.radius * (1 - prog * 0.65), ps.radius * 0.56 * (1 - prog * 0.65), 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Subtle pixel-crisp ground aim reticle when holding ranged weapons in hunting zones
+    const zNow = this.getZone();
+    if ((zNow === 'forest' || zNow === 'cavern') && (this.save.weapon === 'bow' || this.save.weapon === 'staff')) {
+      const { x: mx, y: my } = this.screenToWorld(this.mouseX, this.mouseY);
+      const aimA = Math.atan2(my - this.py, mx - this.px);
+      const aimD = Math.min(this.save.weapon === 'bow' ? 195 : 175, Math.hypot(mx - this.px, my - this.py));
+      const rx = Math.round(this.px + Math.cos(aimA) * aimD);
+      const ry = Math.round(this.py + Math.sin(aimA) * aimD);
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      ctx.strokeStyle = '#FFE082';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(rx, ry, 11, 6.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#FFE082';
+      ctx.fillRect(rx - 1, ry - 1, 2, 2);
+      ctx.restore();
+    }
 
     // Slashes, Projectiles, Particles, Floating Text
     this.drawSlashes(ctx);
@@ -4082,6 +5306,17 @@ export class WildHearthEngine {
           ? `rgba(255, 235, 130, ${twinkle * 0.9})`
           : `rgba(255, 252, 200, ${twinkle * 0.55})`;
         ctx.fillRect(Math.round(fx), Math.round(fy), 3, 3);
+      }
+    }
+    // Rising molten embers in Hang Đá Lửa cavern (culled!)
+    if (this.camX + viewW > 1550) {
+      for (let i = 0; i < 20; i += 1) {
+        const ex = 1585 + ((i * 79 + Math.sin(this.elapsed * 0.9 + i) * 24) % 540);
+        const ey = WORLD_HEIGHT - ((i * 67 + this.elapsed * (24 + (i % 4) * 6)) % WORLD_HEIGHT);
+        if (!isVisible(ex, ey)) continue;
+        const glow = 0.45 + Math.abs(Math.sin(this.elapsed * 3.2 + i)) * 0.55;
+        ctx.fillStyle = i % 3 === 0 ? `rgba(255, 110, 145, ${glow})` : `rgba(255, 168, 72, ${glow})`;
+        ctx.fillRect(Math.round(ex), Math.round(ey), i % 4 === 0 ? 4 : 3, i % 4 === 0 ? 4 : 3);
       }
     }
 
@@ -4257,6 +5492,32 @@ export class WildHearthEngine {
       ctx.fillStyle = `rgba(42, 46, 84, ${evening * 0.24})`;
       ctx.fillRect(0, 0, vw, vh);
     }
+
+    // Dynamic screen-space combat point lights (dramatic illumination at dusk/night, subtle punch in daylight!)
+    if (this.dynamicLights.length > 0) {
+      const eveBoost = 1 + evening * 1.15;
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      for (const dl of this.dynamicLights) {
+        const sx = (dl.x - this.camX) * this.camZoom;
+        const sy = (dl.y - this.camY) * this.camZoom;
+        const sr = dl.radius * this.camZoom;
+        if (sx + sr < 0 || sx - sr > vw || sy + sr < 0 || sy - sr > vh) continue;
+        const fade = Math.max(0, dl.life / dl.maxLife);
+        const alpha = Math.min(0.62, dl.intensity * fade * eveBoost);
+        const hex = Math.round(alpha * 255).toString(16).padStart(2, '0');
+        const g = ctx.createRadialGradient(sx, sy, 2, sx, sy, sr);
+        g.addColorStop(0, `${dl.color}${hex}`);
+        g.addColorStop(0.55, `${dl.color}${Math.round(alpha * 0.42 * 255).toString(16).padStart(2, '0')}`);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     if (this.vignetteCanvas) {
       ctx.drawImage(this.vignetteCanvas, 0, 0);
     }
@@ -4510,11 +5771,16 @@ export class WildHearthEngine {
     ctx.fillStyle = '#E5B44C';
     ctx.fillRect(x - 2, y - 2, mw + 4, mh + 4);
 
-    // Meadow & Forest zones
+    // Meadow, Forest & Cavern zones
     ctx.fillStyle = '#6BA858';
     ctx.fillRect(x, y, mw, mh);
     ctx.fillStyle = '#427A40';
-    ctx.fillRect(x + 660 * sx, y, (WORLD_WIDTH - 660) * sx, mh);
+    ctx.fillRect(x + 660 * sx, y, 900 * sx, mh);
+    ctx.fillStyle = '#2B2230';
+    ctx.fillRect(x + 1560 * sx, y, (WORLD_WIDTH - 1560) * sx, mh);
+    // Cavern lava accent line
+    ctx.fillStyle = '#FF6B4A';
+    ctx.fillRect(x + 1835 * sx, y + 440 * sy, 140 * sx, 2);
 
     // Town cobble square
     ctx.fillStyle = '#D6C8AF';
@@ -4529,7 +5795,7 @@ export class WildHearthEngine {
     ctx.fill();
     // Roads
     ctx.fillStyle = '#CAA26E';
-    ctx.fillRect(x + 590 * sx, y + 328 * sy, 660 * sx, 44 * sy);
+    ctx.fillRect(x + 590 * sx, y + 328 * sy, 975 * sx, 44 * sy);
     ctx.fillRect(x + 344 * sx, y + 480 * sy, 56 * sx, 118 * sy);
 
     // NPC dots
@@ -4538,8 +5804,13 @@ export class WildHearthEngine {
       ctx.fillRect(x + npc.x * sx - 2, y + npc.y * sy - 2, 4, 4);
     }
 
-    // Monsters & catchable pulsing hearts
+    // Monsters & catchable pulsing hearts (+ distinct Boss diamonds)
     for (const m of this.monsters) {
+      if (m.boss) {
+        ctx.fillStyle = m.bossId === 'cavern' ? '#FF4769' : '#FFD166';
+        ctx.fillRect(x + m.x * sx - 3, y + m.y * sy - 3, 6, 6);
+        continue;
+      }
       const catchable = m.hp / m.maxHp <= 0.42;
       ctx.fillStyle = catchable ? '#FF5C8D' : '#E05A47';
       const r = catchable ? 3 : 2;
@@ -4574,7 +5845,7 @@ export class WildHearthEngine {
   }
 
   private drawGround(ctx: CanvasRenderingContext2D) {
-    // 1. Lush seamless AI-generated Pixel 2D meadow & forest floor tiles
+    // 1. Lush seamless AI-generated Pixel 2D meadow floor across West + under transition band
     const meadowImg = getLoadedTile('meadowTile');
     const forestImg = getLoadedTile('forestTile');
     const meadowFallback = getGrassTile('meadow');
@@ -4582,46 +5853,211 @@ export class WildHearthEngine {
     const tileStep = meadowImg ? meadowImg.width : 96;
     const fTileStep = forestImg ? forestImg.width : 96;
 
+    // Seeded pseudo-random helper for deterministic organic placement
+    const hash = (n: number) => {
+      const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+      return s - Math.floor(s);
+    };
+
     for (let y = 0; y < WORLD_HEIGHT; y += tileStep) {
-      for (let x = 0; x < 720; x += tileStep) {
+      for (let x = 0; x < 780; x += tileStep) {
         ctx.drawImage(meadowImg ?? meadowFallback, x, y);
       }
     }
-    for (let y = 0; y < WORLD_HEIGHT; y += fTileStep) {
-      for (let x = 640; x < WORLD_WIDTH; x += fTileStep) {
-        ctx.drawImage(forestImg ?? forestFallback, x, y);
-      }
-    }
 
-    // Soft luminous sunlit grass dapples breaking up tile repetition and brightening the valley
+    // 1b. Soft sunlit meadow dapples before blending forest edge
     for (let i = 0; i < 48; i += 1) {
-      const dx = (i * 173) % 660;
+      const dx = (i * 173) % 720;
       const dy = (i * 257) % WORLD_HEIGHT;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(218, 244, 128, 0.2)' : 'rgba(142, 216, 98, 0.16)';
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(218, 244, 128, 0.18)' : 'rgba(142, 216, 98, 0.14)';
       ctx.beginPath();
       ctx.ellipse(dx, dy, 52 + (i % 3) * 18, 30 + (i % 2) * 12, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    for (let i = 0; i < 32; i += 1) {
-      const dx = 680 + ((i * 197) % (WORLD_WIDTH - 700));
+
+    // 1c. Enchanted Forest baked onto an offscreen canvas with an organic wavy alpha-feathered left edge
+    const fStartX = 560;
+    const fEndX = 1660;
+    const fLayer = document.createElement('canvas');
+    fLayer.width = fEndX - fStartX;
+    fLayer.height = WORLD_HEIGHT;
+    const fctx = fLayer.getContext('2d')!;
+    fctx.imageSmoothingEnabled = false;
+    for (let y = 0; y < WORLD_HEIGHT; y += fTileStep) {
+      for (let x = 0; x < fLayer.width; x += fTileStep) {
+        fctx.drawImage(forestImg ?? forestFallback, x, y);
+      }
+    }
+    // Forest dapples right inside the masked layer so they fade cleanly too
+    for (let i = 0; i < 24; i += 1) {
+      const dx = 110 + ((i * 197) % 880);
       const dy = (i * 223) % WORLD_HEIGHT;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(186, 232, 118, 0.14)' : 'rgba(116, 188, 92, 0.12)';
-      ctx.beginPath();
-      ctx.ellipse(dx, dy, 54 + (i % 3) * 20, 32 + (i % 2) * 14, 0, 0, Math.PI * 2);
-      ctx.fill();
+      fctx.fillStyle = i % 2 === 0 ? 'rgba(186, 232, 118, 0.12)' : 'rgba(116, 188, 92, 0.1)';
+      fctx.beginPath();
+      fctx.ellipse(dx, dy, 54 + (i % 3) * 20, 32 + (i % 2) * 14, 0, 0, Math.PI * 2);
+      fctx.fill();
     }
-    // Organic scalloped mossy transition bridging Meadow & Enchanted Forest
-    for (let y = -20; y < WORLD_HEIGHT + 40; y += 38) {
-      const wave = Math.sin(y * 0.035) * 20;
-      ctx.fillStyle = 'rgba(66, 122, 56, 0.42)';
-      ctx.beginPath();
-      ctx.ellipse(672 + wave, y, 36, 26, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(112, 178, 82, 0.36)';
-      ctx.beginPath();
-      ctx.ellipse(650 + wave, y + 12, 26, 20, 0, 0, Math.PI * 2);
-      ctx.fill();
+    // Soft multi-octave wavy alpha feather on left side (x in world: 575..735)
+    fctx.globalCompositeOperation = 'destination-in';
+    const maskGradCols = 1;
+    for (let y = 0; y < WORLD_HEIGHT; y += 2) {
+      const wave =
+        Math.sin(y * 0.017) * 26 +
+        Math.sin(y * 0.043 + 1.4) * 14 +
+        Math.cos(y * 0.089 + 0.7) * 6;
+      const edgeLeft = 22 + wave; // world ~582..622
+      const edgeRight = edgeLeft + 118; // generous 118px organic blend!
+      if (edgeLeft > 0) fctx.clearRect(0, y, edgeLeft, 2);
+      const g = fctx.createLinearGradient(edgeLeft, y, edgeRight, y);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(0.35, 'rgba(0,0,0,0.45)');
+      g.addColorStop(0.7, 'rgba(0,0,0,0.85)');
+      g.addColorStop(1, 'rgba(0,0,0,1)');
+      fctx.fillStyle = g;
+      fctx.fillRect(edgeLeft, y, edgeRight - edgeLeft + maskGradCols, 2);
+      fctx.fillStyle = 'rgba(0,0,0,1)';
+      fctx.fillRect(edgeRight, y, fLayer.width - edgeRight, 2);
     }
+    ctx.drawImage(fLayer, fStartX, 0);
+
+    // Scatter mossy tufts & wild clover along Meadow ↔ Forest transition so eye reads natural biome drift
+    for (let i = 0; i < 64; i += 1) {
+      const ty = hash(i * 3.1) * WORLD_HEIGHT;
+      const wave =
+        Math.sin(ty * 0.017) * 26 +
+        Math.sin(ty * 0.043 + 1.4) * 14 +
+        Math.cos(ty * 0.089 + 0.7) * 6;
+      const tx = 655 + wave + (hash(i * 7.3) - 0.5) * 115;
+      const r = 8 + hash(i * 11.7) * 12;
+      ctx.fillStyle =
+        i % 3 === 0
+          ? 'rgba(72, 134, 62, 0.28)'
+          : i % 3 === 1
+            ? 'rgba(136, 198, 86, 0.26)'
+            : 'rgba(182, 224, 110, 0.2)';
+      ctx.beginPath();
+      ctx.ellipse(tx, ty, r * 1.4, r * 0.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (i % 2 === 0) {
+        ctx.fillStyle = '#3E7A3A';
+        ctx.fillRect(Math.round(tx), Math.round(ty), 2, 4);
+        ctx.fillRect(Math.round(tx + 3), Math.round(ty + 1), 2, 3);
+        ctx.fillStyle = '#7DC45F';
+        ctx.fillRect(Math.round(tx), Math.round(ty - 1), 2, 2);
+      }
+    }
+
+    // 1d. Hang Đá Lửa cavern dark basalt floor baked onto offscreen canvas with rocky feathered left edge
+    const cavStartX = 1465;
+    const cavLayer = document.createElement('canvas');
+    cavLayer.width = WORLD_WIDTH - cavStartX;
+    cavLayer.height = WORLD_HEIGHT;
+    const cctx = cavLayer.getContext('2d')!;
+    const cavGrad = cctx.createLinearGradient(0, 0, cavLayer.width, 0);
+    cavGrad.addColorStop(0, '#3D3540');
+    cavGrad.addColorStop(0.16, '#2D2633');
+    cavGrad.addColorStop(0.55, '#221B28');
+    cavGrad.addColorStop(1, '#1B1421');
+    cctx.fillStyle = cavGrad;
+    cctx.fillRect(0, 0, cavLayer.width, WORLD_HEIGHT);
+
+    // Soft staggered basalt flagstones (varied tones, subtle grout, no harsh grid box)
+    for (let ty = 0; ty < WORLD_HEIGHT; ty += 64) {
+      const rowOff = (Math.floor(ty / 64) % 2) * 32;
+      for (let tx = -32; tx < cavLayer.width + 32; tx += 64) {
+        const seed = hash((tx + 100) * 0.37 + ty * 0.91);
+        cctx.fillStyle = seed > 0.55 ? 'rgba(255,255,255,0.032)' : seed < 0.25 ? 'rgba(0,0,0,0.1)' : 'rgba(120,96,138,0.025)';
+        cctx.beginPath();
+        cctx.roundRect(tx + rowOff + 3, ty + 3, 58, 58, 8);
+        cctx.fill();
+      }
+    }
+
+    // Craggy feathered alpha mask transitioning Forest moss → Slate scree → Deep Basalt
+    cctx.globalCompositeOperation = 'destination-in';
+    for (let y = 0; y < WORLD_HEIGHT; y += 2) {
+      const crag =
+        Math.sin(y * 0.021 + 0.5) * 24 +
+        Math.cos(y * 0.053) * 14 +
+        Math.sin(y * 0.11 + 2.1) * 7;
+      // Widen slightly around the open archway (y = 318..418) for a natural cave mouth feel
+      const inMouth = Math.max(0, 1 - Math.abs(y - 368) / 110);
+      const leftEdge = 28 + crag - inMouth * 24;
+      const rightEdge = leftEdge + 112 + inMouth * 20;
+      if (leftEdge > 0) cctx.clearRect(0, y, leftEdge, 2);
+      const cg = cctx.createLinearGradient(leftEdge, y, rightEdge, y);
+      cg.addColorStop(0, 'rgba(0,0,0,0)');
+      cg.addColorStop(0.32, 'rgba(0,0,0,0.4)');
+      cg.addColorStop(0.68, 'rgba(0,0,0,0.88)');
+      cg.addColorStop(1, 'rgba(0,0,0,1)');
+      cctx.fillStyle = cg;
+      cctx.fillRect(leftEdge, y, rightEdge - leftEdge + 1, 2);
+      cctx.fillStyle = 'rgba(0,0,0,1)';
+      cctx.fillRect(rightEdge, y, cavLayer.width - rightEdge, 2);
+    }
+    ctx.drawImage(cavLayer, cavStartX, 0);
+
+    // Subtle earthy moss-slate dust + scattered flat boulders along Forest ↔ Hang Đá Lửa threshold
+    for (let i = 0; i < 42; i += 1) {
+      const ty = hash(i * 5.7 + 19) * WORLD_HEIGHT;
+      const crag =
+        Math.sin(ty * 0.021 + 0.5) * 24 +
+        Math.cos(ty * 0.053) * 14 +
+        Math.sin(ty * 0.11 + 2.1) * 7;
+      const tx = 1545 + crag + (hash(i * 9.3 + 4) - 0.5) * 95;
+      // Keep the archway walkway clear of big pebbles
+      if (ty > 316 && ty < 420 && i % 3 !== 0) continue;
+      const w = 10 + hash(i * 4.1) * 14;
+      const h = 6 + hash(i * 2.9) * 8;
+      ctx.fillStyle = 'rgba(20, 16, 22, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(tx + 1, ty + 2, w * 0.56, h * 0.56, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = i % 3 === 0 ? '#5C5863' : i % 3 === 1 ? '#4E4A47' : '#3E3A46';
+      ctx.beginPath();
+      ctx.ellipse(tx, ty, w * 0.5, h * 0.48, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = i % 3 === 0 ? '#8B8591' : '#736E6A';
+      ctx.beginPath();
+      ctx.ellipse(tx - w * 0.1, ty - h * 0.12, w * 0.28, h * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Tiny moss tuft clinging to western boulders
+      if (tx < 1558 && i % 2 === 0) {
+        ctx.fillStyle = '#528A46';
+        ctx.fillRect(Math.round(tx - w * 0.35), Math.round(ty - h * 0.2), 4, 3);
+      }
+    }
+
+    // Glowing magma fissures running near the Boss II arena
+    const drawLavaFissure = (points: Array<[number, number]>, width: number) => {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(255, 82, 48, 0.35)';
+      ctx.lineWidth = width + 10;
+      ctx.beginPath();
+      points.forEach(([px, py], idx) => (idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+      ctx.stroke();
+      ctx.strokeStyle = '#E8452C';
+      ctx.lineWidth = width;
+      ctx.stroke();
+      ctx.strokeStyle = '#FFD166';
+      ctx.lineWidth = Math.max(2, width * 0.35);
+      ctx.stroke();
+      ctx.restore();
+    };
+    drawLavaFissure([[1680, 320], [1740, 360], [1795, 345], [1845, 405]], 7);
+    drawLavaFissure([[1970, 560], [2020, 610], [2085, 595]], 6);
+    drawLavaFissure([[1780, 645], [1850, 625], [1925, 675], [2010, 660]], 7);
+
+    // Boss II circular stone battle dais
+    ctx.fillStyle = '#33263B';
+    ctx.beginPath();
+    ctx.ellipse(1910, 470, 128, 86, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 118, 72, 0.45)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
 
     // Sunlit golden northern valley ridge haze matching concept art depth
     const ridgeGrad = ctx.createLinearGradient(0, 0, 0, 118);
@@ -4647,20 +6083,32 @@ export class WildHearthEngine {
       ctx.fill();
     };
     drawOrganicDirtRect(576, 326, 224, 68, 16);
-    drawOrganicDirtRect(786, 336, 470, 50, 18);
+    drawOrganicDirtRect(786, 336, 540, 50, 18);
     drawOrganicDirtRect(338, 466, 68, 128, 14);
     drawOrganicDirtRect(232, 574, 286, 224, 22);
     // Walkway connecting farm plots right to greenhouse & well
     drawOrganicDirtRect(500, 622, 102, 152, 20);
 
-    // Warm sunlit stepping pebbles along dirt roads
-    for (let sx = 602; sx < 1236; sx += 34) {
-      const py = 350 + ((sx * 13) % 18);
-      ctx.fillStyle = '#9C7346';
+    // Feathered dirt-to-slate trail continuing smoothly from the Forest road into Hang Đá Lửa archway
+    const caveRoadGrad = ctx.createLinearGradient(1270, 362, 1705, 362);
+    caveRoadGrad.addColorStop(0, 'rgba(186, 143, 89, 0.85)');
+    caveRoadGrad.addColorStop(0.45, 'rgba(130, 108, 86, 0.65)');
+    caveRoadGrad.addColorStop(0.75, 'rgba(78, 70, 82, 0.55)');
+    caveRoadGrad.addColorStop(1, 'rgba(42, 34, 48, 0)');
+    ctx.fillStyle = caveRoadGrad;
+    ctx.beginPath();
+    ctx.roundRect(1265, 338, 445, 48, 22);
+    ctx.fill();
+
+    // Warm sunlit stepping pebbles along dirt roads (fading to slate stones near cavern mouth)
+    for (let sx = 602; sx < 1648; sx += 34) {
+      const py = 352 + ((sx * 13) % 18);
+      const stoneBlend = sx > 1320;
+      ctx.fillStyle = stoneBlend ? '#3D3742' : '#9C7346';
       ctx.beginPath();
       ctx.ellipse(sx, py + 2, 9, 5.5, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#E6C896';
+      ctx.fillStyle = stoneBlend ? (sx > 1520 ? '#686070' : '#8C817A') : '#E6C896';
       ctx.beginPath();
       ctx.ellipse(sx, py, 8, 4.5, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -4675,6 +6123,20 @@ export class WildHearthEngine {
       ctx.beginPath();
       ctx.ellipse(px, sy, 10, 5, 0, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Scattered grass tufts softening dirt road borders
+    for (let i = 0; i < 32; i += 1) {
+      const gx = 590 + i * 24 + (hash(i * 4.3) - 0.5) * 10;
+      const topSide = i % 2 === 0;
+      const gy = topSide ? 333 + (hash(i * 2.1) - 0.5) * 6 : 388 + (hash(i * 2.7) - 0.5) * 6;
+      ctx.fillStyle = 'rgba(72, 128, 56, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(gx, gy, 7, 3.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#7DC45F';
+      ctx.fillRect(Math.round(gx - 2), Math.round(gy - 3), 2, 3);
+      ctx.fillRect(Math.round(gx + 1), Math.round(gy - 2), 2, 2);
     }
 
     // 3. Town cobblestone plaza with seamless AI flagstone texture & rounded stone curb
@@ -4711,6 +6173,21 @@ export class WildHearthEngine {
     ctx.beginPath();
     ctx.roundRect(148, 198, 444, 284, 13);
     ctx.stroke();
+    // Tiny organic grass sprigs & moss tufts creeping softly over plaza border
+    const plazaSprigs: Array<[number, number]> = [
+      [154, 204], [192, 199], [288, 200], [420, 199], [540, 200], [584, 206],
+      [152, 472], [218, 478], [312, 479], [442, 479], [560, 476], [584, 468],
+      [149, 265], [149, 392], [589, 282], [589, 412],
+    ];
+    for (const [sx, sy] of plazaSprigs) {
+      ctx.fillStyle = 'rgba(72, 130, 58, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, 8, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#82C863';
+      ctx.fillRect(sx - 2, sy - 3, 2, 3);
+      ctx.fillRect(sx + 1, sy - 2, 2, 2);
+    }
 
     // 4. Cozy cobblestone spur leading into the cottage doorway
     ctx.save();
@@ -4836,6 +6313,7 @@ export class WildHearthEngine {
     };
     drawSign(625, 310, '→ Rừng Săn');
     drawSign(426, 524, '↓ Nông Trại');
+    drawSign(1496, 312, '→ Hang Đá · B2');
   }
 
   private drawFarmPlots(ctx: CanvasRenderingContext2D) {
@@ -4900,34 +6378,68 @@ export class WildHearthEngine {
   }
 
   private drawPlayer(ctx: CanvasRenderingContext2D) {
-    // Crisp translucent dash afterimage ghost trails
+    // Sleek tapered dash afterimage ghosts tinted with Hero's cloak hue
+    const heroTint = this.save.heroTint ?? '#F2C864';
     for (const g of this.dashGhosts) {
       const sp = getLoadedSprite(g.key) ?? getLoadedSprite('hero');
       if (!sp) continue;
-      const alpha = (g.life / g.maxLife) * 0.42;
+      const gRatio = g.life / g.maxLife;
+      const alpha = gRatio * 0.38;
       const th = 56;
       const dw = Math.round((sp.width / sp.height) * th);
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(Math.round(g.x), Math.round(g.y + 13));
       if (g.facingLeft) ctx.scale(-1, 1);
-      ctx.drawImage(this.getWhiteSilhouette(g.key, sp), Math.round(-dw / 2), Math.round(-th), dw, th);
+      ctx.scale(0.95 + gRatio * 0.08, 0.94 + gRatio * 0.06);
+      ctx.drawImage(this.getTintedSilhouette(g.key, sp, heroTint), Math.round(-dw / 2), Math.round(-th), dw, th);
       ctx.restore();
     }
 
-    const bob = Math.abs(Math.sin(this.pBob)) * 4.2 * this.pMoveAmp;
+    const bob = Math.abs(Math.sin(this.pBob)) * 4.0 * this.pMoveAmp;
     const shadowScale = 1 - bob * 0.04;
     // Grounded dynamic shadow that shrinks subtly when hopping
-    ctx.fillStyle = 'rgba(20, 26, 20, 0.28)';
+    ctx.fillStyle = 'rgba(20, 26, 20, 0.24)';
     ctx.beginPath();
-    ctx.ellipse(this.px, this.py + 13, 14 * shadowScale, 6 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(this.px, this.py + 13, 15 * shadowScale, 6.2 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(14, 18, 14, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(this.px, this.py + 13, 10 * shadowScale, 3.8 * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle personal Hero aura ring & aim chevron (super helpful on touch/mobile too!)
-    const heroTint = this.save.heroTint ?? '#F2C864';
+    // Active Aura rotating rune ring & rising element motes under Hero
+    const activeAura = this.getActiveAura();
+    if (activeAura) {
+      const auraMeta = PASSIVE_SKILLS.find((p) => p.id === activeAura);
+      if (auraMeta) {
+        ctx.save();
+        const pulse = 0.65 + Math.sin(this.elapsed * 4.5) * 0.25;
+        ctx.strokeStyle = auraMeta.color;
+        ctx.globalAlpha = 0.38 * pulse;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 6]);
+        ctx.lineDashOffset = -this.elapsed * 18;
+        ctx.beginPath();
+        ctx.ellipse(this.px, this.py + 13, 30, 14, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 0.72 * pulse;
+        for (let i = 0; i < 3; i += 1) {
+          const ang = this.elapsed * 2.2 + (i * Math.PI * 2) / 3;
+          const mx = this.px + Math.cos(ang) * 28;
+          const my = this.py + 12 + Math.sin(ang) * 12 - ((this.elapsed * 14 + i * 7) % 14);
+          ctx.fillStyle = auraMeta.color;
+          ctx.fillRect(Math.round(mx) - 1, Math.round(my) - 1, 3, 3);
+        }
+        ctx.restore();
+      }
+    }
+
+    // Subtle personal Hero aura ring & aim chevron
     ctx.save();
-    ctx.strokeStyle = `${heroTint}66`;
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = `${heroTint}55`;
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.ellipse(this.px, this.py + 13, 17, 7.5, 0, 0, Math.PI * 2);
     ctx.stroke();
@@ -4994,6 +6506,15 @@ export class WildHearthEngine {
     const heroFlashKey = getLoadedSprite(activeHeroKey) ? activeHeroKey : 'hero';
     const facingLeft = Math.cos(this.pFacing) < -0.15;
     const invulnBlink = this.invulnTimer > 0.08 && Math.floor(this.elapsed * 18) % 2 === 0;
+    // Snappy cubic swing curve: anticipation windup -> explosive whip-through -> soft settle
+    const swingProg = this.swingTimer > 0 ? Math.max(0, Math.min(1, 1 - this.swingTimer / 0.22)) : 0;
+    const swingEase = swingProg < 0.22
+      ? -0.35 * (swingProg / 0.22)
+      : -0.35 + (1 - Math.pow(1 - (swingProg - 0.22) / 0.78, 3)) * 1.35;
+    const blockElapsed = Math.max(0, this.elapsed - this.blockStartTime);
+    const blockSpring = this.blocking ? Math.min(1, blockElapsed / 0.09) : 0;
+    const blockBrace = this.blocking ? 1 + Math.sin(blockSpring * Math.PI) * 0.08 : 1;
+
     ctx.save();
     if (invulnBlink) ctx.globalAlpha = 0.55;
     ctx.translate(Math.round(this.px), Math.round(this.py + 13 - bob - poseJumpY));
@@ -5004,12 +6525,14 @@ export class WildHearthEngine {
       const targetH = isAttacking ? 58 : 56;
       const dw = Math.round((heroSprite.width / heroSprite.height) * targetH);
       const breath = 1 + Math.sin(this.elapsed * 3.8) * 0.022;
-      const waddle = isAttacking ? 0 : Math.sin(this.pBob) * 0.075 * this.pMoveAmp;
-      const swingLean = this.swingTimer > 0 ? 0.12 * (this.swingTimer / 0.22) : 0;
+      const waddle = isAttacking || this.blocking ? 0 : Math.sin(this.pBob) * 0.072 * this.pMoveAmp;
+      const swingLean = this.swingTimer > 0 ? 0.16 * swingEase : 0;
       const slamSquash = this.heroPose === 'slam' && poseP > 0.72 ? Math.sin(((poseP - 0.72) / 0.28) * Math.PI) : 0;
-      const stretchX = (this.dashTimer > 0 || this.heroPose === 'lunge' ? 1.15 : (2 - breath) - bob * 0.015) + slamSquash * 0.2;
-      const stretchY = (this.dashTimer > 0 || this.heroPose === 'lunge' ? 0.88 : breath + bob * 0.015) - slamSquash * 0.16;
-      ctx.rotate(waddle + swingLean + poseLean + (this.dashTimer > 0 ? 0.16 : 0) + (this.blocking ? -0.05 : 0));
+      const blockSquashX = this.blocking ? 1.07 * blockBrace : 1;
+      const blockSquashY = this.blocking ? 0.93 / Math.max(0.95, blockBrace * 0.98) : 1;
+      const stretchX = ((this.dashTimer > 0 || this.heroPose === 'lunge' ? 1.18 : (2 - breath) - bob * 0.015) + slamSquash * 0.2) * blockSquashX;
+      const stretchY = ((this.dashTimer > 0 || this.heroPose === 'lunge' ? 0.86 : breath + bob * 0.015) - slamSquash * 0.16) * blockSquashY;
+      ctx.rotate(waddle + swingLean + poseLean + (this.dashTimer > 0 ? 0.2 : 0) + (this.blocking ? -0.1 : 0));
       ctx.scale(stretchX, stretchY);
       ctx.drawImage(heroSprite, Math.round(-dw / 2), Math.round(-targetH), dw, targetH);
       if (this.hitFlash > 0) {
@@ -5033,10 +6556,10 @@ export class WildHearthEngine {
     }
     ctx.restore();
 
-    // Draw authentic Pixel 2D weapon sprite anchored right to Hero's hand (fallback to procedural)
+    // Draw authentic Pixel 2D weapon sprite anchored right to Hero's hand with crisp smear arc
     const handOffsetX = isAttacking ? (facingLeft ? -11 : 11) : (facingLeft ? -6 : 6);
-    const handOffsetY = isAttacking ? 7 : (heroSprite ? 5 : 0);
-    const swing = this.swingTimer > 0 ? this.swingAngleOffset * (this.swingTimer / 0.22) : 0;
+    const handOffsetY = isAttacking ? 6 : (heroSprite ? 5 : 0);
+    const swing = this.swingTimer > 0 ? this.swingAngleOffset * (1 - swingEase * 0.92) : 0;
     const wSpriteKey =
       this.save.weapon === 'sword'
         ? 'weaponSword'
@@ -5044,9 +6567,33 @@ export class WildHearthEngine {
         ? 'weaponBow'
         : 'weaponStaff';
     const wSprite = getLoadedSprite(wSpriteKey);
+    const weaponAngle = this.pFacing + swing + poseSpinRot + poseLean * 1.4;
+
+    // Crisp tapered weapon motion smear ribbon while swinging melee/staff
+    if (this.swingTimer > 0 && swingProg > 0.16 && swingProg < 0.85 && this.save.weapon !== 'bow') {
+      const smearFade = Math.sin(((swingProg - 0.16) / 0.69) * Math.PI);
+      const smearColor = this.heroPoseTierRank >= 1 ? this.heroPoseColor : '#FFF3CC';
+      const smearR = this.save.weapon === 'staff' ? 32 : 34;
+      const arcStart = weaponAngle - (this.swingAngleOffset >= 0 ? 1.15 : -1.15);
+      ctx.save();
+      ctx.translate(Math.round(this.px), Math.round(this.py - bob - poseJumpY));
+      ctx.globalAlpha = smearFade * 0.6;
+      ctx.strokeStyle = smearColor;
+      ctx.lineWidth = 6 * smearFade + 1;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, -4, smearR, Math.min(arcStart, weaponAngle), Math.max(arcStart, weaponAngle));
+      ctx.stroke();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.2 * smearFade;
+      ctx.beginPath();
+      ctx.arc(0, -4, smearR + 2, Math.min(arcStart, weaponAngle), Math.max(arcStart, weaponAngle));
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.save();
     ctx.translate(Math.round(this.px + handOffsetX), Math.round(this.py - bob - handOffsetY - poseJumpY));
-    // Elemental enchant glow aura behind weapon when casting higher-tier cards
     if (this.weaponGlowTimer > 0 && this.heroPoseTierRank >= 1) {
       const gAlpha = Math.min(1, this.weaponGlowTimer * 2.2) * (0.28 + this.heroPoseTierRank * 0.14);
       const gR = 16 + this.heroPoseTierRank * 5;
@@ -5064,7 +6611,7 @@ export class WildHearthEngine {
     }
     if (wSprite) {
       const rotOffset = this.save.weapon === 'bow' ? 0 : Math.PI / 4;
-      ctx.rotate(this.pFacing + swing + poseSpinRot + poseLean * 1.4 + rotOffset);
+      ctx.rotate(weaponAngle + rotOffset);
       const sz = this.save.weapon === 'staff' ? 30 : 28;
       ctx.drawImage(wSprite, Math.round(-sz * 0.22), Math.round(-sz * 0.78), sz, sz);
     } else {
@@ -5072,24 +6619,44 @@ export class WildHearthEngine {
     }
     ctx.restore();
 
-    // Weapon-adaptive Block shield visual!
+    // Spring-animated Weapon-adaptive Block Shield Arc with crisp parry-ready glint!
     if (this.blocking) {
       ctx.save();
-      ctx.translate(this.px, this.py);
-      const parryWindow = this.save.weapon === 'sword' ? 0.34 : 0.3;
-      const isParryWin = this.elapsed - this.blockStartTime <= parryWindow;
-      const color = isParryWin ? '#FFE066' : WEAPON_META[this.save.weapon].color;
-      ctx.strokeStyle = color;
-      ctx.lineWidth = isParryWin ? 4.5 : 3;
+      ctx.translate(this.px, this.py + 2);
+      const ironShieldCard = this.getEquippedPassiveCard('pas_iron_guard');
+      const parryWindow =
+        (this.save.weapon === 'sword' ? 0.34 : 0.3) +
+        (ironShieldCard ? Math.min(0.16, 0.07 * this.getPassiveScale(ironShieldCard)) : 0);
+      const isParryWin = blockElapsed <= parryWindow;
+      const shieldR = 23 + blockSpring * 4;
+      const color = isParryWin ? '#FFE47A' : WEAPON_META[this.save.weapon].color;
+      // Soft filled shield dome
+      ctx.fillStyle = isParryWin ? 'rgba(255, 228, 122, 0.28)' : `${color}28`;
       ctx.beginPath();
-      ctx.arc(0, 0, 24, this.pFacing - 1.15, this.pFacing + 1.15);
-      ctx.stroke();
-      ctx.fillStyle = `${color}33`;
-      ctx.beginPath();
-      ctx.arc(0, 0, 24, this.pFacing - 1.15, this.pFacing + 1.15);
-      ctx.lineTo(0, 0);
+      ctx.arc(0, 0, shieldR, this.pFacing - 1.12, this.pFacing + 1.12);
+      ctx.lineTo(Math.cos(this.pFacing) * 6, Math.sin(this.pFacing) * 6);
       ctx.closePath();
       ctx.fill();
+      // Embossed dark border + glowing outer crest rim
+      ctx.strokeStyle = 'rgba(28, 18, 10, 0.75)';
+      ctx.lineWidth = isParryWin ? 6.5 : 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0, shieldR, this.pFacing - 1.1, this.pFacing + 1.1);
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = isParryWin ? 4 : 2.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, shieldR, this.pFacing - 1.08, this.pFacing + 1.08);
+      ctx.stroke();
+      if (isParryWin) {
+        const spark = 0.7 + Math.sin(this.elapsed * 28) * 0.3;
+        ctx.strokeStyle = `rgba(255, 255, 255, ${spark})`;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, shieldR + 3, this.pFacing - 0.65, this.pFacing + 0.65);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -5220,13 +6787,16 @@ export class WildHearthEngine {
       const dw = Math.round((custom.width / custom.height) * targetH);
       topY = Math.round(m.y + 14 - targetH - bob);
 
-      // Majestic glowing ring beneath Forest Mini-Boss
+      // Majestic glowing ring beneath Forest / Cavern Boss
       if (m.boss) {
+        const isCavBoss = m.bossId === 'cavern';
         ctx.save();
-        ctx.strokeStyle = `rgba(255, 198, 92, ${0.55 + Math.sin(this.elapsed * 5) * 0.25})`;
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = isCavBoss
+          ? `rgba(255, 71, 105, ${0.65 + Math.sin(this.elapsed * 6) * 0.25})`
+          : `rgba(255, 198, 92, ${0.55 + Math.sin(this.elapsed * 5) * 0.25})`;
+        ctx.lineWidth = isCavBoss ? 3.2 : 2.5;
         ctx.beginPath();
-        ctx.ellipse(m.x, m.y + 12, 34, 13, 0, 0, Math.PI * 2);
+        ctx.ellipse(m.x, m.y + 12, isCavBoss ? 40 : 34, isCavBoss ? 16 : 13, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -5248,6 +6818,30 @@ export class WildHearthEngine {
       ctx.rotate(Math.sin(m.bobPhase) * 0.055 + lungeLean);
       ctx.scale(sqX, sqY);
       ctx.drawImage(custom, Math.round(-dw / 2), Math.round(-targetH), dw, targetH);
+      // Distinct Ruby-Crystal Magma Armor overlay for Hỏa Giáp Cự Thú
+      if (m.boss && m.bossId === 'cavern') {
+        ctx.globalAlpha = 0.35;
+        ctx.drawImage(
+          this.getTintedSilhouette(m.species, custom, '#FF3E5E'),
+          Math.round(-dw / 2),
+          Math.round(-targetH),
+          dw,
+          targetH
+        );
+        ctx.globalAlpha = 1;
+        // Glowing magma core chest crystal
+        ctx.fillStyle = '#FFE082';
+        ctx.fillRect(-6, -Math.round(targetH * 0.48), 12, 10);
+        ctx.fillStyle = '#FF5C40';
+        ctx.fillRect(-4, -Math.round(targetH * 0.46), 8, 6);
+        // Ruby horns
+        ctx.fillStyle = '#FF4769';
+        ctx.fillRect(-Math.round(dw * 0.28), -targetH - 12, 9, 16);
+        ctx.fillRect(Math.round(dw * 0.28) - 9, -targetH - 12, 9, 16);
+        ctx.fillStyle = '#FFC2D1';
+        ctx.fillRect(-Math.round(dw * 0.28) + 2, -targetH - 10, 3, 10);
+        ctx.fillRect(Math.round(dw * 0.28) - 7, -targetH - 10, 3, 10);
+      }
       if (m.hitFlash > 0) {
         ctx.globalAlpha = 0.65;
         ctx.drawImage(
@@ -5304,6 +6898,21 @@ export class WildHearthEngine {
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('✦', m.x + Math.cos(this.elapsed * 8) * 14, topY - (m.elite ? 22 : 14));
+    }
+
+    // Crisp Elemental Aura Mark diamond above marked enemies (signals next reaction!)
+    if (m.elementMark && (m.elementMarkTimer ?? 0) > 0) {
+      const emColor = ELEMENT_META[m.elementMark].color;
+      const mx = Math.round(m.x + barW / 2 + 8);
+      const my = Math.round(topY - 6 + Math.sin(this.elapsed * 7) * 1.5);
+      ctx.save();
+      ctx.translate(mx, my);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = '#261D19';
+      ctx.fillRect(-5, -5, 10, 10);
+      ctx.fillStyle = emColor;
+      ctx.fillRect(-3.5, -3.5, 7, 7);
+      ctx.restore();
     }
   }
 
@@ -5468,11 +7077,11 @@ export class WildHearthEngine {
         } else {
           const boomP = (prog - impactT) / (1 - impactT);
           ctx.globalAlpha = Math.max(0, 1 - boomP);
-          if (isEpic && boomP < 0.35) {
+          if (isEpic && boomP < 0.3) {
             ctx.save();
             ctx.globalCompositeOperation = 'lighter';
-            const fg = ctx.createRadialGradient(0, 0, 4, 0, 0, s.radius * 0.9);
-            fg.addColorStop(0, 'rgba(255,244,186,0.85)');
+            const fg = ctx.createRadialGradient(0, 0, 4, 0, 0, s.radius * 0.85);
+            fg.addColorStop(0, 'rgba(255,232,160,0.48)');
             fg.addColorStop(1, 'rgba(255,140,40,0)');
             ctx.fillStyle = fg;
             ctx.beginPath();
@@ -5919,11 +7528,18 @@ export class WildHearthEngine {
   }
 
   private drawParticles(ctx: CanvasRenderingContext2D) {
+    const viewW = this.canvas.width / this.camZoom;
+    const viewH = this.canvas.height / this.camZoom;
+    const minX = this.camX - 48;
+    const maxX = this.camX + viewW + 48;
+    const minY = this.camY - 48;
+    const maxY = this.camY + viewH + 48;
     for (const p of this.particles) {
+      if (p.x < minX || p.x > maxX || p.y < minY || p.y > maxY) continue;
       const alpha = Math.max(0, p.life / p.maxLife);
       ctx.save();
       if (p.glow) ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = p.glow ? alpha * 0.72 : alpha;
       ctx.fillStyle = p.color;
       ctx.strokeStyle = p.color;
       if (p.shape === 'heart') {
@@ -5975,10 +7591,11 @@ export class WildHearthEngine {
     for (const t of this.texts) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, t.life / t.maxLife);
-      ctx.font = t.big ? '700 14px "Plus Jakarta Sans", sans-serif' : '600 12px "Plus Jakarta Sans", sans-serif';
+      ctx.font = t.big ? '800 13px "Plus Jakarta Sans", sans-serif' : '700 11px "Plus Jakarta Sans", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#1D1815';
-      ctx.fillText(t.text, Math.round(t.x + 1), Math.round(t.y + 1));
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(20, 14, 10, 0.92)';
+      ctx.strokeText(t.text, Math.round(t.x), Math.round(t.y));
       ctx.fillStyle = t.color;
       ctx.fillText(t.text, Math.round(t.x), Math.round(t.y));
       ctx.restore();

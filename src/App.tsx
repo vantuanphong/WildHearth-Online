@@ -17,7 +17,7 @@ import {
 } from './game/storage';
 import { LiveHudSnapshot, PlayerSave, WeaponType, ZoneId } from './game/types';
 
-type ActiveModal = null | 'deck' | 'pets' | 'shop' | 'blacksmith' | 'farm' | 'profile' | 'settings';
+type ActiveModal = null | 'deck' | 'pets' | 'shop' | 'blacksmith' | 'farm' | 'profile' | 'settings' | 'quests';
 
 export default function App() {
   const [screen, setScreen] = useState<'title' | 'playing'>('title');
@@ -173,12 +173,17 @@ export default function App() {
         />
       )}
 
-      {activeModal === 'shop' && (
+      {(activeModal === 'shop' || activeModal === 'quests') && (
         <TownModal
+          key={activeModal}
           save={save}
+          initialTab={activeModal === 'quests' ? 'quests' : 'village'}
           onUpdate={handleSaveUpdate}
           onSleep={() => engineRef.current?.sleepUntilMorning()}
           onClose={() => setActiveModal(null)}
+          onOpenDeck={() => setActiveModal('deck')}
+          onOpenPets={() => setActiveModal('pets')}
+          onClaimQuest={(id) => engineRef.current?.claimQuest(id)}
         />
       )}
 

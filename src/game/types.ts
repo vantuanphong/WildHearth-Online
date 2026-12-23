@@ -6,7 +6,15 @@ export type CardTier = 'common' | 'rare' | 'epic' | 'legend';
 
 export type CardElement = 'wind' | 'earth' | 'nature' | 'spirit' | 'fire';
 
-export type CardRole = 'attack' | 'control' | 'mobility' | 'support';
+export type CardRole = 'attack' | 'control' | 'mobility' | 'support' | 'aura' | 'passive';
+
+export type PassiveSkillId =
+  | 'aura_ember'
+  | 'aura_spring'
+  | 'aura_wind'
+  | 'pas_iron_guard'
+  | 'pas_combo_flow'
+  | 'pas_lucky_harvest';
 
 export type CardActionId =
   | 'sweep'
@@ -18,7 +26,13 @@ export type CardActionId =
   | 'heal_bloom'
   | 'bind_vine'
   | 'spirit_burst'
-  | 'ember_nova';
+  | 'ember_nova'
+  | 'aura_ember'
+  | 'aura_spring'
+  | 'aura_wind'
+  | 'pas_iron_guard'
+  | 'pas_combo_flow'
+  | 'pas_lucky_harvest';
 
 export type AffixType =
   | 'dmg_pct'
@@ -119,9 +133,12 @@ export interface PlayerSave {
   presetNames?: [string, string];
   caughtSpecies?: MonsterSpecies[];
   caughtFishSpecies?: FishId[];
+  unlockedPassives?: PassiveSkillId[];
+  activeAura?: PassiveSkillId | null;
+  cavernBossDefeats?: number;
 }
 
-export type ZoneId = 'town' | 'farm' | 'forest';
+export type ZoneId = 'town' | 'farm' | 'forest' | 'cavern';
 
 export interface LiveHudSnapshot {
   hp: number;
@@ -172,6 +189,11 @@ export interface LiveHudSnapshot {
   lastCardFiredAt: number;
   lastCardSlot: number;
   hurtFlash: number;
+  slotCooldowns: number[];
+  slotMaxCooldowns: number[];
+  activeAura: PassiveSkillId | null;
+  bossName: string | null;
+  bossRespawnSec: number;
 }
 
 export interface WorldNpc {
@@ -205,10 +227,13 @@ export interface ActiveMonster {
   bobPhase: number;
   elite: boolean;
   boss?: boolean;
+  bossId?: 'forest' | 'cavern';
   burnTimer?: number;
   burnTick?: number;
   wallSlamCd?: number;
   bowlingCd?: number;
+  elementMark?: CardElement | null;
+  elementMarkTimer?: number;
 }
 
 export interface WorldDrop {
@@ -245,6 +270,7 @@ export interface Projectile {
   lifesteal?: number;
   seedDropBonus?: number;
   tierRank?: number;
+  element?: CardElement;
 }
 
 export interface SlashEffect {

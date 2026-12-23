@@ -43,7 +43,7 @@ const ASSET_CONFIG: Record<LoadedSpriteKey, { url: string; maxDim: number }> = {
   hero: { url: '/src/assets/images/sprite_hero_rpg_1797710119280.jpg', maxDim: 84 },
   heroWalk: { url: '/src/assets/images/sprite_hero_walk_1797780070104.jpg', maxDim: 84 },
   heroAttack: { url: '/src/assets/images/sprite_hero_attack_1797780067991.jpg', maxDim: 88 },
-  cottage: { url: '/src/assets/images/sprite_cottage_rpg_1797710119277.jpg', maxDim: 220 },
+  cottage: { url: '/src/assets/images/cottage_front_rpg_1797964301205.jpg', maxDim: 228 },
   cherryTree: { url: '/src/assets/images/sprite_cherry_tree_1797710119514.jpg', maxDim: 164 },
   pineTree: { url: '/src/assets/images/sprite_pine_tree_1797710119112.jpg', maxDim: 168 },
   oakTree: { url: '/src/assets/images/sprite_oak_tree_1797777575077.jpg', maxDim: 164 },
@@ -52,8 +52,8 @@ const ASSET_CONFIG: Record<LoadedSpriteKey, { url: string; maxDim: number }> = {
   slime: { url: '/src/assets/images/sprite_slime_pet_1797710122113.jpg', maxDim: 60 },
   fox: { url: '/src/assets/images/sprite_fox_pet_1797710121373.jpg', maxDim: 72 },
   fountain: { url: '/src/assets/images/sprite_fountain_rpg_1797710661755.jpg', maxDim: 132 },
-  stall: { url: '/src/assets/images/sprite_stall_rpg_1797710662259.jpg', maxDim: 142 },
-  greenhouse: { url: '/src/assets/images/sprite_greenhouse_rpg_1797710662722.jpg', maxDim: 168 },
+  stall: { url: '/src/assets/images/stall_front_rpg_1797964300910.jpg', maxDim: 152 },
+  greenhouse: { url: '/src/assets/images/greenhouse_front_rpg_1797964304082.jpg', maxDim: 172 },
   merchant: { url: '/src/assets/images/sprite_npc_merchant_1797710663194.jpg', maxDim: 70 },
   blacksmith: { url: '/src/assets/images/sprite_npc_blacksmith_1797777569752.jpg', maxDim: 70 },
   farmer: { url: '/src/assets/images/sprite_npc_farmer_1797777572157.jpg', maxDim: 70 },
@@ -62,8 +62,8 @@ const ASSET_CONFIG: Record<LoadedSpriteKey, { url: string; maxDim: number }> = {
   sheep: { url: '/src/assets/images/sprite_sheep_pet_1797777571896.jpg', maxDim: 68 },
   bush: { url: '/src/assets/images/sprite_bush_rpg_1797777576486.jpg', maxDim: 62 },
   well: { url: '/src/assets/images/sprite_well_rpg_1797777576260.jpg', maxDim: 92 },
-  bench: { url: '/src/assets/images/sprite_bench_wood_1797780071652.jpg', maxDim: 76 },
-  crate: { url: '/src/assets/images/sprite_produce_crate_1797780074261.jpg', maxDim: 52 },
+  bench: { url: '/src/assets/images/bench_front_rpg_1797964301318.jpg', maxDim: 78 },
+  crate: { url: '/src/assets/images/crate_front_rpg_1797964305075.jpg', maxDim: 54 },
   barrel: { url: '/src/assets/images/sprite_oak_barrel_1797780071639.jpg', maxDim: 48 },
   flowerPot: { url: '/src/assets/images/sprite_flower_pot_1797780075595.jpg', maxDim: 44 },
   weaponSword: { url: '/src/assets/images/sprite_weapon_sword_1797783825843.jpg', maxDim: 42 },
@@ -198,14 +198,52 @@ function processWhiteCutout(img: HTMLImageElement, maxDim: number): HTMLCanvasEl
 }
 
 function loadOpaqueTile(img: HTMLImageElement, size: number, filter: string): HTMLCanvasElement {
+  // 1. Draw raw filtered tile
+  const raw = document.createElement('canvas');
+  raw.width = size;
+  raw.height = size;
+  const rctx = raw.getContext('2d')!;
+  rctx.imageSmoothingEnabled = false;
+  rctx.filter = filter;
+  rctx.drawImage(img, 0, 0, size, size);
+  rctx.filter = 'none';
+
+  // 2. Build a half-shifted copy whose borders live safely in the center
+  const half = Math.floor(size / 2);
+  const srcData = rctx.getImageData(0, 0, size, size).data;
   const out = document.createElement('canvas');
   out.width = size;
   out.height = size;
   const octx = out.getContext('2d')!;
-  octx.imageSmoothingEnabled = false;
-  octx.filter = filter;
-  octx.drawImage(img, 0, 0, size, size);
-  octx.filter = 'none';
+  const dstImg = octx.createImageData(size, size);
+  const dst = dstImg.data;
+
+  // 3. Smooth diamond/cosine weight: 1.0 at tile center, 0.0 at outer edges
+  // Blending between original and half-shifted copy forces opposite edges to match 100% seamlessly!
+  const edgeWeight = (coord: number): number => {
+    const t = Math.min(coord, size - 1 - coord) / (size * 0.36);
+    if (t >= 1) return 1;
+    if (t <= 0) return 0;
+    return 0.5 - 0.5 * Math.cos(Math.PI * t);
+  };
+
+  for (let y = 0; y < size; y += 1) {
+    const wy = edgeWeight(y);
+    const sy = (y + half) % size;
+    for (let x = 0; x < size; x += 1) {
+      const wx = edgeWeight(x);
+      const sx = (x + half) % size;
+      const w = wx * wy; // 1 in center, 0 along every border
+      const inv = 1 - w;
+      const i0 = (y * size + x) * 4;
+      const i1 = (sy * size + sx) * 4;
+      dst[i0] = Math.round(srcData[i0] * w + srcData[i1] * inv);
+      dst[i0 + 1] = Math.round(srcData[i0 + 1] * w + srcData[i1 + 1] * inv);
+      dst[i0 + 2] = Math.round(srcData[i0 + 2] * w + srcData[i1 + 2] * inv);
+      dst[i0 + 3] = 255;
+    }
+  }
+  octx.putImageData(dstImg, 0, 0);
   return out;
 }
 

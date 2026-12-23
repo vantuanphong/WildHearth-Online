@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ChevronLeft,
-  ChevronRight,
   CloudRain,
   Coins,
   FlaskConical,
@@ -24,9 +22,9 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { ensureSpritesLoaded, getLoadedSprite, subscribeSpritesLoaded } from '../game/assetLoader';
-import { CARD_ACTIONS, ELEMENT_META, TIER_META, WEATHER_META, WEAPON_META } from '../game/data';
+import { CARD_ACTIONS, ELEMENT_META, PASSIVE_SKILLS, ROLE_META, TIER_META, WEATHER_META, WEAPON_META, isPassiveCardAction } from '../game/data';
 import { ComboCard, LiveHudSnapshot, PlayerSave, WeaponType, ZoneId } from '../game/types';
-import { CardSkillGlyph, WeaponGlyph } from './CardArt';
+import { CardSkillGlyph, PassiveSkillGlyph, WeaponGlyph } from './CardArt';
 import { PixelPortrait } from './PixelPortrait';
 
 interface HudOverlayProps {
@@ -34,7 +32,7 @@ interface HudOverlayProps {
   save: PlayerSave;
   muted: boolean;
   onToggleMute: () => void;
-  onOpenModal: (modal: 'deck' | 'pets' | 'shop' | 'blacksmith' | 'farm' | 'profile' | 'settings') => void;
+  onOpenModal: (modal: 'deck' | 'pets' | 'shop' | 'blacksmith' | 'farm' | 'profile' | 'settings' | 'quests') => void;
   onTeleportZone: (zone: ZoneId) => void;
   onSetWeapon: (w: WeaponType) => void;
   onAttack: () => void;
@@ -55,6 +53,7 @@ const ZONE_LABELS: Record<ZoneId, string> = {
   town: 'Thị Trấn',
   farm: 'Nông Trại',
   forest: 'Rừng Săn',
+  cavern: 'Hang Đá',
 };
 
 const MODE_LABELS = {
@@ -128,9 +127,6 @@ export function HudOverlay({
 }: HudOverlayProps) {
   const [showQuests, setShowQuests] = useState(false);
   const joyBaseRef = useRef<HTMLDivElement | null>(null);
-  const cardStripRef = useRef<HTMLDivElement | null>(null);
-  const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(false);
   const [joyKnob, setJoyKnob] = useState({ x: 0, y: 0 });
 
   const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
@@ -198,25 +194,6 @@ export function HudOverlay({
     }
     prevHurtRef.current = hud.hurtFlash;
   }, [hud.hurtFlash]);
-
-  const updateStripOverflow = () => {
-    const el = cardStripRef.current;
-    if (!el) return;
-    setCanScrollLeft(el.scrollLeft > 4);
-    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
-  };
-
-  useEffect(() => {
-    updateStripOverflow();
-    window.addEventListener('resize', updateStripOverflow);
-    return () => window.removeEventListener('resize', updateStripOverflow);
-  }, [hud.comboSlotCount, save.cards.length]);
-
-  const scrollStrip = (dir: -1 | 1) => {
-    const el = cardStripRef.current;
-    if (!el) return;
-    el.scrollBy({ left: dir * 180, behavior: 'smooth' });
-  };
 
   const handleJoyMove = (clientX: number, clientY: number) => {
     const el = joyBaseRef.current;
@@ -329,7 +306,12 @@ export function HudOverlay({
                   >
                     {hud.heroName}
                   </button>
-                  <span className="font-bold text-[#F0E2C4] tabular-nums">Lv.{hud.level}</span>
+                  <span
+                    className="rpg-level-crest inline-flex items-center rounded px-1.5 py-[1px] text-[10px] leading-tight font-black text-[#2B180A] tabular-nums"
+                    title={`Cấp độ ${hud.level}`}
+                  >
+                    Lv.{hud.level}
+                  </span>
                   <span aria-hidden="true" className="hidden text-[#D9A74A]/50 sm:inline">·</span>
                   <span className="hidden text-[#F0E2C4] tabular-nums sm:inline">N{hud.dayCount}</span>
                   {hud.weather === 'rain' ? (
@@ -433,8 +415,22 @@ export function HudOverlay({
           </div>
 
           {/* Active Hero Buff / Status Chips */}
-          {(hud.parryBuff || hud.invulnActive || hud.blocking || hud.fishingState === 'bite') && (
+          {(hud.activeAura || hud.parryBuff || hud.invulnActive || hud.blocking || hud.fishingState === 'bite') && (
             <div className="mt-1.5 flex flex-wrap gap-1">
+              {hud.activeAura && (() => {
+                const auraMeta = PASSIVE_SKILLS.find((p) => p.id === hud.activeAura);
+                if (!auraMeta) return null;
+                return (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-md border bg-[#2A170C]/92 px-1.5 py-0.5 text-[10px] font-bold text-[#FFF5DF]"
+                    style={{ borderColor: auraMeta.color }}
+                    title={`${auraMeta.name}: ${auraMeta.shortStat}`}
+                  >
+                    <PassiveSkillGlyph id={auraMeta.id} className="h-3.5 w-3.5" color={auraMeta.color} />
+                    <span>{auraMeta.name.replace('Hào Quang ', '')}</span>
+                  </span>
+                );
+              })()}
               {hud.parryBuff && (
                 <span className="rounded-md border border-[#FFD166] bg-[#5C3A09]/95 px-2 py-0.5 text-[10px] font-bold text-[#FFE885]">
                   Đỡ chuẩn +50%
@@ -458,53 +454,104 @@ export function HudOverlay({
             </div>
           )}
 
-          {/* Floating Daily Quest Panel (does NOT push main frame height!) */}
+          {/* Floating Daily Quest Noticeboard Drawer */}
           {showQuests && (
-            <div className="rpg-wood-panel rpg-gold-trim absolute top-full left-0 z-30 mt-2 w-64 space-y-1.5 rounded-xl p-2.5 text-[#FFF6E0]">
-              <div className="flex items-center justify-between border-b border-[#D9A74A]/25 pb-1 text-[11px] font-bold text-[#FFE082]">
-                <span>Nhiệm vụ Ngày {hud.dayCount}</span>
+            <div className="rpg-wood-panel rpg-gold-trim rpg-drawer-in absolute top-full left-0 z-30 mt-2 w-80 space-y-2 rounded-2xl p-3 text-[#FFF6E0] shadow-[0_18px_40px_rgba(0,0,0,0.55)]">
+              <div className="flex items-center justify-between border-b border-[#D9A74A]/30 pb-2">
+                <div className="flex items-center gap-2">
+                  <span className="rpg-level-crest inline-flex h-6 w-6 items-center justify-center rounded-md text-[#2B180A]">
+                    <ScrollText className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <p className="font-display text-xs leading-tight font-bold text-[#FFE493]">
+                      Bảng Nhiệm Vụ · Ngày {hud.dayCount}
+                    </p>
+                    <p className="text-[9px] text-[#DFCBA4] tabular-nums">
+                      {hud.dailyQuests.filter((q) => q.claimed).length}/{hud.dailyQuests.length} đã nhận thưởng
+                    </p>
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() => setShowQuests(false)}
-                  className="text-[10px] text-[#E5D4B2] hover:text-white"
+                  className="rounded-md px-2 py-0.5 text-[10px] font-bold text-[#E5D4B2] hover:bg-white/10 hover:text-white"
                 >
                   Ẩn
                 </button>
               </div>
-              {hud.dailyQuests.map((q) => {
-                const done = q.progress >= q.target;
-                const pct = Math.min(100, (q.progress / Math.max(1, q.target)) * 100);
-                return (
-                  <div
-                    key={q.id}
-                    className="rounded-lg bg-[#2A190F]/85 px-2.5 py-1.5 text-[10px]"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className={`truncate font-semibold ${q.claimed ? 'text-[#B5A082] line-through' : 'text-[#FFF6E0]'}`}>
-                        {q.title}
-                      </p>
-                      {done && !q.claimed && (
-                        <button
-                          type="button"
-                          onClick={() => onClaimQuest(q.id)}
-                          className="rpg-btn-gold shrink-0 rounded px-2 py-0.5 text-[9px] font-bold"
-                        >
-                          Nhận
-                        </button>
-                      )}
+
+              <div className="space-y-2">
+                {hud.dailyQuests.map((q) => {
+                  const done = q.progress >= q.target;
+                  const pct = Math.min(100, (q.progress / Math.max(1, q.target)) * 100);
+                  return (
+                    <div
+                      key={q.id}
+                      className={`rpg-parchment rounded-xl px-3 py-2 text-[11px] transition-all ${
+                        done && !q.claimed ? 'ring-2 ring-[#E89B3C]' : q.claimed ? 'opacity-75' : ''
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className={`truncate font-bold ${q.claimed ? 'text-[#6E563D] line-through' : 'text-[#2B180A]'}`}>
+                          {q.title}
+                        </p>
+                        {done && !q.claimed ? (
+                          <button
+                            type="button"
+                            onClick={() => onClaimQuest(q.id)}
+                            className="rpg-wax-seal shrink-0 animate-pulse rounded-lg px-2.5 py-1 text-[9px] font-black tracking-wide text-[#FFF5E2] transition-transform hover:scale-105"
+                          >
+                            Nhận
+                          </button>
+                        ) : q.claimed ? (
+                          <span className="shrink-0 rounded bg-[#E6F7E8] px-1.5 py-0.5 text-[9px] font-bold text-[#1D5726]">
+                            Xong
+                          </span>
+                        ) : (
+                          <span className="shrink-0 text-[10px] font-bold text-[#6B4423] tabular-nums">
+                            {q.progress}/{q.target}
+                          </span>
+                        )}
+                      </div>
+                      <div className="rpg-bar-track mt-1.5 h-1.5 w-full overflow-hidden rounded-full">
+                        <div
+                          className={`h-full transition-all duration-300 ${
+                            q.claimed
+                              ? 'bg-gradient-to-r from-[#5EB56D] to-[#9CF0A6]'
+                              : done
+                                ? 'bg-gradient-to-r from-[#E6AA35] to-[#FFE885]'
+                                : 'bg-gradient-to-r from-[#D9822B] to-[#F5C156]'
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[9px] font-bold tabular-nums">
+                        <span className="inline-flex items-center gap-0.5 rounded border border-[#C99A3B]/40 bg-[#FFF3CF] px-1.5 py-[1px] text-[#6E4409]">
+                          <Coins className="h-2.5 w-2.5 text-[#C48414]" />+{q.rewardGold}v
+                        </span>
+                        <span className="inline-flex items-center gap-0.5 rounded border border-[#9B6BD1]/35 bg-[#F2E8FF] px-1.5 py-[1px] text-[#522485]">
+                          <Sparkles className="h-2.5 w-2.5 text-[#8246C4]" />+{q.rewardDust}
+                        </span>
+                        <span className="inline-flex items-center gap-0.5 rounded border border-[#D46F92]/35 bg-[#FFEBF2] px-1.5 py-[1px] text-[#852144]">
+                          <Heart className="h-2.5 w-2.5 fill-current text-[#D44675]" />+{q.rewardOrbs}
+                        </span>
+                      </div>
                     </div>
-                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#140C07]">
-                      <div
-                        className={`h-full transition-all ${q.claimed ? 'bg-[#74D176]/60' : 'bg-[#FFD166]'}`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <p className="mt-0.5 text-[9px] text-[#E5D4B2]/80 tabular-nums">
-                      {q.progress}/{q.target} · +{q.rewardGold}v +{q.rewardDust} bụi +{q.rewardOrbs}♥
-                    </p>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowQuests(false);
+                  onOpenModal('quests');
+                }}
+                className="rpg-btn-gold inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold"
+              >
+                <ScrollText className="h-3.5 w-3.5" aria-hidden="true" />
+                Mở Bảng Làng
+              </button>
             </div>
           )}
         </div>
@@ -512,7 +559,7 @@ export function HudOverlay({
         {/* Top-center: Zone Switcher + Pinned Boss Bar + Pinned Toast */}
         <div className="pointer-events-none flex flex-col items-center gap-1.5">
           <div className="rpg-wood-panel pointer-events-auto hidden items-center gap-1 rounded-xl p-1 md:flex">
-            {(['town', 'farm', 'forest'] as ZoneId[]).map((z) => (
+            {(['town', 'farm', 'forest', 'cavern'] as ZoneId[]).map((z) => (
               <button
                 key={z}
                 type="button"
@@ -526,21 +573,35 @@ export function HudOverlay({
             ))}
           </div>
 
-          {hud.zone === 'forest' && hud.bossAlive && (
+          {(hud.zone === 'forest' || hud.zone === 'cavern') && hud.bossAlive && (
             <div className="rpg-wood-panel rpg-gold-trim w-56 rounded-xl px-3 py-1.5 sm:w-64">
               <div className="flex items-center justify-between text-[10px] font-bold text-[#FFD87A]">
                 <span>
-                  Cổ Thụ Golem Vương
+                  {hud.bossName ?? (hud.zone === 'cavern' ? 'Hỏa Giáp Cự Thú' : 'Cổ Thụ Golem Vương')}
                   {hud.bossPhase2 && <span className="ml-1 text-[#FF8562]">· GĐ2</span>}
                 </span>
                 <span className="tabular-nums">{Math.round(hud.bossHpPct)}%</span>
               </div>
               <div className="rpg-bar-track mt-1 h-2.5 w-full overflow-hidden rounded-full">
                 <div
-                  className="h-full bg-gradient-to-r from-[#C93B2B] via-[#E86F38] to-[#FFD166] transition-all duration-150"
+                  className={`h-full transition-all duration-150 ${
+                    hud.zone === 'cavern'
+                      ? 'bg-gradient-to-r from-[#8C1D3B] via-[#E84545] to-[#FF9E57]'
+                      : 'bg-gradient-to-r from-[#C93B2B] via-[#E86F38] to-[#FFD166]'
+                  }`}
                   style={{ width: `${hud.bossHpPct}%` }}
                 />
               </div>
+            </div>
+          )}
+
+          {(hud.zone === 'forest' || hud.zone === 'cavern') && !hud.bossAlive && hud.bossRespawnSec > 0 && (
+            <div className="rpg-wood-panel flex items-center gap-2 rounded-xl border border-[#D9A74A]/45 px-3 py-1 text-[10px] font-bold text-[#F3E2BE]">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#FFD166]" aria-hidden="true" />
+              <span>{hud.bossName ?? (hud.zone === 'cavern' ? 'Hỏa Giáp Cự Thú' : 'Cổ Thụ Golem Vương')}</span>
+              <span className="text-[#FFE082] tabular-nums">
+                · Hồi sinh {Math.floor(hud.bossRespawnSec / 60)}:{String(hud.bossRespawnSec % 60).padStart(2, '0')}
+              </span>
             </div>
           )}
 
@@ -627,7 +688,7 @@ export function HudOverlay({
       {/* Mobile Zone Switcher strip (compact) */}
       <div className="pointer-events-auto flex justify-center md:hidden">
         <div className="rpg-wood-panel flex items-center gap-1 rounded-xl p-1">
-          {(['town', 'farm', 'forest'] as ZoneId[]).map((z) => (
+          {(['town', 'farm', 'forest', 'cavern'] as ZoneId[]).map((z) => (
             <button
               key={z}
               type="button"
@@ -642,133 +703,167 @@ export function HudOverlay({
         </div>
       </div>
 
-      {/* Bottom Interact Prompt + Combo Bar */}
-      <div className="flex flex-col items-center gap-1.5">
-        {hud.interactHint && (
-          <button
-            type="button"
-            onClick={onInteract}
-            className="rpg-btn-gold pointer-events-auto rounded-xl px-4 py-1.5 text-xs font-bold shadow-lg"
-          >
-            {hud.interactHint}
-          </button>
-        )}
-        {hud.nearbyCatchable && (
-          <span className="rpg-float rounded-xl border-2 border-[#FF85AE] bg-[#5E1D34]/95 px-3.5 py-1 text-[11px] font-bold text-[#FFE0EB] shadow-lg">
-            ♥ Quái yếu máu — bấm F để thu phục!
-          </span>
-        )}
-        {(hud.parryBuff || hud.lastSynergy) && (
-          <div className="rpg-btn-gold inline-flex items-center gap-1.5 rounded-lg px-3 py-0.5 text-[10px] font-bold">
-            <Sparkles className="h-3 w-3" aria-hidden="true" />
-            <span>{hud.parryBuff ? 'Đỡ chuẩn! Đòn kế +50% sát thương' : hud.lastSynergy}</span>
-          </div>
-        )}
+      {/* Bottom Interact Prompt + Sleek Combo Action Dock */}
+      <div className="flex flex-col items-center gap-1">
+        {/* Stable prompt slot prevents layout shift during intense combat */}
+        <div className="flex min-h-[28px] flex-wrap items-center justify-center gap-1.5">
+          {hud.interactHint && (
+            <button
+              type="button"
+              onClick={onInteract}
+              className="rpg-btn-gold pointer-events-auto rounded-lg px-3.5 py-1 text-[11px] font-bold shadow-lg"
+            >
+              {hud.interactHint}
+            </button>
+          )}
+          {hud.nearbyCatchable && (
+            <span className="rpg-float rounded-lg border border-[#FF85AE] bg-[#5E1D34]/92 px-3 py-0.5 text-[10px] font-bold text-[#FFE0EB] shadow-md">
+              ♥ Quái yếu máu — bấm F bắt!
+            </span>
+          )}
+          {(hud.parryBuff || hud.lastSynergy) && (
+            <div className="rpg-btn-gold inline-flex items-center gap-1 rounded-lg px-2.5 py-0.5 text-[10px] font-bold">
+              <Sparkles className="h-3 w-3" aria-hidden="true" />
+              <span>{hud.parryBuff ? 'Đỡ chuẩn! Đòn kế +50%' : hud.lastSynergy}</span>
+            </div>
+          )}
+        </div>
 
-        <div className="rpg-wood-panel rpg-gold-trim pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl px-2.5 py-2 sm:px-3">
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl border-2 border-[#D9A74A]/85 bg-[#2A170C]/88 px-2 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.52)] sm:flex-nowrap sm:gap-2 sm:px-2.5">
           {/* Weapon Switcher */}
-          <div className="flex items-center gap-1 border-r border-[#D9A74A]/30 pr-2">
+          <div className="flex items-center gap-0.5 border-r border-[#D9A74A]/25 pr-1.5">
             {(['sword', 'bow', 'staff'] as WeaponType[]).map((w) => (
               <button
                 key={w}
                 type="button"
                 onClick={() => onSetWeapon(w)}
-                className={`inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg px-2 py-1 text-[10px] font-bold transition-all sm:px-2.5 sm:py-1.5 sm:text-[11px] ${
-                  hud.weapon === w ? 'rpg-btn-green' : 'text-[#EADBC0] hover:bg-white/10'
+                className={`inline-flex h-10 w-8 items-center justify-center rounded-lg transition-all sm:h-11 sm:w-auto sm:gap-1 sm:px-2 ${
+                  hud.weapon === w ? 'rpg-btn-green' : 'text-[#EADBC0]/85 hover:bg-white/10'
                 }`}
                 title={`${WEAPON_META[w].name} (Q)`}
               >
                 <WeaponGlyph weapon={w} className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{WEAPON_META[w].short}</span>
+                <span className="hidden text-[10px] font-bold xl:inline">{WEAPON_META[w].short}</span>
               </button>
             ))}
           </div>
 
-          {/* Scrollable Combo Card Strip with subtle scroll arrows */}
-          <div className="relative flex items-center gap-1">
-            {canScrollLeft && (
-              <button
-                type="button"
-                onClick={() => scrollStrip(-1)}
-                className="rpg-btn-wood flex h-11 w-5 shrink-0 items-center justify-center rounded-md"
-                aria-label="Cuộn thẻ sang trái"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </button>
-            )}
-            <div
-              ref={cardStripRef}
-              onScroll={updateStripOverflow}
-              className="flex max-w-[46vw] items-center gap-1 overflow-x-auto py-0.5 sm:max-w-[50vw]"
-            >
+          {/* All Unlocked Combo Cards Visible At A Glance (no desktop scrollbar!) */}
+          <div className="flex items-center gap-1">
+            <div className="flex max-w-[68vw] items-center gap-1 overflow-x-auto py-0.5 sm:max-w-none sm:overflow-visible">
               {(() => {
-                const filledSlots = equippedSlots.filter((e) => e.card !== null);
+                const activeAttackSlots = equippedSlots.filter(
+                  (e) => e.card !== null && !isPassiveCardAction(e.card.actionId)
+                );
                 const nextComboSlot =
-                  filledSlots.length > 0 && hud.controlMode !== 'manual'
-                    ? filledSlots[hud.comboCursor % filledSlots.length].slot
+                  activeAttackSlots.length > 0 && hud.controlMode !== 'manual'
+                    ? activeAttackSlots[hud.comboCursor % activeAttackSlots.length].slot
                     : -1;
                 return equippedSlots.map(({ slot, card }, idx) => {
+                  const isPassive = card ? isPassiveCardAction(card.actionId) : false;
                   const isCurrent = slot === nextComboSlot;
                   const meta = card ? CARD_ACTIONS[card.actionId] : null;
                   const tier = card ? TIER_META[card.tier] : null;
                   const isSynergyNext = hud.activeSynergySlots.includes(slot);
                   const isJustFired = firedFlash?.slot === slot;
+                  const cdRem = hud.slotCooldowns[slot] ?? 0;
+                  const cdMax = hud.slotMaxCooldowns[slot] ?? 0;
+                  const onCooldown = Boolean(card && !isPassive && cdRem > 0.05);
+                  const cdPct = onCooldown && cdMax > 0 ? Math.min(100, (cdRem / cdMax) * 100) : 0;
+                  const compactMode = hud.comboSlotCount >= 8;
                   return (
                     <div key={slot} className="flex shrink-0 items-center gap-0.5">
-                      {idx > 0 && (
+                      {idx > 0 && isSynergyNext && (
                         <span
-                          className={`text-[10px] font-bold ${isSynergyNext ? 'text-[#FFD166]' : 'text-[#D9A74A]/45'}`}
-                          title={isSynergyNext ? 'Có liên kích!' : undefined}
+                          className="hidden text-[9px] font-bold text-[#FFD166] lg:inline"
+                          title="Có liên kích hoặc phản ứng hệ!"
                           aria-hidden="true"
                         >
-                          {isSynergyNext ? '✦' : '›'}
+                          ✦
                         </span>
                       )}
                       <button
                         key={isJustFired ? `fired-${firedFlash.key}` : `slot-${slot}`}
                         type="button"
                         onClick={() => (card ? onManualCard(slot) : onOpenModal('deck'))}
-                        className={`relative flex h-12 w-[58px] flex-col items-center justify-between rounded-lg border-2 px-0.5 py-0.5 text-center transition-all sm:h-13 sm:w-[62px] ${
+                        className={`relative flex h-11 flex-col items-center justify-center overflow-hidden rounded-lg border-2 text-center transition-all sm:h-12 ${
+                          compactMode ? 'w-10 sm:w-[46px] lg:w-[52px]' : 'w-11 sm:w-[52px] lg:w-[58px]'
+                        } ${
                           isJustFired
-                            ? 'rpg-pop -translate-y-1.5 scale-110 ring-2 ring-[#FFF8D6] shadow-[0_0_18px_rgba(255,244,186,0.95)] brightness-115'
-                            : isCurrent
-                              ? '-translate-y-1 scale-105 ring-2 ring-[#FFE885] shadow-[0_0_12px_rgba(255,216,122,0.75)]'
-                              : 'hover:-translate-y-0.5'
+                            ? 'rpg-pop -translate-y-1 scale-105 ring-2 ring-[#FFF8D6] shadow-[0_0_16px_rgba(255,244,186,0.9)]'
+                            : isCurrent && !onCooldown
+                              ? '-translate-y-0.5 ring-2 ring-[#FFE885] shadow-[0_0_10px_rgba(255,216,122,0.65)]'
+                              : onCooldown
+                                ? 'opacity-80'
+                                : 'hover:-translate-y-0.5'
                         }`}
                         style={{
                           background: tier
                             ? `linear-gradient(180deg, #FDF6E4 0%, #EFE0BE 65%, ${tier.border}55 100%)`
-                            : 'rgba(26,18,12,0.45)',
-                          borderColor: isJustFired ? '#FFFFFF' : isCurrent ? '#FFD166' : tier ? tier.border : 'rgba(217,167,74,0.3)',
+                            : 'rgba(26,18,12,0.5)',
+                          borderColor: isJustFired
+                            ? '#FFFFFF'
+                            : isCurrent && !onCooldown
+                              ? '#FFD166'
+                              : isPassive
+                                ? '#E5B44C'
+                                : tier
+                                  ? tier.border
+                                  : 'rgba(217,167,74,0.28)',
                         }}
-                        title={meta ? `${meta.weaponNames[hud.weapon]} — ${meta.weaponEffects[hud.weapon]}` : 'Ô trống'}
+                        title={
+                          meta
+                            ? isPassive
+                              ? `${meta.weaponNames[hud.weapon]} (${ROLE_META[meta.role].name}) — Tự kích hoạt khi lắp · Không tốn nhịp combo`
+                              : `${meta.weaponNames[hud.weapon]} (${ELEMENT_META[meta.element].name}) — ${meta.weaponEffects[hud.weapon]}${onCooldown ? ` · Hồi ${cdRem.toFixed(1)}s` : ''}`
+                            : `Ô ${slot + 1} trống — bấm để lắp thẻ`
+                        }
                       >
-                        <span className="absolute top-0.5 left-1 text-[8px] font-bold text-[#6E4926] tabular-nums">
+                        {/* Keycap badge */}
+                        <span className="absolute top-0.5 left-1 z-10 text-[8px] font-extrabold text-[#5C3A20] tabular-nums">
                           {slot === 9 ? 0 : slot + 1}
                         </span>
+
                         {meta && card ? (
                           <>
-                            <div className="mt-1 flex h-5 w-5 items-center justify-center rounded-md bg-[#3B2518]/90 sm:h-6 sm:w-6">
+                            <div className="flex h-6 w-6 items-center justify-center rounded-md bg-[#3B2518]/92">
                               <CardSkillGlyph actionId={card.actionId} className="h-3.5 w-3.5" color={meta.accent} />
                             </div>
-                            <span className="max-w-[54px] truncate text-[8px] font-bold leading-tight text-[#2E1C10] sm:text-[9px]">
-                              {meta.name}
+                            <span className="mt-0.5 hidden max-w-[46px] truncate text-[8px] font-bold leading-none text-[#2E1C10] lg:block">
+                              {meta.weaponNames[hud.weapon]}
                             </span>
-                          </>
-                        ) : (
-                          <span className="my-auto text-[10px] font-medium text-[#E0CFAF]/50">+</span>
-                        )}
-                        {card && meta && (
-                          <>
-                            <span className="absolute top-0.5 right-1 text-[8px] font-extrabold text-[#3B2311] tabular-nums">
+                            <span className="absolute top-0.5 right-0.5 z-10 text-[7px] font-extrabold text-[#3B2311] tabular-nums">
                               +{card.level}
                             </span>
+                            {isPassive && (
+                              <span
+                                className="absolute bottom-0.5 left-0.5 z-10 rounded bg-[#3B2518] px-1 text-[7px] leading-[10px] font-black text-[#FFE082]"
+                                title="Tự kích hoạt khi lắp"
+                              >
+                                ∞
+                              </span>
+                            )}
                             <span
-                              className="absolute right-0.5 bottom-0.5 h-2 w-2 rounded-full border border-[#2B180A]/60"
+                              className="absolute right-0.5 bottom-0.5 z-10 h-1.5 w-1.5 rounded-full border border-[#2B180A]/60"
                               style={{ backgroundColor: ELEMENT_META[meta.element].color }}
                               title={`Hệ ${ELEMENT_META[meta.element].name}`}
                             />
                           </>
+                        ) : (
+                          <span className="text-[11px] font-medium text-[#E0CFAF]/45">+</span>
+                        )}
+
+                        {/* Vertical Cooldown Sweep Overlay + Remaining Seconds */}
+                        {onCooldown && (
+                          <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[#1A100A]/55">
+                            <div
+                              className="absolute inset-x-0 bottom-0 bg-[#1A100A]/65 transition-all duration-75"
+                              style={{ height: `${cdPct}%` }}
+                            />
+                            <span className="relative text-[10px] font-extrabold text-[#FFE8B0] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] tabular-nums">
+                              {cdRem >= 1 ? `${cdRem.toFixed(0)}s` : `${cdRem.toFixed(1)}`}
+                            </span>
+                          </div>
                         )}
                       </button>
                     </div>
@@ -776,20 +871,10 @@ export function HudOverlay({
                 });
               })()}
             </div>
-            {canScrollRight && (
-              <button
-                type="button"
-                onClick={() => scrollStrip(1)}
-                className="rpg-btn-wood flex h-11 w-5 shrink-0 items-center justify-center rounded-md"
-                aria-label="Cuộn thẻ sang phải"
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
-            )}
             <button
               type="button"
               onClick={() => onOpenModal('deck')}
-              className="rpg-btn-wood hidden shrink-0 rounded-lg px-2 py-1.5 text-[10px] font-bold text-[#FFE082] sm:block"
+              className="rpg-btn-wood hidden h-10 shrink-0 rounded-lg px-2 text-[9px] font-bold text-[#FFE082] md:inline-flex md:items-center"
               title="Đổi kiểu điều khiển combo"
             >
               {MODE_LABELS[hud.controlMode]}

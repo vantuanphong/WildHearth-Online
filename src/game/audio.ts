@@ -15,6 +15,9 @@ class SoundFX {
   private nearWater = false;
   private lastFootstepAt = 0;
   private lastFlutterAt = 0;
+  private lastHitAt = 0;
+  private lastCastAt = 0;
+  private noiseBuffer: AudioBuffer | null = null;
   public muted = false;
   public bgmVolume = 0.6;
   public sfxVolume = 0.8;
@@ -38,6 +41,15 @@ class SoundFX {
         this.bgmGain = this.ctx.createGain();
         this.bgmGain.gain.value = this.bgmVolume * 0.55;
         this.bgmGain.connect(this.masterGain);
+
+        // Pre-compute 1-second reusable white noise buffer for zero-GC whooshes & crunches
+        const sampleRate = this.ctx.sampleRate;
+        const buf = this.ctx.createBuffer(1, sampleRate, sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < sampleRate; i += 1) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        this.noiseBuffer = buf;
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
@@ -249,6 +261,36 @@ class SoundFX {
     osc.stop(now + duration + 0.02);
   }
 
+  private noiseBurst(
+    duration: number,
+    freqStart: number,
+    freqEnd: number,
+    filterType: BiquadFilterType = 'bandpass',
+    volume = 0.06,
+    q = 1.2,
+    delay = 0
+  ) {
+    const ctx = this.ensureCtx();
+    if (!ctx || !this.sfxGain || !this.noiseBuffer) return;
+    const now = ctx.currentTime + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.setValueAtTime(Math.max(60, freqStart), now);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(60, freqEnd), now + duration);
+    filter.Q.value = q;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(volume, now + Math.min(0.012, duration * 0.25));
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + duration);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGain);
+    src.start(now);
+    src.stop(now + duration + 0.03);
+  }
+
   footstep(surface: SurfaceType) {
     const now = performance.now();
     if (now - this.lastFootstepAt < 210) return;
@@ -276,23 +318,82 @@ class SoundFX {
   }
 
   swing(weapon: 'sword' | 'bow' | 'staff') {
-    if (weapon === 'sword') this.tone(240, 95, 0.11, 'sawtooth', 0.045);
-    else if (weapon === 'bow') this.tone(420, 190, 0.09, 'triangle', 0.06);
-    else this.tone(520, 780, 0.13, 'sine', 0.055);
+    if (weapon === 'sword') {
+      this.noiseBurst(0.11, 1400, 380, 'bandpass', 0.065, 1.3);
+      this.tone(240, 95, 0.1, 'sawtooth', 0.035);
+    } else if (weapon === 'bow') {
+      this.noiseBurst(0.08, 2400, 900, 'highpass', 0.05, 1.0);
+      this.tone(420, 180, 0.09, 'triangle', 0.055);
+    } else {
+      this.noiseBurst(0.14, 900, 2200, 'bandpass', 0.04, 2.2);
+      this.tone(520, 820, 0.13, 'sine', 0.05);
+    }
   }
 
-  hit(crit = false) {
-    this.tone(crit ? 280 : 180, 70, crit ? 0.12 : 0.08, 'square', crit ? 0.06 : 0.04);
-    if (crit) this.tone(660, 880, 0.1, 'triangle', 0.05, 0.02);
+  elementCast(element: 'wind' | 'earth' | 'nature' | 'spirit' | 'fire', tierRank = 0) {
+    const now = performance.now();
+    if (now - this.lastCastAt < 75) return;
+    this.lastCastAt = now;
+    const boost = Math.min(0.04, tierRank * 0.011);
+
+    if (element === 'fire') {
+      this.noiseBurst(0.24, 650, 2400, 'bandpass', 0.065 + boost, 0.85);
+      this.tone(160, 72, 0.18, 'sawtooth', 0.045 + boost * 0.5);
+      if (tierRank >= 2) this.tone(520, 980, 0.16, 'triangle', 0.032, 0.03);
+    } else if (element === 'wind') {
+      this.noiseBurst(0.19, 2800, 620, 'bandpass', 0.06 + boost, 2.1);
+      this.tone(720, 360, 0.14, 'sine', 0.03 + boost * 0.4);
+    } else if (element === 'earth') {
+      this.noiseBurst(0.22, 480, 140, 'lowpass', 0.08 + boost, 1.1);
+      this.tone(135, 48, 0.24, 'triangle', 0.08 + boost * 0.6);
+      if (tierRank >= 2) this.tone(95, 42, 0.28, 'sine', 0.075, 0.02);
+    } else if (element === 'nature') {
+      this.noiseBurst(0.15, 1600, 720, 'bandpass', 0.04 + boost * 0.6, 1.8);
+      this.tone(440, 660, 0.16, 'sine', 0.045 + boost * 0.4);
+      if (tierRank >= 1) this.tone(660, 988, 0.18, 'triangle', 0.03, 0.045);
+    } else {
+      // spirit
+      this.noiseBurst(0.22, 1200, 3600, 'bandpass', 0.042 + boost * 0.6, 2.8);
+      this.tone(587, 1046, 0.2, 'sine', 0.048 + boost * 0.4);
+      if (tierRank >= 2) this.tone(880, 1396, 0.22, 'triangle', 0.032, 0.04);
+    }
+  }
+
+  elementReaction() {
+    this.noiseBurst(0.26, 2200, 360, 'bandpass', 0.075, 1.0);
+    this.tone(150, 52, 0.22, 'triangle', 0.08);
+    this.tone(587, 880, 0.14, 'triangle', 0.055, 0.02);
+    this.tone(880, 1318, 0.22, 'sine', 0.06, 0.06);
+  }
+
+  hit(crit = false, combo = 1, heavy = false) {
+    const now = performance.now();
+    // Rate-limit overlapping AoE hits so multi-target slams sound punchy, never clipped
+    if (!crit && now - this.lastHitAt < 48) return;
+    this.lastHitAt = now;
+    const comboLift = 1 + Math.min(0.32, Math.max(0, combo - 1) * 0.02);
+
+    // Layer 1: Sub-bass body thump
+    this.tone((heavy ? 125 : crit ? 190 : 155) * comboLift, 48, crit || heavy ? 0.13 : 0.09, 'triangle', crit || heavy ? 0.09 : 0.065);
+    // Layer 2: Crisp filtered impact crunch
+    this.noiseBurst(crit || heavy ? 0.09 : 0.055, crit ? 2200 : 1500, 380, 'bandpass', crit ? 0.075 : 0.048, 1.2);
+    // Layer 3: Steel/arcane crit ring
+    if (crit) {
+      this.tone(660 * comboLift, 990 * comboLift, 0.12, 'triangle', 0.052, 0.015);
+      this.tone(1180, 1560, 0.14, 'sine', 0.036, 0.028);
+    }
   }
 
   block() {
-    this.tone(170, 110, 0.09, 'triangle', 0.08);
+    this.noiseBurst(0.08, 1800, 520, 'bandpass', 0.055, 2.0);
+    this.tone(210, 95, 0.09, 'triangle', 0.08);
   }
 
   perfectBlock() {
-    this.tone(587, 880, 0.16, 'triangle', 0.09);
-    this.tone(880, 1174, 0.22, 'sine', 0.08, 0.05);
+    this.noiseBurst(0.09, 3200, 1100, 'highpass', 0.06, 1.5);
+    this.tone(587, 940, 0.16, 'triangle', 0.085);
+    this.tone(988, 1480, 0.24, 'sine', 0.075, 0.035);
+    this.tone(1480, 1975, 0.28, 'sine', 0.045, 0.06);
   }
 
   dash() {
@@ -358,18 +459,20 @@ class SoundFX {
   }
 
   wallSlam() {
-    this.tone(145, 58, 0.14, 'square', 0.075, 0);
-    this.tone(92, 48, 0.16, 'triangle', 0.09, 0.02);
+    this.noiseBurst(0.14, 920, 180, 'lowpass', 0.085, 1.0);
+    this.tone(145, 48, 0.16, 'square', 0.06);
+    this.tone(92, 42, 0.18, 'triangle', 0.095, 0.015);
   }
 
   crack() {
-    this.tone(118, 46, 0.2, 'sawtooth', 0.065, 0);
-    this.tone(240, 88, 0.11, 'square', 0.04, 0.03);
+    this.noiseBurst(0.22, 620, 150, 'lowpass', 0.09, 0.9);
+    this.tone(118, 42, 0.22, 'sawtooth', 0.065, 0);
+    this.tone(240, 82, 0.12, 'square', 0.038, 0.03);
   }
 
   sizzle() {
-    this.tone(920 + Math.random() * 260, 420, 0.16, 'triangle', 0.032, 0);
-    this.tone(1320, 680, 0.12, 'sine', 0.02, 0.04);
+    this.noiseBurst(0.18, 3600, 1800, 'highpass', 0.038, 1.6);
+    this.tone(920 + Math.random() * 260, 420, 0.14, 'triangle', 0.026, 0);
   }
 }
 

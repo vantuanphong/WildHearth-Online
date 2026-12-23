@@ -11,13 +11,14 @@ import {
   FarmPlot,
   FishId,
   MonsterSpecies,
+  PassiveSkillId,
   PlayerSave,
   WeatherType,
   WeaponType,
   WorldNpc,
 } from './types';
 
-export const WORLD_WIDTH = 1560;
+export const WORLD_WIDTH = 2160;
 export const WORLD_HEIGHT = 960;
 export const MAX_COMBO_SLOTS = 10;
 export const MAX_CARD_LEVEL = 10;
@@ -99,7 +100,20 @@ export const ROLE_META: Record<CardRole, { name: string; desc: string }> = {
   control: { name: 'Khống chế', desc: 'Choáng, trói chậm & hỗ trợ bắt pet' },
   mobility: { name: 'Cơ động', desc: 'Lướt áp sát, né đòn & đổi vị trí' },
   support: { name: 'Hỗ trợ', desc: 'Hồi máu & thúc cây trồng lớn nhanh' },
+  aura: { name: 'Hào quang', desc: 'Thẻ bị động — tự phát vòng hào quang khi lắp vào bộ' },
+  passive: { name: 'Nội tại', desc: 'Thẻ bị động — tự cộng dồn chỉ số khi lắp vào bộ' },
 };
+
+export function isPassiveCardAction(actionId: CardActionId): actionId is PassiveSkillId {
+  return (
+    actionId === 'aura_ember' ||
+    actionId === 'aura_spring' ||
+    actionId === 'aura_wind' ||
+    actionId === 'pas_iron_guard' ||
+    actionId === 'pas_combo_flow' ||
+    actionId === 'pas_lucky_harvest'
+  );
+}
 
 export interface ElementReactionMeta {
   a: CardElement;
@@ -427,7 +441,166 @@ export const CARD_ACTIONS: Record<CardActionId, CardActionMeta> = {
       critBonus: 25,
     },
   },
+  aura_ember: {
+    id: 'aura_ember',
+    name: 'Hào Quang Lửa Ấm',
+    tag: 'Hào quang',
+    element: 'fire',
+    role: 'aura',
+    cooldown: 0,
+    dmgMul: 0,
+    staminaCost: 0,
+    accent: '#FF7D3B',
+    weaponNames: {
+      sword: 'Hào Quang Lửa Ấm',
+      bow: 'Hào Quang Lửa Ấm',
+      staff: 'Hào Quang Lửa Ấm',
+    },
+    weaponEffects: {
+      sword: 'Lắp vào bộ: đốt cháy quái 110px mỗi 1.2s · +ST chí mạng theo cấp thẻ',
+      bow: 'Lắp vào bộ: đốt cháy quái 110px mỗi 1.2s · +ST chí mạng theo cấp thẻ',
+      staff: 'Lắp vào bộ: đốt cháy quái 110px mỗi 1.2s · +ST chí mạng theo cấp thẻ',
+    },
+  },
+  aura_spring: {
+    id: 'aura_spring',
+    name: 'Hào Quang Suối Ngọc',
+    tag: 'Hào quang',
+    element: 'nature',
+    role: 'aura',
+    cooldown: 0,
+    dmgMul: 0,
+    staminaCost: 0,
+    accent: '#6CE08A',
+    weaponNames: {
+      sword: 'Hào Quang Suối Ngọc',
+      bow: 'Hào Quang Suối Ngọc',
+      staff: 'Hào Quang Suối Ngọc',
+    },
+    weaponEffects: {
+      sword: 'Lắp vào bộ: tự hồi HP mỗi 4s · +hồi thể lực theo cấp thẻ',
+      bow: 'Lắp vào bộ: tự hồi HP mỗi 4s · +hồi thể lực theo cấp thẻ',
+      staff: 'Lắp vào bộ: tự hồi HP mỗi 4s · +hồi thể lực theo cấp thẻ',
+    },
+  },
+  aura_wind: {
+    id: 'aura_wind',
+    name: 'Hào Quang Gió Lốc',
+    tag: 'Hào quang',
+    element: 'wind',
+    role: 'aura',
+    cooldown: 0,
+    dmgMul: 0,
+    staminaCost: 0,
+    accent: '#6CE6D2',
+    weaponNames: {
+      sword: 'Hào Quang Gió Lốc',
+      bow: 'Hào Quang Gió Lốc',
+      staff: 'Hào Quang Gió Lốc',
+    },
+    weaponEffects: {
+      sword: 'Lắp vào bộ: +tốc chạy · -hồi lướt · hút đồ xa theo cấp thẻ',
+      bow: 'Lắp vào bộ: +tốc chạy · -hồi lướt · hút đồ xa theo cấp thẻ',
+      staff: 'Lắp vào bộ: +tốc chạy · -hồi lướt · hút đồ xa theo cấp thẻ',
+    },
+  },
+  pas_iron_guard: {
+    id: 'pas_iron_guard',
+    name: 'Ý Chí Khiên Thép',
+    tag: 'Nội tại',
+    element: 'earth',
+    role: 'passive',
+    cooldown: 0,
+    dmgMul: 0,
+    staminaCost: 0,
+    accent: '#E5B24C',
+    weaponNames: {
+      sword: 'Ý Chí Khiên Thép',
+      bow: 'Ý Chí Khiên Thép',
+      staff: 'Ý Chí Khiên Thép',
+    },
+    weaponEffects: {
+      sword: 'Lắp vào bộ: giảm ST nhận · rộng khung đỡ chuẩn · +TL khi đỡ chuẩn',
+      bow: 'Lắp vào bộ: giảm ST nhận · rộng khung đỡ chuẩn · +TL khi đỡ chuẩn',
+      staff: 'Lắp vào bộ: giảm ST nhận · rộng khung đỡ chuẩn · +TL khi đỡ chuẩn',
+    },
+  },
+  pas_combo_flow: {
+    id: 'pas_combo_flow',
+    name: 'Dòng Chảy Liên Kích',
+    tag: 'Nội tại',
+    element: 'spirit',
+    role: 'passive',
+    cooldown: 0,
+    dmgMul: 0,
+    staminaCost: 0,
+    accent: '#76B5FF',
+    weaponNames: {
+      sword: 'Dòng Chảy Liên Kích',
+      bow: 'Dòng Chảy Liên Kích',
+      staff: 'Dòng Chảy Liên Kích',
+    },
+    weaponEffects: {
+      sword: 'Lắp vào bộ: +chí mạng theo chuỗi hit · -hồi chiêu thẻ chủ động',
+      bow: 'Lắp vào bộ: +chí mạng theo chuỗi hit · -hồi chiêu thẻ chủ động',
+      staff: 'Lắp vào bộ: +chí mạng theo chuỗi hit · -hồi chiêu thẻ chủ động',
+    },
+  },
+  pas_lucky_harvest: {
+    id: 'pas_lucky_harvest',
+    name: 'Phúc Lành Thảo Mộc',
+    tag: 'Nội tại',
+    element: 'nature',
+    role: 'passive',
+    cooldown: 0,
+    dmgMul: 0,
+    staminaCost: 0,
+    accent: '#FFE066',
+    weaponNames: {
+      sword: 'Phúc Lành Thảo Mộc',
+      bow: 'Phúc Lành Thảo Mộc',
+      staff: 'Phúc Lành Thảo Mộc',
+    },
+    weaponEffects: {
+      sword: 'Lắp vào bộ: +vàng/bụi rơi · +tỉ lệ bắt Pet theo cấp thẻ',
+      bow: 'Lắp vào bộ: +vàng/bụi rơi · +tỉ lệ bắt Pet theo cấp thẻ',
+      staff: 'Lắp vào bộ: +vàng/bụi rơi · +tỉ lệ bắt Pet theo cấp thẻ',
+    },
+  },
 };
+
+export function getCardSlotCooldown(actionId: CardActionId): number {
+  switch (actionId) {
+    case 'aura_ember':
+    case 'aura_spring':
+    case 'aura_wind':
+    case 'pas_iron_guard':
+    case 'pas_combo_flow':
+    case 'pas_lucky_harvest':
+      return 0;
+    case 'ember_nova':
+      return 4.6;
+    case 'meteor_slam':
+      return 4.0;
+    case 'heal_bloom':
+      return 5.2;
+    case 'spirit_burst':
+      return 2.8;
+    case 'spin':
+      return 2.6;
+    case 'bind_vine':
+      return 3.0;
+    case 'launch':
+      return 2.1;
+    case 'dash_strike':
+      return 1.8;
+    case 'thrust':
+      return 1.25;
+    case 'sweep':
+    default:
+      return 0.7;
+  }
+}
 
 export const TIER_META: Record<
   CardTier,
@@ -771,6 +944,8 @@ export function createInitialSave(): PlayerSave {
   const starter3 = generateCard('thrust', 'common');
   const starter4 = generateCard('bind_vine', 'common');
   const starter5 = generateCard('heal_bloom', 'rare');
+  const starterAura = generateCard('aura_ember', 'rare');
+  const starterPassive = generateCard('pas_iron_guard', 'common');
 
   const preset1: Array<string | null> = Array(MAX_COMBO_SLOTS).fill(null);
   preset1[0] = starter1.uid;
@@ -813,7 +988,7 @@ export function createInitialSave(): PlayerSave {
     controlMode: 'auto_combo',
     activePreset: 0,
     presets: [preset1, preset2],
-    cards: [starter1, starter2, starter3, starter4, starter5],
+    cards: [starter1, starter2, starter3, starter4, starter5, starterAura, starterPassive],
     pets: [starterPet],
     activePetUid: starterPet.uid,
     seeds: {
@@ -848,6 +1023,9 @@ export function createInitialSave(): PlayerSave {
     presetNames: ['Bộ 1 · Farm', 'Bộ 2 · Bắt pet'],
     caughtSpecies: ['slime'],
     caughtFishSpecies: [],
+    unlockedPassives: ['aura_ember'],
+    activeAura: 'aura_ember',
+    cavernBossDefeats: 0,
   };
 }
 
@@ -918,3 +1096,85 @@ export function createDailyQuests(day: number): DailyQuest[] {
     },
   ];
 }
+
+export interface PassiveSkillMeta {
+  id: PassiveSkillId;
+  name: string;
+  kind: 'aura' | 'passive';
+  element: CardElement;
+  color: string;
+  goldCost: number;
+  dustCost: number;
+  shortStat: string;
+  desc: string;
+}
+
+export const PASSIVE_SKILLS: PassiveSkillMeta[] = [
+  {
+    id: 'aura_ember',
+    name: 'Hào Quang Lửa Ấm',
+    kind: 'aura',
+    element: 'fire',
+    color: '#FF7D3B',
+    goldCost: 0,
+    dustCost: 0,
+    shortStat: 'Đốt cháy 110px · +12% ST Chí mạng',
+    desc: 'Thiêu đốt nhẹ quái đứng trong vòng lửa mỗi 1.2 giây và tăng uy lực đòn chí mạng.',
+  },
+  {
+    id: 'aura_spring',
+    name: 'Hào Quang Suối Ngọc',
+    kind: 'aura',
+    element: 'nature',
+    color: '#6CE08A',
+    goldCost: 110,
+    dustCost: 30,
+    shortStat: 'Hồi 3% HP/4s · +18% Hồi thể lực',
+    desc: 'Vòng suối mát tự hồi máu định kỳ và giúp hồi thể lực nhanh hơn khi giao chiến.',
+  },
+  {
+    id: 'aura_wind',
+    name: 'Hào Quang Gió Lốc',
+    kind: 'aura',
+    element: 'wind',
+    color: '#6CE6D2',
+    goldCost: 100,
+    dustCost: 26,
+    shortStat: '+14% Tốc chạy · -15% Hồi lướt · Hút đồ xa',
+    desc: 'Lướt nhanh nhẹn hơn, chạy thoát đòn dễ dàng và tự hút chiến lợi phẩm ở khoảng cách rộng.',
+  },
+  {
+    id: 'pas_iron_guard',
+    name: 'Ý Chí Khiên Thép',
+    kind: 'passive',
+    element: 'earth',
+    color: '#E5B24C',
+    goldCost: 100,
+    dustCost: 28,
+    shortStat: '-18% ST nhận · +0.08s Đỡ chuẩn · +14 TL',
+    desc: 'Nội tại vĩnh viễn: giảm sát thương nhận vào, mở rộng nhịp đỡ chuẩn và hồi thể lực khi đỡ thành công.',
+  },
+  {
+    id: 'pas_combo_flow',
+    name: 'Dòng Chảy Liên Kích',
+    kind: 'passive',
+    element: 'spirit',
+    color: '#76B5FF',
+    goldCost: 140,
+    dustCost: 40,
+    shortStat: '+12% CM / 5 hit · -10% Hồi thẻ bài',
+    desc: 'Nội tại vĩnh viễn: duy trì chuỗi đòn càng cao chí mạng càng bùng nổ (tối đa +36%), rút ngắn hồi chiêu thẻ.',
+  },
+  {
+    id: 'pas_lucky_harvest',
+    name: 'Phúc Lành Thảo Mộc',
+    kind: 'passive',
+    element: 'nature',
+    color: '#FFE066',
+    goldCost: 120,
+    dustCost: 32,
+    shortStat: '+20% Vàng/Bụi · +10% Tỉ lệ bắt Pet',
+    desc: 'Nội tại vĩnh viễn: quái và Boss rơi nhiều vàng/bụi hơn, đồng thời tăng độ nhạy của Tinh Thể Tim.',
+  },
+];
+
