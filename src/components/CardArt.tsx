@@ -4,6 +4,7 @@ export type PixelItemKind =
   | 'gold'
   | 'dust'
   | 'heart_orb'
+  | 'saddle'
   | 'potion'
   | 'red_berry'
   | 'blue_berry'

@@ -30,6 +30,7 @@ interface HudOverlayProps {
   onBlockEnd: () => void;
   onThrowOrb: () => void;
   onSwitchBait: () => void;
+  onRide: () => void;
   onUsePotion: () => void;
   onInteract: () => void;
   onClaimQuest: (questId: string) => void;
@@ -156,6 +157,7 @@ export function HudOverlay({
   onBlockEnd,
   onThrowOrb,
   onSwitchBait,
+  onRide,
   onUsePotion,
   onInteract,
   onClaimQuest,
@@ -515,6 +517,11 @@ export function HudOverlay({
           <Slot label={t(lang, 'Pets', 'Thú cưng')} hotkey={key('P')} onClick={() => onOpenModal('pets')}>
             <PixelPortrait species={hud.activePet?.species ?? 'slime'} variant={hud.activePet?.variant} stage={hud.activePet?.evolutionStage} rarity={hud.activePet?.rarity} size={30} />
           </Slot>
+          {hud.ride && (
+            <Slot label={hud.ride === 'up' ? t(lang, 'Ride', 'Cưỡi') : t(lang, 'Get off', 'Xuống')} hotkey={key('H')} onClick={onRide}>
+              <PixelItemIcon kind="saddle" className="hud-glyph" />
+            </Slot>
+          )}
           <Slot label={t(lang, 'Village', 'Làng')} hotkey={key('B')} onClick={() => onOpenModal('shop')}>
             <HudIcon name="house" className="hud-glyph" />
           </Slot>

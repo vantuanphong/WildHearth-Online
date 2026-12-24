@@ -22,6 +22,7 @@ import { TOWN_NPCS } from '../game/village';
 import { PixelItemIcon } from './CardArt';
 import { Keeper } from './Counter';
 import { Detail, Panel, Price, useNotice } from './Panel';
+import { MOUNTS, whyNotRide } from '../game/riding';
 import { RARITY } from '../game/taming';
 import { PixelPortrait } from './PixelPortrait';
 
@@ -33,6 +34,8 @@ interface PetsModalProps {
   host?: string | null;
   onUpdate: (next: PlayerSave) => void;
   onEvolvePet: (petUid: string) => void;
+  /** Gets on the active pet, or off it. */
+  onRide: () => void;
   onClose: () => void;
 }
 
@@ -55,7 +58,7 @@ function Stars({ count }: { count: number }) {
   return <span className="pet-stars" aria-label={`${count}/3`}>{[1, 2, 3].map((i) => <i key={i} className={i <= count ? 'on' : ''} />)}</span>;
 }
 
-export function PetsModal({ save, host, onUpdate, onEvolvePet, onClose }: PetsModalProps) {
+export function PetsModal({ save, host, onUpdate, onEvolvePet, onRide, onClose }: PetsModalProps) {
   const lang = save.language ?? 'en';
   const tr = (en: string, vi: string) => t(lang, en, vi);
   const lila = host ? TOWN_NPCS.find((n) => n.id === host) : undefined;
@@ -279,6 +282,12 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onClose }: PetsMo
             <button type="button" className="btn" disabled={workers.length >= workRoom} onClick={() => change(setWorking(save, p.uid, true), 'work')}>
               {workers.length < workRoom ? tr('Put to work on the farm', 'Cho làm việc ở nông trại') : tr(`The farm is full (${workRoom})`, `Nông trại đủ ${workRoom} con rồi`)}
             </button>
+          )}
+          {save.activePetUid === p.uid && (p.size ?? 1) >= MOUNTS[p.species].from && (
+            <div>
+              <button type="button" className="btn w-full" disabled={Boolean(whyNotRide(save, p))} onClick={() => { onClose(); onRide(); }}>{tr('Ride, or get off', 'Cưỡi, hoặc xuống')}</button>
+              <p className="text-soft mt-1 text-[13px]">{t(lang, ...(whyNotRide(save, p) ?? MOUNTS[p.species].knack))}</p>
+            </div>
           )}
           {next && (
             <button type="button" className="btn" disabled={!canEvolve} onClick={() => onEvolvePet(p.uid)}>

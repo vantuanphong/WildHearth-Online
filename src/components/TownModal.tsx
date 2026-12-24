@@ -16,6 +16,7 @@ import { ORBS, ORB_RECIPES, canMakeOrb, countOrbs, listNeeds, makeOrb } from '..
 import { WOOL_PRICE } from '../game/petWork';
 import { getThingName } from '../game/things';
 import { BossMaterialId, CookingRecipeId, CropId, DailyQuestKind, FishId, PlayerSave, RelicWeaponId, WeaponType } from '../game/types';
+import { SADDLE } from '../game/riding';
 import { TOWN_NPCS, WorldNpc } from '../game/village';
 import { PixelItemIcon, PixelItemKind, WeaponGlyph } from './CardArt';
 import { Keeper, Needs, Shelf } from './Counter';
@@ -461,6 +462,29 @@ export function TownModal({
             >
               {tr('Sleep until morning', 'Ngủ tới sáng')}
             </button>
+          </div>
+          <div className="note good">
+            <span className="good-art"><PixelItemIcon kind="saddle" /></span>
+            <b>{tr('Saddle', 'Yên cưỡi')}</b>
+            <p className="text-soft mb-3 text-[13px]">{tr('To ride a big pet that knows you well (H). Fits all of them.', 'Để cưỡi con thú cỡ lớn đã thân với bạn (H). Con nào cũng vừa.')}</p>
+            {save.saddle ? (
+              <b className="mt-auto">{tr('You have one', 'Bạn có rồi')}</b>
+            ) : (
+              <>
+                <p className="mb-1.5 text-sm">{tr(`Needs ${SADDLE.wool} wool, you have ${save.wool ?? 0}`, `Cần ${SADDLE.wool} len, có ${save.wool ?? 0}`)}</p>
+                <button
+                  type="button"
+                  className="btn btn-main"
+                  disabled={save.gold < SADDLE.gold || (save.wool ?? 0) < SADDLE.wool}
+                  onClick={() => {
+                    sfx.levelUp();
+                    onUpdate({ ...save, gold: save.gold - SADDLE.gold, wool: (save.wool ?? 0) - SADDLE.wool, saddle: true });
+                  }}
+                >
+                  {tr('Have it made', 'Đặt đóng')} <Price gold={SADDLE.gold} have={purse} />
+                </button>
+              </>
+            )}
           </div>
           <ol className="note home-steps">
             {COTTAGE_UPGRADES.map((home) => (

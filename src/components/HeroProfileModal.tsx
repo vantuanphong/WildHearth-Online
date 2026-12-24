@@ -129,6 +129,7 @@ export function HeroProfileModal({
     ['G', tr('Next kind of orb, or bait', 'Đổi loại cầu, đổi mồi câu')],
     ['R', tr('Drink a potion', 'Uống bình máu')],
     ['Tab', tr('Next pet', 'Đổi thú cưng')],
+    ['H', tr('Ride your pet, get off', 'Cưỡi thú, xuống')],
     ['M', tr('Map', 'Bản đồ')],
     ['I', tr('Bag', 'Túi đồ')],
     ['C', tr('Skill cards', 'Thẻ kỹ năng')],

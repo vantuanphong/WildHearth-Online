@@ -158,6 +158,7 @@ export function parseSave(raw: string): PlayerSave | null {
       farmBox: readBox(parsed.farmBox),
       trough: Number.isFinite(parsed.trough) ? Math.max(0, Math.min(TROUGH_ROOM, Math.floor(parsed.trough as number))) : 0,
       wool: count(parsed.wool),
+      saddle: parsed.saddle === true,
       activePreset,
       presets: [
         sanitizePreset(parsed.presets?.[0]),

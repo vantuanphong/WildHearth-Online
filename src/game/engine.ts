@@ -116,6 +116,7 @@ import {
   TEAM_SIZE, TRAITS, getPetHp, getPetMaxHp, getTeam, getTraitEffect, hasGivenName, isPenFull, isResting, pickActive, rollTraits, strokePet, trainPet, SIZES, rollTraitsFor,
 } from './pets';
 import { takeItem } from './petFood';
+import { MOUNTS, whyNotRide } from './riding';
 import { hash2 } from './noise';
 import { POINTS_PER_LEVEL, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getStatBonus } from './stats';
 import { FENCES_H, FENCES_V, getStructureCasters, getStructures } from './structures';
@@ -230,6 +231,10 @@ export class WildHearthEngine {
   private lowStamWarnCd = 0;
 
   // Pet companion live state
+  private riding = false;
+  /** 0..1 while a sheep is over a fence. */
+  private leap = 0;
+  private rammed = new Set<number>();
   private petX = 336;
   private petY = 432;
   private guideWalked = 0;
@@ -521,6 +526,8 @@ export class WildHearthEngine {
       next.controlMode !== this.save.controlMode ||
       next.presets[next.activePreset].join('|') !== this.save.presets[this.save.activePreset].join('|');
     this.save = next;
+    const mount = this.riding && this.getActivePet();
+    if (this.riding && (!mount || whyNotRide(next, mount))) this.dismount();
     if (deckChanged) {
       this.comboCursor = 0;
       this.lastActionId = null;
@@ -537,6 +544,7 @@ export class WildHearthEngine {
 
   public resetToFresh(fresh: PlayerSave) {
     this.save = fresh;
+    this.dismount();
     this.indoors = null;
     this.guideWalked = 0;
     this.px = TOWN_SPAWN.x;
@@ -693,7 +701,8 @@ export class WildHearthEngine {
       this.dashDy = Math.sin(this.pFacing);
     }
     this.finishStep('dash');
-    this.dashTimer = 0.16;
+    this.dashTimer = this.riding ? 0.24 : 0.16;
+    this.rammed.clear();
     this.invulnTimer = Math.max(this.invulnTimer, 0.24);
     const windCard = this.getEquippedAuraCard();
     const windCdMul = windCard?.actionId === 'aura_wind' ? Math.max(0.68, 1 - 0.13 * this.getPassiveScale(windCard)) : 1.0;
@@ -701,7 +710,7 @@ export class WildHearthEngine {
     this.fishingState = 'idle';
     sfx.dash();
     const facingLeft = Math.cos(this.pFacing) < -0.15;
-    this.dashGhosts.push({ x: this.px, y: this.py, facingLeft, key: 'heroAttack', life: 0.28, maxLife: 0.28 });
+    if (!this.riding) this.dashGhosts.push({ x: this.px, y: this.py, facingLeft, key: 'heroAttack', life: 0.28, maxLife: 0.28 });
     const backX = -this.dashDx;
     const backY = -this.dashDy;
     for (let i = 0; i < 6; i += 1) {
@@ -733,6 +742,7 @@ export class WildHearthEngine {
 
   public setBlockingState(active: boolean) {
     if (active && this.indoors) return;
+    if (active) this.dismount();
     if (active && !this.blocking) {
       this.blockStartTime = this.elapsed;
       this.attackCooldown = Math.min(this.attackCooldown, 0.04);
@@ -855,6 +865,39 @@ export class WildHearthEngine {
     this.pushHud();
   }
 
+  /** Gets on the pet being led along, or off it. */
+  public toggleRide() {
+    if (this.riding) {
+      this.dismount();
+      sfx.pickup();
+      this.pushHud();
+      return;
+    }
+    const pet = this.getActivePet();
+    if (this.indoors || !pet) return;
+    const why = whyNotRide(this.save, pet);
+    if (why) {
+      this.showToast(this.tr(...why), 'info');
+      return;
+    }
+    this.riding = true;
+    this.blocking = false;
+    this.fishingState = 'idle';
+    this.petEmote = null;
+    this.petX = this.px;
+    this.petY = this.py;
+    sfx.monster(pet.species, 'attack', 0, false);
+    this.pushHud();
+  }
+
+  private dismount() {
+    if (!this.riding) return;
+    this.riding = false;
+    this.leap = 0;
+    this.petX = this.px - Math.cos(this.pFacing) * 26;
+    this.petY = this.py + 8;
+  }
+
   public cyclePet() {
     const team = getTeam(this.save);
     const at = team.findIndex((p) => p.uid === this.save.activePetUid);
@@ -868,6 +911,7 @@ export class WildHearthEngine {
       );
       return;
     }
+    this.dismount();
     this.save.activePetUid = nextPet.uid;
     this.petShield = 0;
     const maxHp = this.getEffectiveMaxHp();
@@ -1080,6 +1124,7 @@ export class WildHearthEngine {
     const people = this.npcs.filter((n) => n.asleep && n.home === door.id)
       .sort((a, b) => Number(b.id === door.id) - Number(a.id === door.id))
       .map((n, i) => ({ ...n, ...spots[i], walking: false }));
+    this.dismount();
     this.indoors = { room, door, people };
     this.npcSpeech = {};
     if (people[0]) this.npcSpeech[people[0].id] = { text: this.tr('Come in, come in.', 'Vào chơi đi.'), timer: 3.8 };
@@ -1265,6 +1310,7 @@ export class WildHearthEngine {
       return;
     }
     if (this.isNearPondBridge()) {
+      this.dismount();
       this.fishingState = 'waiting';
       const { place } = this.getFishingSpot();
       const bait = getBaitOn(this.save);
@@ -1362,7 +1408,7 @@ export class WildHearthEngine {
 
   /** A pet within reach that has not been stroked today, while nothing is hunting them. */
   private getPetToStroke(): { pet: CaughtPet; x: number; y: number } | null {
-    if (this.indoors || this.heroIdleTime < 0.5 || this.getPrey(260).length) return null;
+    if (this.indoors || this.riding || this.heroIdleTime < 0.5 || this.getPrey(260).length) return null;
     const active = this.getActivePet();
     const beside = active && Math.hypot(this.petX - this.px, this.petY - this.py) < 70 ? { pet: active, x: this.petX, y: this.petY } : null;
     return [beside, this.farm.getNear(this.save, this.px, this.py)].find((s) => s && s.pet.strokedDay !== this.save.dayCount) ?? null;
@@ -1972,6 +2018,7 @@ export class WildHearthEngine {
     if (e.code === 'Tab') this.cyclePet();
     if (e.code === 'KeyF') this.triggerThrowHeartOrb();
     if (e.code === 'KeyG') this.cycleOrb();
+    if (e.code === 'KeyH') this.toggleRide();
     if (e.code === 'KeyE') this.triggerInteract();
     if (e.code === 'KeyQ') this.cycleWeapon();
     if (e.code === 'KeyR') this.triggerPotion();
@@ -2350,6 +2397,7 @@ export class WildHearthEngine {
 
   private performAttack() {
     if (this.blocking || this.indoors) return;
+    this.dismount();
     if (this.attackCooldown > 0) {
       if (this.attackCooldown <= 0.18) {
         this.bufferedAction = { type: 'attack', timer: 0.18 };
@@ -2433,6 +2481,7 @@ export class WildHearthEngine {
   }
 
   private executeCard(card: ComboCard, slotIndex: number, rhythmMul: number) {
+    this.dismount();
     if (isPassiveCardAction(card.actionId)) return;
     const meta = CARD_ACTIONS[card.actionId];
     const weaponMeta = WEAPON_META[this.save.weapon];
@@ -4532,8 +4581,10 @@ export class WildHearthEngine {
     pushRect(184, 302, 224, 322);
 
     // Timber rail fences (matching visible segments with wide gates)
-    for (const [x1, x2, y] of FENCES_H) pushRect(x1, y - 6, x2, y + 6);
-    for (const [x, y1, y2] of FENCES_V) pushRect(x - 6, y1, x + 6, y2);
+    if (_isMonster || !this.canLeap()) {
+      for (const [x1, x2, y] of FENCES_H) pushRect(x1, y - 6, x2, y + 6);
+      for (const [x, y1, y2] of FENCES_V) pushRect(x - 6, y1, x + 6, y2);
+    }
     for (const h of HOUSES) pushRect(h.x - h.w * 0.44, h.y - 62, h.x + h.w * 0.44, h.y - 4);
     for (const stall of VILLAGE_STALLS) pushRect(stall.x - 50, stall.y - 24, stall.x + 50, stall.y + 4);
 
@@ -4582,15 +4633,39 @@ export class WildHearthEngine {
     return { x: rx, y: ry };
   }
 
+  private canLeap(): boolean {
+    return this.riding && this.getActivePet()?.species === 'sheep';
+  }
+
+  private isOverFence(): boolean {
+    const { px, py } = this;
+    return FENCES_H.some(([x1, x2, y]) => px > x1 - 14 && px < x2 + 14 && Math.abs(py - y) < 24)
+      || FENCES_V.some(([x, y1, y2]) => py > y1 - 14 && py < y2 + 14 && Math.abs(px - x) < 24);
+  }
+
+  /** A golem at full tilt throws aside whatever stands in the way. */
+  private ram() {
+    const pet = this.getActivePet();
+    if (pet?.species !== 'golem') return;
+    for (const m of [...this.monsters]) {
+      if (m.hp <= 0 || m.tied || this.rammed.has(m.id) || Math.hypot(m.x - this.px, m.y - this.py) > m.radius + 30) continue;
+      this.rammed.add(m.id);
+      this.applyHitToMonster(m, (16 + pet.level * 3.6) * getTraitEffect(pet, 'damage'), 30, 0, 0, Math.atan2(this.dashDy, this.dashDx), 320);
+      this.triggerShake(4, 0.14);
+    }
+  }
+
   /** Pets take half of what the hero would. Out of health, one goes to rest and the next steps in. */
   private hurtPet(rawDmg: number) {
     const pet = this.getActivePet();
-    if (!pet || this.petHurtAt + 0.6 > this.elapsed) return;
+    // Whatever lands on the two of them together is the hero's to take
+    if (!pet || this.riding || this.petHurtAt + 0.6 > this.elapsed) return;
     this.petHurtAt = this.elapsed;
     const dmg = Math.max(1, Math.round(rawDmg * 0.5 * getTraitEffect(pet, 'hurt')));
     pet.hp = Math.max(0, getPetHp(pet) - dmg);
     this.spawnText(this.petX, this.petY - 26, `-${dmg}`, '#FFB38A');
     if (pet.hp > 0) return;
+    this.dismount();
     this.petShield = 0;
     this.save.activePetUid = pickActive(this.save);
     this.save.hp = Math.min(this.save.hp, this.getEffectiveMaxHp());
@@ -4673,6 +4748,7 @@ export class WildHearthEngine {
     }
     const dmg = full - soaked;
     this.save.hp -= dmg;
+    this.dismount();
     this.hitFlash = 0.18;
     this.hurtFlash = 1.0;
     this.invulnTimer = 0.55;
@@ -5106,13 +5182,15 @@ export class WildHearthEngine {
       this.px += this.dashDx * 440 * dt;
       this.py += this.dashDy * 440 * dt;
       this.pMoveAmp = Math.max(0, this.pMoveAmp - dt * 5);
+      if (this.riding) this.ram();
     } else {
       const move = this.getMoveVector();
       const baseSpeed = this.save.weapon === 'bow' ? 231 : 210;
       const windSpeedMul = activeAura === 'aura_wind' ? 1 + Math.min(0.24, 0.12 * auraScale) : 1.0;
       const mealSpeedMul = 1 + (this.save.activeMealBuff?.speedPct ?? 0) / 100;
       const chill = this.chillTimer > 0 ? 0.62 : 1;
-      const speed = (this.blocking ? 105 : baseSpeed) * windSpeedMul * mealSpeedMul * getStatBonus(this.save).speed * chill;
+      const mount = this.riding ? this.getActivePet() : null;
+      const speed = (this.blocking ? 105 : mount ? 210 * MOUNTS[mount.species].speed : baseSpeed) * windSpeedMul * mealSpeedMul * getStatBonus(this.save).speed * chill;
       this.px += move.x * speed * dt;
       this.py += move.y * speed * dt;
       if (move.x !== 0 || move.y !== 0) {
@@ -5359,6 +5437,19 @@ export class WildHearthEngine {
 
     if (pet.hp !== undefined && this.elapsed - this.petHurtAt > 5) {
       pet.hp = Math.min(getPetMaxHp(pet), pet.hp + getPetMaxHp(pet) * 0.02 * dt);
+    }
+
+    if (this.riding) {
+      const moving = this.pMoveAmp > 0.2 || this.dashTimer > 0;
+      this.petX = this.px;
+      this.petY = this.py;
+      if (moving) {
+        this.petWalked += 125 * dt;
+        this.petWalkedAt = this.elapsed;
+        this.petBob += dt * 9;
+      }
+      this.leap += ((this.canLeap() && this.isOverFence() ? 1 : 0) - this.leap) * Math.min(1, dt * 13);
+      return;
     }
 
     const cuddleOffset = this.heroIdleTime > 2.2 ? 28 : 42;
@@ -6075,6 +6166,7 @@ export class WildHearthEngine {
       potions: this.save.potions,
       giftTo: this.getGiftTarget()?.name ?? null,
       tame: this.getTameHud(),
+      ride: this.riding ? 'down' : !this.indoors && this.getActivePet() && !whyNotRide(this.save, this.getActivePet()!) ? 'up' : null,
       orbKind: getOrbInHand(this.save),
       heartOrbs: countOrbs(this.save, getOrbInHand(this.save)),
       zone: curZone,
@@ -7053,7 +7145,9 @@ export class WildHearthEngine {
     for (const f of this.fallen) renderList.push({ y: f.y - 14, draw: () => this.drawFallen(ctx, f) });
 
     const activePet = this.getActivePet();
-    if (activePet && isVisible(this.petX, this.petY)) {
+    if (activePet && this.riding) {
+      renderList.push({ y: this.py, draw: () => this.drawRider(ctx, activePet) });
+    } else if (activePet && isVisible(this.petX, this.petY)) {
       renderList.push({ y: this.petY, draw: () => this.drawPet(ctx, activePet) });
     }
     if (this.petShield >= 1) {
@@ -7071,7 +7165,7 @@ export class WildHearthEngine {
       });
     }
 
-    renderList.push({ y: this.py, draw: () => this.drawPlayer(ctx) });
+    if (!this.riding) renderList.push({ y: this.py, draw: () => this.drawPlayer(ctx) });
 
     // Drops
     for (const d of this.drops) {
@@ -8234,44 +8328,79 @@ export class WildHearthEngine {
     ctx.restore();
   }
 
+  private getPetHeight(pet: CaughtPet): number {
+    const base = { golem: 50, fox: 44, sheep: 42, mushroom: 38, slime: 36, bat: 36, wisp: 36 }[pet.species];
+    return base * (1 + (pet.evolutionStage ?? 0) * 0.14) * SIZES[pet.size ?? 1].scale;
+  }
+
+  private getPetPose(pet: CaughtPet) {
+    const look = { variant: pet.variant, stage: pet.evolutionStage, rarity: pet.rarity };
+    const standing = getMonsterImage(pet.species, { ...look, time: this.elapsed });
+    const custom = this.elapsed - this.petActedAt < 0.3
+      ? getMonsterImage(pet.species, { ...look, time: this.elapsed, pose: 'Slam' })
+      : hasPoses(pet.species) && this.elapsed - this.petWalkedAt < 0.12
+      ? getMonsterImage(pet.species, { ...look, pose: getStep(this.petWalked) })
+      : standing;
+    return { standing, custom };
+  }
+
+  /** The hero sits behind the pet's head, so the pet is drawn over their legs. */
+  private drawRider(ctx: CanvasRenderingContext2D, pet: CaughtPet) {
+    const { standing, custom } = this.getPetPose(pet);
+    const h = this.getPetHeight(pet);
+    // Stretched out in a run it is lower than when it stands
+    const back = h * (standing && custom ? custom.height / standing.height : 1);
+    const [across, up] = MOUNTS[pet.species].seat;
+    const side = Math.cos(this.pFacing) < -0.15 ? -1 : 1;
+    const hop = Math.abs(Math.sin(this.petBob + this.elapsed * 3.2)) * 3;
+    const air = this.leap * 20;
+    ctx.fillStyle = 'rgba(20, 26, 20, 0.3)';
+    ctx.beginPath();
+    ctx.ellipse(this.px, this.py + 12, h * 0.42 * (1 - this.leap * 0.2), h * 0.15 * (1 - this.leap * 0.2), 0, 0, Math.PI * 2);
+    ctx.fill();
+    const sprite = getLoadedSprite('hero');
+    ctx.save();
+    ctx.translate(0, -Math.round(air));
+    if (sprite) {
+      const dw = Math.round((sprite.width / sprite.height) * 56);
+      ctx.save();
+      ctx.translate(Math.round(this.px + side * across * h), Math.round(this.py + 26 - up * back - hop));
+      ctx.scale(side, 1);
+      ctx.rotate(this.dashTimer > 0 ? 0.16 : Math.sin(this.petBob) * 0.03 * this.pMoveAmp);
+      // Seated: the boots are out of sight behind the pet
+      ctx.drawImage(sprite, 0, 0, sprite.width, sprite.height * 0.75, Math.round(-dw / 2), -56, dw, 42);
+      ctx.restore();
+    }
+    this.drawPet(ctx, pet);
+    ctx.restore();
+  }
+
   private drawPet(ctx: CanvasRenderingContext2D, pet: CaughtPet) {
     const posed = hasPoses(pet.species);
     const hop = Math.abs(Math.sin(this.petBob + this.elapsed * 3.2)) * (posed ? 0.3 : 1);
     const bob = hop * 3.5;
-    ctx.fillStyle = 'rgba(20, 26, 20, 0.22)';
-    ctx.beginPath();
-    ctx.ellipse(this.petX, this.petY + 11, 13 * (1 - hop * 0.14), 5.2 * (1 - hop * 0.14), 0, 0, Math.PI * 2);
-    ctx.fill();
+    if (!this.riding) {
+      const wide = this.getPetHeight(pet) / 40;
+      ctx.fillStyle = 'rgba(20, 26, 20, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(this.petX, this.petY + 11, 13 * wide * (1 - hop * 0.14), 5.2 * wide * (1 - hop * 0.14), 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     const stage = (pet.evolutionStage ?? 0) as 0 | 1 | 2;
     const scaleBoost = (1 + stage * 0.14) * SIZES[pet.size ?? 1].scale;
     // The grown ones leave a few sparks behind
     if (stage === 2 && Math.random() < 0.06) this.spawnParticle(this.petX + (Math.random() - 0.5) * 26, this.petY - Math.random() * 24, 0, -14, '#FFE7A3', 3, 0.6, 'star', { glow: true });
 
-    const standing = getMonsterImage(pet.species, { variant: pet.variant, stage: pet.evolutionStage, rarity: pet.rarity, time: this.elapsed });
-    const custom = this.elapsed - this.petActedAt < 0.3
-      ? getMonsterImage(pet.species, { variant: pet.variant, stage: pet.evolutionStage, rarity: pet.rarity, time: this.elapsed, pose: 'Slam' })
-      : posed && this.elapsed - this.petWalkedAt < 0.12
-      ? getMonsterImage(pet.species, { variant: pet.variant, stage: pet.evolutionStage, rarity: pet.rarity, pose: getStep(this.petWalked) })
-      : standing;
+    const { standing, custom } = this.getPetPose(pet);
     if (custom && standing) {
-      const baseH =
-        pet.species === 'golem'
-          ? 50
-          : pet.species === 'fox'
-          ? 44
-          : pet.species === 'sheep'
-          ? 42
-          : pet.species === 'mushroom'
-          ? 38
-          : 36;
-      const targetH = Math.round((custom.height / standing.height) * baseH * scaleBoost);
+      const targetH = Math.round((custom.height / standing.height) * this.getPetHeight(pet));
       const dw = Math.round((custom.width / custom.height) * targetH);
       const sqY = 0.94 + hop * 0.12;
       const sqX = 2 - sqY;
       ctx.save();
       ctx.translate(Math.round(this.petX), Math.round(this.petY + 12 - bob));
-      if (this.px < this.petX - 18) ctx.scale(-1, 1);
+      if (this.riding ? Math.cos(this.pFacing) < -0.15 : this.px < this.petX - 18) ctx.scale(-1, 1);
       ctx.rotate(Math.sin(this.petBob + this.elapsed * 3.2) * (posed ? 0.015 : 0.06));
       ctx.scale(sqX, sqY);
       ctx.drawImage(custom, Math.round(-dw / 2), Math.round(-targetH), dw, targetH);

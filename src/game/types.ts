@@ -205,6 +205,8 @@ export interface PlayerSave {
   /** Meals left in the feeding trough. */
   trough?: number;
   wool?: number;
+  /** Made by Otto, fits any pet big enough. */
+  saddle?: boolean;
   seeds: Record<CropId, number>;
   harvested: Record<CropId, number>;
   /** Picked from wild bushes and trees. */
@@ -294,6 +296,8 @@ export interface LiveHudSnapshot {
   interactHint: string | null;
   /** The villager close enough to give something to. */
   giftTo: string | null;
+  /** Set while the pet at the hero's side could carry them, or already does. */
+  ride: 'up' | 'down' | null;
   /** The worn-out or tied monster in reach, and what it would be fed next. */
   tame: { name: string; tied: boolean; opening: boolean; food: { id: FoodId; count: number; liked: boolean } | null; choices: number } | null;
   tutorial: TutorialStep | null;
