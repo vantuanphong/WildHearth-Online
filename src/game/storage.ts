@@ -2,6 +2,7 @@ import { getRodLevel } from './fish';
 import { readFruits, readPicked } from './fruit';
 import { readStats } from './stats';
 import { createInitialSave, MAX_COMBO_SLOTS } from './data';
+import { readLessons, readPractice } from './lessons';
 import { TUTORIAL } from './tutorial';
 import { LanguageCode, PlayerSave } from './types';
 import { ROPE_KINDS } from './ropes';
@@ -159,6 +160,9 @@ export function parseSave(raw: string): PlayerSave | null {
       trough: Number.isFinite(parsed.trough) ? Math.max(0, Math.min(TROUGH_ROOM, Math.floor(parsed.trough as number))) : 0,
       wool: count(parsed.wool),
       saddle: parsed.saddle === true,
+      lessons: readLessons(parsed.lessons),
+      practice: readPractice(parsed.practice),
+      baitBox: parsed.baitBox === true,
       camps: Array.isArray(parsed.camps) ? parsed.camps.filter((id) => typeof id === 'string') : [],
       chests: Array.isArray(parsed.chests) ? parsed.chests.filter((id) => typeof id === 'string') : [],
       activePreset,

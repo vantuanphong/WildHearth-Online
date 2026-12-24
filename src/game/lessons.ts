@@ -1,0 +1,163 @@
+import { FISH_META } from './data';
+import { listFishOf } from './fish';
+import { ISLAND } from './north';
+import { FishId, LanguageCode, PlayerSave, WaterSkill } from './types';
+import { LAKE } from './village';
+
+/** Two skills nobody sells. A teacher sets four tasks; after the last one the skill is there for good and grows with use. */
+export const WATER_SKILLS: WaterSkill[] = ['swim', 'surf'];
+/** Step 0 is before the first word, 1 to 4 are the tasks, 5 is after the test. */
+export const LEARNED = 5;
+export const MAX_WATER_LEVEL = 10;
+/** How far the hero wades before it gets too deep. */
+export const WADE = 14;
+
+export const getLessonStep = (save: PlayerSave, skill: WaterSkill): number => save.lessons?.[skill] ?? 0;
+export const knows = (save: PlayerSave, skill: WaterSkill): boolean => getLessonStep(save, skill) >= LEARNED;
+
+/** Seconds on the water behind each level. */
+const practiceFor = (level: number) => 12.5 * (level - 1) * level;
+
+export function getWaterLevel(save: PlayerSave, skill: WaterSkill): number {
+  if (!knows(save, skill)) return 0;
+  let level = 1;
+  while (level < MAX_WATER_LEVEL && (save.practice?.[skill] ?? 0) >= practiceFor(level + 1)) level += 1;
+  return level;
+}
+
+/** 0..1 on the way to the next level. */
+export function getPracticePart(save: PlayerSave, skill: WaterSkill): number {
+  const level = getWaterLevel(save, skill);
+  if (!level || level >= MAX_WATER_LEVEL) return level ? 1 : 0;
+  const from = practiceFor(level);
+  return ((save.practice?.[skill] ?? 0) - from) / (practiceFor(level + 1) - from);
+}
+
+/** What a level of swimming is worth. Level 0 is a pupil. */
+export const getSwimming = (level: number) => ({
+  speed: 100 + level * 9,
+  drain: level ? 7.4 - level * 0.42 : 12,
+  dive: 0.16 + level * 0.022,
+  drifts: level < 5,
+});
+
+/** What a level of running on water is worth. */
+export const getSurfing = (level: number) => ({ drain: level >= MAX_WATER_LEVEL ? 0 : level ? 15 - level * 1.25 : 12, rides: level >= MAX_WATER_LEVEL });
+
+export const SKILL_NAMES: Record<WaterSkill, [string, string]> = { swim: ['Swimming', 'Bơi Lội'], surf: ['Wave Running', 'Lướt Sóng'] };
+
+export const WHERE_TAUGHT: Record<WaterSkill, [string, string]> = {
+  swim: ['Finn at the lake teaches this. It cannot be bought.', 'Finn ở Xóm Hồ dạy. Không mua được.'],
+  surf: ['Someone behind Silver Falls teaches this. It cannot be bought.', 'Người sống sau Thác Bạc dạy. Không mua được.'],
+};
+
+export function getSkillEffect(skill: WaterSkill, level: number): [string, string] {
+  if (skill === 'swim') {
+    const { speed, drain } = getSwimming(level);
+    const pace = Math.round((speed / getSwimming(1).speed - 1) * 100);
+    const [en, vi] = [`Swim across deep water, ${drain.toFixed(1)} stamina a second.`, `Bơi được chỗ nước sâu, mỗi giây tốn ${drain.toFixed(1)} thể lực.`];
+    return [`${en}${pace ? ` ${pace}% faster.` : ''}${level >= 5 ? ' The current no longer carries you.' : ''}`, `${vi}${pace ? ` Nhanh hơn ${pace}%.` : ''}${level >= 5 ? ' Nước không đẩy trôi nữa.' : ''}`];
+  }
+  const { drain, rides } = getSurfing(level);
+  return rides
+    ? ['Run on water for as long as you like, on a pet too.', 'Chạy trên mặt nước bao lâu cũng được, cưỡi pet cũng qua được.']
+    : [`Run and fight on water, ${drain.toFixed(1)} stamina a second.`, `Chạy và đánh được trên mặt nước, mỗi giây tốn ${drain.toFixed(1)} thể lực.`];
+}
+
+export const BUOYS = [{ x: LAKE.x - 88, y: LAKE.y + 6 }, { x: LAKE.x + 4, y: LAKE.y + 52 }, { x: LAKE.x + 86, y: LAKE.y - 2 }];
+export const BAIT_BOX = { x: ISLAND.x + 32, y: ISLAND.y + 12 };
+
+const FISH_ASKED = 2;
+/** Lake fish in the bag, the cheap ones first. Finn would never take a king. */
+const listLakeFish = (save: PlayerSave): FishId[] =>
+  listFishOf('lake').filter((id) => !FISH_META[id].king && (save.fishCaught[id] ?? 0) > 0).sort((a, b) => FISH_META[a].sellPrice - FISH_META[b].sellPrice);
+const countLakeFish = (save: PlayerSave): number => Math.min(FISH_ASKED, listLakeFish(save).reduce((n, id) => n + save.fishCaught[id], 0));
+
+/** Who teaches what. */
+export const TEACHERS: Record<string, WaterSkill> = { finn: 'swim', kelda: 'surf' };
+
+/** Whether the teacher is waiting to hear from the hero. */
+export function isLessonDue(save: PlayerSave, npcId: string): boolean {
+  const skill = TEACHERS[npcId];
+  if (!skill) return false;
+  const step = getLessonStep(save, skill);
+  if (skill === 'surf') return step < 2;
+  return step === 0 || (step === 1 && countLakeFish(save) >= FISH_ASKED) || (step === 4 && Boolean(save.baitBox));
+}
+
+export interface LessonTalk {
+  says: [string, string];
+  /** What the button does, when there is something to do. */
+  action?: [string, string];
+  ready?: boolean;
+  fish?: { have: number; need: number };
+}
+
+export function getTalk(save: PlayerSave, skill: WaterSkill): LessonTalk {
+  const step = getLessonStep(save, skill);
+  if (skill === 'swim') {
+    if (step === 0) return { says: ['That lake is deeper than it looks. I can teach you to swim, but first I want to see you sit still. Catch me two lake fish.', 'Hồ này sâu hơn bạn tưởng đó. Tôi dạy bơi cho, nhưng phải xem bạn có ngồi yên được không đã. Câu cho tôi hai con cá hồ.'], action: ['Learn to swim', 'Xin học bơi'], ready: true };
+    if (step === 1) return { says: ['Two lake fish, any kind. The dock right there will do.', 'Hai con cá hồ, loại nào cũng được. Câu ngay cầu này cũng có.'], action: ['Hand over the fish', 'Đưa cá'], ready: countLakeFish(save) >= FISH_ASKED, fish: { have: countLakeFish(save), need: FISH_ASKED } };
+    if (step === 2) return { says: ['Breath comes before strokes. Wade in at the edge of the lake and hold it. Breathe out when the ring closes, not before.', 'Biết nín thở rồi mới bơi được. Lội xuống mép hồ mà tập. Vòng khép lại thì mới thở ra, đừng vội.'] };
+    if (step === 3) return { says: ['Three floats out there. Swim past all of them in one go. If you go under, I pull you out and you start again.', 'Ngoài hồ có ba cái phao. Bơi qua hết trong một lượt, đừng lên bờ. Đuối thì tôi kéo vào, làm lại.'] };
+    if (step === 4 && save.baitBox) return { says: ['That is my box! And you are dripping wet, so you did swim.', 'Đúng hộp mồi của tôi rồi! Người ướt nhẹp thế kia là bơi thật.'], action: ['Give back the box', 'Trả hộp mồi'], ready: true };
+    if (step === 4) return { says: ['Last one. I lost my bait box on the island in the river, a good way north, past the wooden bridge. Swim out and get it.', 'Bài cuối. Tôi bỏ quên hộp mồi ở cái đảo giữa sông, lên phía bắc, qua khỏi cầu gỗ. Bơi ra lấy về đây.'] };
+    return { says: ['Nothing left to teach you in the water. On it, though... Someone lives behind the falls who never gets their feet wet.', 'Dưới nước thì tôi hết bài dạy rồi. Còn trên mặt nước thì... sau Thác Bạc có một người chạy trên sông mà không ướt chân.'] };
+  }
+  if (step < 2) return { says: ['You came through the water to get here. Most turn back. Do you want to walk on it as well?', 'Bạn dám đi xuyên màn nước vào đây. Người ta toàn quay về. Có muốn đi luôn trên mặt nước không?'], action: ['Learn to run on water', 'Xin học Lướt Sóng'], ready: true };
+  if (step === 2) return { says: ['First, stand. Go under the edge of the falls and let it push you. Lean back against it.', 'Trước hết là đứng. Ra mép thác cho nước dội vào người. Nước đẩy bên nào thì nghiêng ngược lại bên đó.'] };
+  if (step === 3) return { says: ['Now step. There are stones in the pool. Jump when the ring closes. Stop to think and you sink.', 'Giờ thì bước. Trong vực có mấy tảng đá. Vòng khép lại là nhảy. Đứng nghĩ là chìm.'] };
+  if (step === 4) return { says: ['From the pool to the wooden bridge, on the river, without falling in. Do not run slower because you are afraid.', 'Từ vực này chạy trên sông xuống tới cầu gỗ, không được ngã. Đừng vì sợ mà chạy chậm lại.'] };
+  return { says: ['The river knows your feet now. The rest is only running.', 'Con sông quen chân bạn rồi. Còn lại chỉ là chạy nhiều thôi.'] };
+}
+
+/** Does what the button in the talk says. */
+export function answerTeacher(save: PlayerSave, skill: WaterSkill): PlayerSave {
+  const step = getLessonStep(save, skill);
+  if (!getTalk(save, skill).ready) return save;
+  if (skill === 'surf') return setStep(save, 'surf', 2);
+  if (step === 1) {
+    const fishCaught = { ...save.fishCaught };
+    let left = FISH_ASKED;
+    for (const id of listLakeFish(save)) {
+      const n = Math.min(left, fishCaught[id]);
+      fishCaught[id] -= n;
+      left -= n;
+    }
+    return setStep({ ...save, fishCaught }, 'swim', 2);
+  }
+  const next = setStep(save, 'swim', step + 1);
+  // Finn's last word is where to find the next teacher
+  return step === 4 ? { ...setStep(next, 'surf', Math.max(1, getLessonStep(save, 'surf'))), baitBox: false } : next;
+}
+
+export const setStep = (save: PlayerSave, skill: WaterSkill, step: number): PlayerSave => ({ ...save, lessons: { ...save.lessons, [skill]: step } });
+
+/** What to do next, for the list on the left of the screen. */
+export function getLessonLines(save: PlayerSave, lang: LanguageCode, floats: number): string[] {
+  const vi = lang === 'vi';
+  const out: string[] = [];
+  const swim = getLessonStep(save, 'swim');
+  if (swim === 1) {
+    const n = countLakeFish(save);
+    out.push(n >= FISH_ASKED ? (vi ? 'Mang cá về cho Finn' : 'Take the fish to Finn') : vi ? `Câu cá hồ cho Finn ${n}/${FISH_ASKED}` : `Lake fish for Finn ${n}/${FISH_ASKED}`);
+  } else if (swim === 2) out.push(vi ? 'Lội xuống mép hồ, tập nín thở' : 'Wade into the lake and hold your breath');
+  else if (swim === 3) out.push(vi ? `Bơi qua phao một lượt ${floats}/${BUOYS.length}` : `Swim past the floats ${floats}/${BUOYS.length}`);
+  else if (swim === 4) out.push(save.baitBox ? (vi ? 'Mang hộp mồi về cho Finn' : 'Take the bait box to Finn') : vi ? 'Bơi ra đảo giữa sông, tìm hộp mồi' : 'Find the bait box on the river island');
+  const surf = getLessonStep(save, 'surf');
+  if (surf === 1) out.push(vi ? 'Tìm người sống sau Thác Bạc' : 'Find who lives behind Silver Falls');
+  else if (surf === 2) out.push(vi ? 'Đứng vững ở mép thác' : 'Keep your feet at the edge of the falls');
+  else if (surf === 3) out.push(vi ? 'Nhảy qua đá trong vực thác' : 'Jump the stones in the pool');
+  else if (surf === 4) out.push(vi ? 'Chạy trên sông từ vực xuống cầu gỗ' : 'Run the river from the pool to the bridge');
+  return out;
+}
+
+/** Reads what a save file says, and nothing else it might say. */
+export function readLessons(value: unknown): Partial<Record<WaterSkill, number>> {
+  const from = (value ?? {}) as Record<string, unknown>;
+  return Object.fromEntries(WATER_SKILLS.map((s) => [s, Math.max(0, Math.min(LEARNED, Math.floor(Number(from[s]) || 0)))]));
+}
+export function readPractice(value: unknown): Partial<Record<WaterSkill, number>> {
+  const from = (value ?? {}) as Record<string, unknown>;
+  return Object.fromEntries(WATER_SKILLS.map((s) => [s, Math.max(0, Math.min(1e6, Number(from[s]) || 0))]));
+}

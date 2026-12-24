@@ -95,6 +95,7 @@ import {
   Projectile,
   RelicWeaponId,
   SlashEffect,
+  WaterSkill,
   WeatherType,
   WeaponType,
   WorldDrop,
@@ -121,6 +122,11 @@ import { BRIDGE, CAMPS, CLIFF_Y, FALLS, NORTH_CHESTS, NORTH_TOP, getFlow, getRiv
 import { drawNorthCover, drawNorthGround, getNorthOverview } from './northGround';
 import { drawDragonflies, getNorthLife, updateNorthLife } from './northLife';
 import { drawNorthWater, getNorthItems } from './northScene';
+import { Drill, DrillKind, drawDrill, pressDrill, startDrill, stepDrill } from './drills';
+import {
+  BAIT_BOX, BUOYS, LEARNED, SKILL_NAMES, TEACHERS, WADE, getLessonLines, getLessonStep, getSwimming, getWaterLevel, isLessonDue, knows, setStep,
+} from './lessons';
+import { drawBuoy, drawBaitBox } from './lessonScene';
 import { hash2 } from './noise';
 import { POINTS_PER_LEVEL, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getStatBonus } from './stats';
 import { FENCES_H, FENCES_V, getStructureCasters, getStructures } from './structures';
@@ -653,7 +659,7 @@ export class WildHearthEngine {
   }
 
   public triggerManualCard(slotIndex: number) {
-    if (this.indoors || this.isBusySwimming()) return;
+    if (this.indoors || this.drill || this.isBusySwimming()) return;
     const unlocked = getUnlockedSlots(this.save.level);
     if (slotIndex < 0 || slotIndex >= unlocked) return;
     const preset = this.save.presets[this.save.activePreset];
@@ -684,7 +690,7 @@ export class WildHearthEngine {
   }
 
   public triggerDash() {
-    if (this.indoors) return;
+    if (this.indoors || this.drill) return;
     if (this.dashCooldown > 0 || this.dashTimer > 0) {
       if (this.dashCooldown <= 0.2) {
         this.bufferedAction = { type: 'dash', timer: 0.18 };
@@ -707,7 +713,7 @@ export class WildHearthEngine {
       this.dashDy = Math.sin(this.pFacing);
     }
     this.finishStep('dash');
-    this.dashTimer = this.riding ? 0.24 : 0.16;
+    this.dashTimer = this.riding ? 0.24 : this.swimming ? getSwimming(getWaterLevel(this.save, 'swim')).dive : 0.16;
     this.rammed.clear();
     this.invulnTimer = Math.max(this.invulnTimer, 0.24);
     const windCard = this.getEquippedAuraCard();
@@ -747,7 +753,7 @@ export class WildHearthEngine {
   }
 
   public setBlockingState(active: boolean) {
-    if (active && (this.indoors || this.swimming)) return;
+    if (active && (this.indoors || this.swimming || this.drill)) return;
     if (active) this.dismount();
     if (active && !this.blocking) {
       this.blockStartTime = this.elapsed;
@@ -763,6 +769,7 @@ export class WildHearthEngine {
   }
 
   public triggerTame() {
+    if (this.drill) return;
     const friend = this.getGiftTarget();
     if (friend) {
       this.callbacks.onOpenModal('gift', friend.id);
@@ -825,6 +832,7 @@ export class WildHearthEngine {
 
   /** Gets on the pet being led along, or off it. */
   public toggleRide() {
+    if (this.drill) return;
     if (this.riding) {
       this.dismount();
       sfx.pickup();
@@ -1076,6 +1084,7 @@ export class WildHearthEngine {
   }
 
   private enterHouse(door: Door) {
+    this.drill = null;
     this.settleNpcs();
     const room = getRoom(door.id, this.save.cottageLevel);
     const spots = getHomeSpots(room);
@@ -1271,6 +1280,23 @@ export class WildHearthEngine {
   }
 
   public triggerInteract() {
+    if (this.drill) {
+      this.pressBeat(this.drill);
+      return;
+    }
+    const drill = this.getDrillHere();
+    if (drill) {
+      this.beginDrill(drill);
+      return;
+    }
+    if (this.isByBaitBox()) {
+      this.save.baitBox = true;
+      sfx.catchSuccess();
+      this.showToast(this.tr("Finn's bait box. Take it back to the village.", 'Hộp mồi của Finn đây rồi. Mang về làng thôi.'), 'gold');
+      this.callbacks.onSaveChange({ ...this.save });
+      this.pushHud();
+      return;
+    }
     if (this.indoors) {
       const { room } = this.indoors;
       const host = this.getHostNear();
@@ -1573,6 +1599,11 @@ export class WildHearthEngine {
   private talkTo(npc: Villager) {
     if (npc.id === 'mina') this.finishStep('sell');
     if (npc.id === 'maple') this.finishStep('elder');
+    const taught = TEACHERS[npc.id];
+    if (taught && !knows(this.save, taught)) {
+      this.callbacks.onOpenModal('lesson', npc.id);
+      return;
+    }
     if (npc.service) {
       this.callbacks.onOpenModal(npc.service, npc.id);
       return;
@@ -1744,7 +1775,8 @@ export class WildHearthEngine {
   private updateSwim(dt: number) {
     const water = this.dashTimer > 0 && !this.swimming ? null : this.getWater(this.px, this.py);
     const was = this.swimming;
-    this.swimming = Boolean(water && water.depth > (was ? 5 : 10));
+    this.swimming = Boolean(water && water.depth > (was ? 5 : 10) && this.maySwim(water.place));
+    this.wading = Boolean(water && water.depth > 0 && !this.swimming);
     if (this.swimming !== was) {
       sfx.splash();
       this.washed = false;
@@ -1758,17 +1790,26 @@ export class WildHearthEngine {
       }
       this.pushHud();
     }
+    if (this.wading && this.pMoveAmp > 0.5 && (this.swimStroke -= dt) <= 0) {
+      this.swimStroke = 0.3;
+      this.waterRings.push({ x: this.px, y: this.py + 12, life: 0.7 });
+    }
     if (!this.swimming) return;
-    if (this.py < 0) {
+    const level = getWaterLevel(this.save, 'swim');
+    const skill = getSwimming(level);
+    if (this.py < 0 && skill.drifts) {
       const flow = getFlow(this.px, this.py);
       this.px += flow.x * dt;
       this.py += flow.y * dt;
     }
     const moving = this.pMoveAmp > 0.2;
-    this.stamina = Math.max(0, this.stamina - (moving ? 7 : 2.5) * dt);
+    this.stamina = Math.max(0, this.stamina - skill.drain * (moving ? 1 : 0.36) * dt);
+    if (moving && !this.washed) this.practise('swim', dt);
     if (this.stamina <= 0 && !this.washed) {
       this.washed = true;
-      this.showToast(this.tr('Worn out. The water carries you to the bank.', 'Đuối sức rồi, nước đẩy bạn vào bờ.'), 'warn');
+      this.showToast(getLessonStep(this.save, 'swim') === 3
+        ? this.tr('Finn pulls you out. Catch your breath and try again.', 'Finn kéo bạn vào bờ. Nghỉ lấy hơi rồi thử lại.')
+        : this.tr('Worn out. The water carries you to the bank.', 'Đuối sức rồi, nước đẩy bạn vào bờ.'), 'warn');
     }
     if (this.washed) {
       const bank = this.getBank(this.px, this.py);
@@ -1783,6 +1824,124 @@ export class WildHearthEngine {
     }
   }
 
+  /** Pupils swim where the lesson is. */
+  private maySwim(place: FishPlace): boolean {
+    const step = getLessonStep(this.save, 'swim');
+    return step >= LEARNED || (step === 3 && place === 'lake') || (step === 4 && (place === 'lake' || place === 'river'));
+  }
+
+  /** Deep water turns back whoever cannot cross it. */
+  private stayInShallows(from: { x: number; y: number }, dt: number) {
+    const deep = (x: number, y: number) => {
+      const water = this.getWater(x, y);
+      return Boolean(water && water.depth > WADE && !this.maySwim(water.place));
+    };
+    this.deepWarning = Math.max(0, this.deepWarning - dt);
+    if (!deep(this.px, this.py)) return;
+    if (!deep(this.px, from.y)) this.py = from.y;
+    else if (!deep(from.x, this.py)) this.px = from.x;
+    else if (!deep(from.x, from.y)) Object.assign(this, { px: from.x, py: from.y });
+    else {
+      const bank = this.getBank(this.px, this.py);
+      this.px += bank.x * 150 * dt;
+      this.py += bank.y * 150 * dt;
+    }
+    if (this.deepWarning > 0 || this.drill) return;
+    this.deepWarning = 9;
+    this.showToast(this.tr('Too deep. Finn at the lake teaches swimming.', 'Nước sâu quá. Finn ở Xóm Hồ có dạy bơi.'), 'info');
+  }
+
+  private practise(skill: WaterSkill, dt: number) {
+    if (!knows(this.save, skill)) return;
+    const before = getWaterLevel(this.save, skill);
+    this.save.practice = { ...this.save.practice, [skill]: (this.save.practice?.[skill] ?? 0) + dt };
+    const level = getWaterLevel(this.save, skill);
+    if (level === before) return;
+    sfx.levelUp();
+    const [en, vi] = SKILL_NAMES[skill];
+    this.showToast(this.tr(`${en} is now level ${level}`, `${vi} lên cấp ${level}`), 'gold');
+    this.callbacks.onSaveChange({ ...this.save });
+  }
+
+  /** The exercise that starts from where the hero stands. */
+  private getDrillHere(): DrillKind | null {
+    if (this.indoors || this.swimming || this.riding || this.fishingState !== 'idle') return null;
+    if (getLessonStep(this.save, 'swim') === 2 && this.wading && Math.hypot(this.px - LAKE.x, this.py - LAKE.y) < LAKE.rx + 20) return 'breath';
+    return null;
+  }
+
+  private isByBaitBox(): boolean {
+    return !this.indoors && getLessonStep(this.save, 'swim') === 4 && !this.save.baitBox && Math.hypot(BAIT_BOX.x - this.px, BAIT_BOX.y - this.py) < 46;
+  }
+
+  private getLessonHint(): string | null {
+    if (this.drill) return this.drill.kind === 'balance' ? this.tr('Lean the other way', 'Nghiêng ngược lại') : this.tr('Now, as the ring closes', 'Bấm khi vòng khép lại');
+    if (this.getDrillHere() === 'breath') return this.tr('Hold your breath', 'Tập nín thở');
+    return this.isByBaitBox() ? this.tr('Pick up the bait box', 'Nhặt hộp mồi') : null;
+  }
+
+  private beginDrill(kind: DrillKind) {
+    this.drill = startDrill(kind);
+    this.blocking = false;
+    this.mouseDownLeft = false;
+    this.bufferedAction = null;
+    sfx.splash();
+    this.pushHud();
+  }
+
+  private pressBeat(drill: Drill) {
+    if (drill.kind === 'balance') return;
+    if (pressDrill(drill)) sfx.perfectBlock();
+    else sfx.footstep('water');
+  }
+
+  private updateLesson(dt: number) {
+    if (this.drill) {
+      const state = stepDrill(this.drill, dt, this.getMoveVector().x);
+      if (state !== 'on') this.endDrill(this.drill.kind, state === 'won');
+    }
+    if (getLessonStep(this.save, 'swim') !== 3) return;
+    if (!this.swimming || this.washed) {
+      if (this.floatsPassed.size) this.floatsPassed.clear();
+      return;
+    }
+    BUOYS.forEach((b, i) => {
+      if (this.floatsPassed.has(i) || Math.hypot(b.x - this.px, b.y - this.py) > 30) return;
+      this.floatsPassed.add(i);
+      sfx.pickup();
+      this.waterRings.push({ x: b.x, y: b.y, life: 1 });
+      if (this.floatsPassed.size < BUOYS.length) return;
+      this.floatsPassed.clear();
+      this.passLesson('swim', 4, this.tr('Good. Come here, one more thing.', 'Được đó. Lên đây, còn một bài nữa.'));
+    });
+  }
+
+  private endDrill(kind: DrillKind, won: boolean) {
+    this.drill = null;
+    if (!won) {
+      sfx.splash();
+      this.showToast(this.tr('Out of breath. Once more.', 'Hụt hơi rồi. Làm lại nhé.'), 'info');
+      this.pushHud();
+      return;
+    }
+    if (kind === 'breath') this.passLesson('swim', 3, this.tr('That will do. Now swim past the floats.', 'Vậy là được. Giờ bơi qua mấy cái phao đi.'));
+  }
+
+  private passLesson(skill: WaterSkill, step: number, word: string) {
+    this.save = setStep(this.save, skill, step);
+    sfx.synergy();
+    const teacher = this.npcs.find((n) => TEACHERS[n.id] === skill);
+    if (teacher && !teacher.asleep) this.npcSpeech[teacher.id] = { text: word, timer: 5 };
+    this.showToast(word, 'gold');
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  private drill: Drill | null = null;
+  private floatsPassed = new Set<number>();
+  private deepWarning = 0;
+  /** Ankle deep, on foot. */
+  private wading = false;
   private waterRings: Array<{ x: number; y: number; life: number }> = [];
   private swimming = false;
   private washed = false;
@@ -1996,6 +2155,7 @@ export class WildHearthEngine {
   }
 
   public teleportZone(zone: ZoneId) {
+    this.drill = null;
     this.dismount();
     this.fishingState = 'idle';
     this.doorFade = 1;
@@ -2537,7 +2697,7 @@ export class WildHearthEngine {
   }
 
   private performAttack() {
-    if (this.blocking || this.indoors || this.isBusySwimming()) return;
+    if (this.blocking || this.indoors || this.drill || this.isBusySwimming()) return;
     this.dismount();
     if (this.attackCooldown > 0) {
       if (this.attackCooldown <= 0.18) {
@@ -5309,6 +5469,7 @@ export class WildHearthEngine {
     }
 
     // Player movement
+    const from = { x: this.px, y: this.py };
     if (this.dashTimer > 0) {
       this.dashTimer -= dt;
       this.px += this.dashDx * 440 * dt;
@@ -5316,13 +5477,13 @@ export class WildHearthEngine {
       this.pMoveAmp = Math.max(0, this.pMoveAmp - dt * 5);
       if (this.riding) this.ram();
     } else {
-      const move = this.getMoveVector();
+      const move = this.drill ? { x: 0, y: 0 } : this.getMoveVector();
       const baseSpeed = this.save.weapon === 'bow' ? 231 : 210;
       const windSpeedMul = activeAura === 'aura_wind' ? 1 + Math.min(0.24, 0.12 * auraScale) : 1.0;
       const mealSpeedMul = 1 + (this.save.activeMealBuff?.speedPct ?? 0) / 100;
       const chill = this.chillTimer > 0 ? 0.62 : 1;
       const mount = this.riding ? this.getActivePet() : null;
-      const speed = (this.washed ? 0 : this.swimming ? 122 : this.blocking ? 105 : mount ? 210 * MOUNTS[mount.species].speed : baseSpeed) * windSpeedMul * mealSpeedMul * getStatBonus(this.save).speed * chill;
+      const speed = (this.washed ? 0 : this.swimming ? getSwimming(getWaterLevel(this.save, 'swim')).speed : this.blocking ? 105 : mount ? 210 * MOUNTS[mount.species].speed : baseSpeed) * windSpeedMul * mealSpeedMul * getStatBonus(this.save).speed * chill;
       this.px += move.x * speed * dt;
       this.py += move.y * speed * dt;
       if (move.x !== 0 || move.y !== 0) {
@@ -5340,6 +5501,7 @@ export class WildHearthEngine {
           sfx.footstep(
             onBridge || this.isOnLakeDock() || this.isNearBeachPier()
               ? 'wood'
+              : this.wading ? 'water'
               : cave
                 ? cave === 'frost' ? 'snow' : 'stone'
                 : onPlaza
@@ -5350,7 +5512,7 @@ export class WildHearthEngine {
           );
         }
         // Subtle sunlit footstep dust puffs while walking briskly
-        if (this.pMoveAmp > 0.65 && !this.swimming && Math.random() < dt * 7.5) {
+        if (this.pMoveAmp > 0.65 && !this.swimming && !this.wading && Math.random() < dt * 7.5) {
           this.spawnParticle(
             this.px + (Math.random() - 0.5) * 10,
             this.py + 12,
@@ -5380,6 +5542,8 @@ export class WildHearthEngine {
     this.px = Math.max(-276, Math.min(WORLD_WIDTH - 46, pCol.x));
     this.py = Math.min(WORLD_HEIGHT - 44, pCol.y);
     Object.assign(this, this.toHero(keepInValley(this.px, this.py, 15)));
+    if (!this.swimming) this.stayInShallows(from, dt);
+    this.updateLesson(dt);
 
     // Thin out any tree the hero is standing behind
     const fadeStep = Math.min(1, dt * 9);
@@ -6203,11 +6367,13 @@ export class WildHearthEngine {
     const activePet = this.getActivePet();
     const maxHp = this.getEffectiveMaxHp();
     const unlocked = getUnlockedSlots(this.save.level);
-    let hint: string | null = null;
+    let hint: string | null = this.getLessonHint();
     const door = this.indoors ? null : this.getDoorInHand();
     const npc = this.indoors || door ? null : this.getNearestNpc();
     const close = this.indoors || this.isNearPondBridge() ? null : this.getPlantInHand();
-    if (close) {
+    if (hint) {
+      // The lesson goes before whatever else is in reach
+    } else if (close) {
       hint = this.tr(`Pick ${FRUIT_META[close.fruit].name}`, `Hái ${localize(FRUIT_META[close.fruit].name, 'vi')}`);
     } else if (door) {
       hint = this.tr('Go inside', 'Vào nhà');
@@ -6299,9 +6465,10 @@ export class WildHearthEngine {
       gold: this.save.gold,
       dust: this.save.dust,
       potions: this.save.potions,
-      giftTo: this.getGiftTarget()?.name ?? null,
+      giftTo: (!this.drill && this.getGiftTarget()?.name) || null,
       tame: this.getTameHud(),
       swimming: this.swimming,
+      lessons: getLessonLines(this.save, curLang, this.floatsPassed.size),
       ride: this.riding ? 'down' : !this.indoors && this.getActivePet() && !whyNotRide(this.save, this.getActivePet()!) ? 'up' : null,
       orbKind: getRopeInHand(this.save),
       heartOrbs: countRopes(this.save, getRopeInHand(this.save)),
@@ -7315,6 +7482,8 @@ export class WildHearthEngine {
     if (this.swimming) {
       // A dive leaves only bubbles
       if (this.dashTimer <= 0) renderList.push({ y: this.py, draw: () => this.drawAfloat(ctx, this.px, this.py, 15, () => this.drawPlayer(ctx)) });
+    } else if (this.drill?.kind === 'breath') {
+      renderList.push({ y: this.py, draw: () => this.drawAfloat(ctx, this.px, this.py, 27, () => this.drawPlayer(ctx)) });
     } else if (!this.riding) {
       renderList.push({
         y: this.py,
@@ -7331,8 +7500,14 @@ export class WildHearthEngine {
       renderList.push({ y: d.y, draw: () => this.drawDrop(ctx, d) });
     }
 
+    if (getLessonStep(this.save, 'swim') === 3) {
+      BUOYS.forEach((b, i) => renderList.push({ y: b.y, draw: () => drawBuoy(ctx, b.x, b.y, this.elapsed + i, this.floatsPassed.has(i)) }));
+    }
+    if (getLessonStep(this.save, 'swim') === 4 && !this.save.baitBox) renderList.push({ y: BAIT_BOX.y, draw: () => drawBaitBox(ctx, BAIT_BOX.x, BAIT_BOX.y) });
+
     renderList.sort((a, b) => a.y - b.y);
     for (const item of renderList) item.draw();
+    if (this.drill) drawDrill(ctx, this.drill, this.px, this.py);
 
     // Gentle curling chimney smoke puffs + occasional warm hearth ember sparks at dusk
     if (isVisible(cottageX, cottageY - cottageH)) {
@@ -8496,6 +8671,14 @@ export class WildHearthEngine {
     }
 
     const speech = this.npcSpeech[npc.id];
+    if (!speech && isLessonDue(this.save, npc.id)) {
+      const by = y - height - (near ? 24 : 6) + Math.round(Math.sin(this.elapsed * 3.4) * 2);
+      ctx.fillStyle = '#2A170C';
+      ctx.fillRect(x - 4, by - 2, 8, 20);
+      ctx.fillStyle = '#FFD166';
+      ctx.fillRect(x - 2, by, 4, 9);
+      ctx.fillRect(x - 2, by + 12, 4, 4);
+    }
     if (!speech && !near) return;
     const text = speech ? speech.text : npc.name;
     ctx.save();

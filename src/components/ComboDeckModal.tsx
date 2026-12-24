@@ -7,9 +7,10 @@ import {
   findMergeCandidates, generateCard, getCardMilestoneBonus, getCardPowerMultiplier, getCardRerollCost, getCardSlotCooldown,
   getCardUpgradeCost, getNextTier, getUnlockedSlots, isPassiveCardAction, rollAffix,
 } from '../game/data';
+import { MAX_WATER_LEVEL, SKILL_NAMES, WATER_SKILLS, WHERE_TAUGHT, getPracticePart, getSkillEffect, getWaterLevel } from '../game/lessons';
 import { t } from '../game/i18n';
-import { CardActionId, CardTier, ComboCard, ControlMode, PassiveSkillId, PlayerSave } from '../game/types';
-import { CardSkillGlyph } from './CardArt';
+import { CardActionId, CardTier, ComboCard, ControlMode, PassiveSkillId, PlayerSave, WaterSkill } from '../game/types';
+import { CardSkillGlyph, WaterGlyph } from './CardArt';
 import { Chips, Detail, Panel, Price, Section, useNotice } from './Panel';
 
 interface ComboDeckModalProps {
@@ -45,7 +46,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
   const [open, setOpen] = useState(false);
   const [cardUid, setCardUid] = useState(preset[0] ?? save.cards[0]?.uid ?? '');
   const [show, setShow] = useState<'all' | 'fuse' | Kind>('all');
-  const [skillId, setSkillId] = useState<CardActionId>('sweep');
+  const [skillId, setSkillId] = useState<CardActionId | WaterSkill>('sweep');
   const [salvageUid, setSalvageUid] = useState<string | null>(null);
 
   const purse = { gold: save.gold, dust: save.dust };
@@ -467,6 +468,35 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
     );
   };
 
+  const renderWaterSkill = (id: WaterSkill) => {
+    const level = getWaterLevel(save, id);
+    return (
+      <>
+        <div className="flex items-start gap-3 panel-detail-head">
+          <span className="skill-frame"><WaterGlyph skill={id} /></span>
+          <div>
+            <h3 className="font-display text-2xl leading-none">{tr(...SKILL_NAMES[id])}</h3>
+            <p className="text-soft mt-1 text-sm">{tr('Always on, takes no slot', 'Luôn có tác dụng, không chiếm ô thẻ')}</p>
+          </div>
+        </div>
+        <p className="mt-3">{tr(...getSkillEffect(id, Math.max(1, level)))}</p>
+        {level === 0 ? (
+          <p className="text-soft mt-2 text-sm">{tr(...WHERE_TAUGHT[id])}</p>
+        ) : (
+          <>
+            <p className="mt-3 flex justify-between font-bold">
+              <span>{tr('Level', 'Cấp')} {level}</span>
+              <span className="text-soft tabular-nums">{level < MAX_WATER_LEVEL ? `${Math.floor(getPracticePart(save, id) * 100)}%` : tr('Highest level', 'Cấp tối đa')}</span>
+            </p>
+            <div className="hud-bar mt-1 h-3"><div className="h-full bg-[#4FA3A5]" style={{ width: `${getPracticePart(save, id) * 100}%` }} /></div>
+            <p className="text-soft mt-1 text-sm">{id === 'swim' ? tr('Swim more to level up.', 'Bơi nhiều thì lên cấp.') : tr('Run on water more to level up.', 'Chạy trên nước nhiều thì lên cấp.')}</p>
+            {level < MAX_WATER_LEVEL && <p className="mt-3 text-sm"><b>{tr('Next level', 'Cấp sau')}:</b> {tr(...getSkillEffect(id, level + 1))}</p>}
+          </>
+        )}
+      </>
+    );
+  };
+
   return (
     <Panel
       title={tr('Skill cards', 'Thẻ kỹ năng')}
@@ -545,6 +575,29 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
       {tab === 'skills' && (
         <div className="panel-split">
           <div className="min-w-0">
+            <Section title={tr('Learned from a teacher', 'Học từ sư phụ')}>
+              <div className="skill-grid">
+                {WATER_SKILLS.map((id) => {
+                  const level = getWaterLevel(save, id);
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`skill-card ${level ? '' : 'skill-card-off'}`}
+                      aria-pressed={skillId === id}
+                      onClick={() => {
+                        setSkillId(id);
+                        setOpen(true);
+                      }}
+                    >
+                      <span className="skill-card-art"><WaterGlyph skill={id} /></span>
+                      <b>{tr(...SKILL_NAMES[id])}</b>
+                      <span className="text-soft text-[13px]">{level ? tr(`Level ${level}`, `Cấp ${level}`) : tr('Not learned', 'Chưa học')}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </Section>
             {KINDS.map((k) => (
               <Section key={k} title={kindName[k]}>
                 <div className="skill-grid">
@@ -573,7 +626,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
             ))}
           </div>
           <Detail open={open} lang={lang} onClose={() => setOpen(false)}>
-            {renderSkill(skillId)}
+            {skillId === 'swim' || skillId === 'surf' ? renderWaterSkill(skillId) : renderSkill(skillId)}
           </Detail>
         </div>
       )}

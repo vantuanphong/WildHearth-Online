@@ -461,6 +461,11 @@ export function HudOverlay({
             </button>
           </div>
         )}
+        {!hud.tutorial && hud.lessons.length > 0 && (
+          <ul className={`hud-outline pl-1 text-[13px] font-semibold tabular-nums text-[#FFE082] ${touch ? 'mt-1 w-[150px]' : 'mt-3 space-y-0.5'}`}>
+            {hud.lessons.map((line) => <li key={line}>{line}</li>)}
+          </ul>
+        )}
         {!hud.tutorial && openQuests.length > 0 && (
           <ul className={`hud-outline pl-1 text-[13px] font-semibold tabular-nums ${touch ? 'mt-1 w-[136px]' : 'mt-3 space-y-0.5'}`}>
             {openQuests.map((q) => {

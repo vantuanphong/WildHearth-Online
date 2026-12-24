@@ -13,6 +13,7 @@ export type CardElement = 'wind' | 'earth' | 'nature' | 'spirit' | 'fire';
 
 export type CardRole = 'attack' | 'control' | 'mobility' | 'support' | 'aura' | 'passive';
 
+export type WaterSkill = 'swim' | 'surf';
 export type PassiveSkillId =
   | 'aura_ember'
   | 'aura_spring'
@@ -210,6 +211,11 @@ export interface PlayerSave {
   saddle?: boolean;
   /** Camp fires lit and chests opened in the northern valley. */
   camps?: string[];
+  /** How far the hero is with each water teacher, and seconds spent practising what they taught. */
+  lessons?: Partial<Record<WaterSkill, number>>;
+  practice?: Partial<Record<WaterSkill, number>>;
+  /** Carrying Finn's bait box. */
+  baitBox?: boolean;
   chests?: string[];
   seeds: Record<CropId, number>;
   harvested: Record<CropId, number>;
@@ -302,6 +308,8 @@ export interface LiveHudSnapshot {
   /** Set while the pet at the hero's side could carry them, or already does. */
   ride: 'up' | 'down' | null;
   swimming: boolean;
+  /** What the water teachers are waiting for. */
+  lessons: string[];
   /** The worn-out or tied monster in reach, and what it would be fed next. */
   tame: { name: string; tied: boolean; opening: boolean; food: { id: FoodId; count: number; liked: boolean } | null; choices: number; ropes: number; } | null;
   tutorial: TutorialStep | null;

@@ -1,4 +1,4 @@
-import { BossMaterialId, CardActionId, CookingRecipeId, CropId, FishId, WeaponType, WeatherType } from '../game/types';
+import { BossMaterialId, CardActionId, CookingRecipeId, CropId, FishId, WaterSkill, WeaponType, WeatherType } from '../game/types';
 
 export type PixelItemKind =
   | 'gold'
@@ -38,6 +38,10 @@ function Px({ x, y, w = 1, h = 1, fill }: { x: number; y: number; w?: number; h?
 /** The picture on a skill card; it fills whatever slot it is put in. */
 export function CardSkillGlyph({ actionId, className = '' }: { actionId: CardActionId; className?: string }) {
   return <img src={skillUrls[`../assets/skills/${actionId}.png`]} alt="" draggable={false} className={`item-art ${className}`} />;
+}
+
+export function WaterGlyph({ skill }: { skill: WaterSkill }) {
+  return <img src={skillUrls[`../assets/skills/water_${skill}.png`]} alt="" draggable={false} className="item-art" />;
 }
 
 export function WeaponGlyph({ weapon, className = '' }: { weapon: WeaponType | `relic_${WeaponType}`; className?: string }) {
