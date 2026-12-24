@@ -1,17 +1,25 @@
 import { ensureSpritesLoaded, getLoadedSprite, getLoadedTile, getTileRevision } from './assetLoader';
 import { sfx } from './audio';
+import { BEACH_BONFIRE, BUSHES, CAVERN_CRYSTALS, FROST_CRYSTALS, LANTERNS, PALM_TREES, SPAWN_POINTS, TREES } from './constants';
 import {
+  BOSS_MATERIAL_META,
   CARD_ACTIONS,
+  COOKING_RECIPES,
   COTTAGE_UPGRADES,
   CROP_META,
   ELEMENT_META,
   FISH_META,
+  MAX_WEAPON_LEVEL,
   MONSTER_META,
   PASSIVE_SKILLS,
+  PET_EVOLVED_META,
+  PET_EVOLUTION_REQUIREMENTS,
+  RELIC_WEAPONS,
   TOWN_NPCS,
   WEATHER_META,
   WEAPON_META,
   WORLD_HEIGHT,
+  WORLD_MIN_X,
   WORLD_WIDTH,
   createDailyQuests,
   createUid,
@@ -20,13 +28,19 @@ import {
   getCardMilestoneBonus,
   getCardPowerMultiplier,
   getCardSlotCooldown,
+  getDayPhase,
+  getEveningGlowValue,
   getFarmPlotPosition,
   getMaxHp,
   getMaxStamina,
   getUnlockedSlots,
+  getWeaponDamageBonus,
+  getWeaponUpgradeCost,
   getXpForNextLevel,
   isPassiveCardAction,
 } from './data';
+import { t } from './i18n';
+import { drawWorldMinimap } from './minimap';
 import {
   drawBenchPixel,
   drawBushPixel,
@@ -42,127 +56,45 @@ import {
   drawMarketStallPixel,
   drawTreePixel,
   drawWeaponOnHero,
-  getCobbleTile,
-  getGrassTile,
   getHeroSprite,
   getLanternHalo,
   getMonsterSprite,
   getNpcSprite,
 } from './sprites';
 import { writeSave } from './storage';
+import { getShorelineX, paintWorldGround } from './terrain';
 import {
   ActiveMonster,
+  BossMaterialId,
   CardElement,
   CaughtPet,
   ComboCard,
+  CookingRecipeId,
   CropId,
   DailyQuestKind,
   FishId,
   FloatingText,
+  LanguageCode,
   LiveHudSnapshot,
   MonsterSpecies,
   Particle,
   PassiveSkillId,
   PlayerSave,
   Projectile,
+  RelicWeaponId,
   SlashEffect,
   WeatherType,
   WeaponType,
   WorldDrop,
   ZoneId,
 } from './types';
+import { NightLightSource, drawWeatherAndLightingOverlay } from './weather';
 
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: LiveHudSnapshot) => void;
   onSaveChange: (save: PlayerSave) => void;
   onOpenModal: (modal: 'deck' | 'pets' | 'shop' | 'blacksmith' | 'farm' | 'quests') => void;
 }
-
-interface TreeProp {
-  x: number;
-  y: number;
-  kind: 'cherry' | 'pine' | 'oak' | 'autumn';
-}
-
-const TREES: TreeProp[] = [
-  // Town cherry blossoms & sunlit accents
-  { x: 110, y: 120, kind: 'cherry' },
-  { x: 370, y: 115, kind: 'cherry' },
-  { x: 605, y: 145, kind: 'cherry' },
-  { x: 96, y: 360, kind: 'cherry' },
-  { x: 580, y: 465, kind: 'cherry' },
-  // Farm borders (echoing concept art cherry + oak + warm autumn maple behind farm)
-  { x: 95, y: 690, kind: 'oak' },
-  { x: 108, y: 845, kind: 'cherry' },
-  { x: 616, y: 520, kind: 'autumn' },
-  { x: 550, y: 880, kind: 'cherry' },
-  // Forest pines, oaks & warm crimson/gold autumn maples
-  { x: 740, y: 115, kind: 'pine' },
-  { x: 830, y: 106, kind: 'autumn' },
-  { x: 920, y: 100, kind: 'pine' },
-  { x: 1035, y: 118, kind: 'autumn' },
-  { x: 1130, y: 112, kind: 'oak' },
-  { x: 1250, y: 126, kind: 'autumn' },
-  { x: 1360, y: 120, kind: 'pine' },
-  { x: 1480, y: 260, kind: 'pine' },
-  { x: 775, y: 420, kind: 'oak' },
-  { x: 915, y: 245, kind: 'autumn' },
-  { x: 1040, y: 350, kind: 'pine' },
-  { x: 1175, y: 440, kind: 'autumn' },
-  { x: 1290, y: 390, kind: 'pine' },
-  { x: 1465, y: 555, kind: 'pine' },
-  { x: 825, y: 740, kind: 'pine' },
-  { x: 1075, y: 690, kind: 'oak' },
-  { x: 1215, y: 695, kind: 'autumn' },
-  { x: 1320, y: 755, kind: 'pine' },
-  { x: 1465, y: 845, kind: 'pine' },
-  { x: 735, y: 875, kind: 'autumn' },
-  { x: 1170, y: 885, kind: 'pine' },
-];
-
-const LANTERNS = [
-  { x: 292, y: 315 },
-  { x: 452, y: 315 },
-  { x: 292, y: 430 },
-  { x: 452, y: 430 },
-  { x: 575, y: 345 },
-  { x: 695, y: 345 },
-  { x: 218, y: 560 },
-  { x: 536, y: 556 },
-];
-
-const BUSHES: Array<[number, number, boolean]> = [
-  [148, 255, true], [148, 435, false], [590, 260, true], [592, 425, true],
-  [252, 575, true], [516, 575, false], [715, 290, true], [720, 425, true],
-  [885, 310, false], [1160, 290, true], [1100, 445, false], [920, 620, true],
-];
-
-const SPAWN_POINTS: Array<{ x: number; y: number; species: MonsterSpecies[]; zone?: 'forest' | 'cavern' }> = [
-  { x: 830, y: 250, species: ['slime', 'mushroom'], zone: 'forest' },
-  { x: 960, y: 500, species: ['slime', 'fox'], zone: 'forest' },
-  { x: 1120, y: 245, species: ['mushroom', 'sheep'], zone: 'forest' },
-  { x: 1200, y: 545, species: ['fox', 'slime'], zone: 'forest' },
-  { x: 1365, y: 280, species: ['fox', 'golem'], zone: 'forest' },
-  { x: 1370, y: 645, species: ['sheep', 'mushroom'], zone: 'forest' },
-  { x: 960, y: 790, species: ['slime', 'sheep'], zone: 'forest' },
-  { x: 1235, y: 805, species: ['golem', 'fox'], zone: 'forest' },
-  // Hang Đá Lửa guardians (Cavern East Zone)
-  { x: 1690, y: 250, species: ['fox', 'golem'], zone: 'cavern' },
-  { x: 1715, y: 660, species: ['golem', 'mushroom'], zone: 'cavern' },
-  { x: 1990, y: 235, species: ['fox', 'golem'], zone: 'cavern' },
-];
-
-const CAVERN_CRYSTALS: Array<{ x: number; y: number; h: number; color: string; glow: string }> = [
-  { x: 1625, y: 170, h: 64, color: '#FF5C77', glow: '#FF8A9E' },
-  { x: 1795, y: 145, h: 72, color: '#FF8E42', glow: '#FFC185' },
-  { x: 1965, y: 140, h: 68, color: '#E04868', glow: '#FF8FA8' },
-  { x: 2090, y: 260, h: 78, color: '#FF6B4A', glow: '#FFB085' },
-  { x: 2095, y: 675, h: 74, color: '#D94885', glow: '#FF94C2' },
-  { x: 1630, y: 785, h: 66, color: '#FF7D4D', glow: '#FFC294' },
-  { x: 1850, y: 810, h: 70, color: '#E04868', glow: '#FF8FA8' },
-  { x: 1785, y: 390, h: 52, color: '#FF9E57', glow: '#FFD59E' },
-  { x: 2015, y: 540, h: 56, color: '#FF5C77', glow: '#FF9EB0' },
-];
 
 export class WildHearthEngine {
   private canvas: HTMLCanvasElement;
@@ -280,12 +212,25 @@ export class WildHearthEngine {
   private hoveredTarget: null | { kind: 'npc' | 'noticeboard' | 'cottage' | 'plot'; x: number; y: number; rx: number; ry: number } = null;
   private fishingState: 'idle' | 'waiting' | 'bite' = 'idle';
   private fishingTimer = 0;
+  private fishingReelCursor = 0.5;
+  private fishingReelDir = 1;
+  private fishingReelTarget = 0.5;
+  private fishingReelWidth = 0.22;
   private sleepFade = 0;
   private knockoutFade = 0;
   private bossRespawnTimer = 0;
   private bossSummonedPhase2 = false;
   private cavernBossRespawnTimer = 0;
   private cavernBossPhase2 = false;
+  private frostBossRespawnTimer = 0;
+  private frostBossPhase2 = false;
+  private nightMiniBossSpawnedNight = -1;
+  private relicHitCounter = 0;
+  private weatherShiftTimer = 58;
+  private prevWeather: WeatherType = 'sunny';
+  private weatherBlend = 1;
+  private weatherRippleTimer = 0;
+  private nightSpawnTimer = 8;
   private auraTickTimer = 0;
   private castHealUsed = 0;
   private heroEmote: null | { glyph: string; color: string; life: number; maxLife: number } = null;
@@ -421,6 +366,7 @@ export class WildHearthEngine {
     }
     this.spawnForestBoss();
     this.spawnCavernBoss();
+    this.spawnFrostBoss();
 
     ensureSpritesLoaded();
     this.bakeGround();
@@ -474,8 +420,7 @@ export class WildHearthEngine {
       this.lastSynergy = null;
       this.rhythmActive = false;
     }
-    const activePet = this.getActivePet();
-    const maxHp = getMaxHp(this.save.level, this.save.cottageLevel, activePet?.bonusHp ?? 0);
+    const maxHp = this.getEffectiveMaxHp();
     if (this.save.hp > maxHp) this.save.hp = maxHp;
     this.save.hp = Math.max(1, this.save.hp);
     writeSave(this.save);
@@ -531,9 +476,18 @@ export class WildHearthEngine {
     }
     this.spawnForestBoss();
     this.spawnCavernBoss();
+    this.spawnFrostBoss();
     this.bossRespawnTimer = 0;
     this.cavernBossRespawnTimer = 0;
     this.cavernBossPhase2 = false;
+    this.frostBossRespawnTimer = 0;
+    this.frostBossPhase2 = false;
+    this.nightMiniBossSpawnedNight = -1;
+    this.relicHitCounter = 0;
+    this.weatherShiftTimer = 58;
+    this.prevWeather = this.save.weather;
+    this.weatherBlend = 1;
+    this.nightSpawnTimer = 8;
     this.auraTickTimer = 0;
     this.fishingState = 'idle';
     this.dashGhosts = [];
@@ -547,7 +501,7 @@ export class WildHearthEngine {
     this.weaponGlowTimer = 0;
     this.rhythmActive = false;
     this.snapCamera();
-    this.showToast('Đã tạo hành trình mới!', 'good');
+    this.showToast('Started a brand new adventure!', 'good');
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -568,20 +522,19 @@ export class WildHearthEngine {
     const uid = preset[slotIndex];
     const card = this.save.cards.find((c) => c.uid === uid);
     if (!card) {
-      this.showToast(`Ô ${slotIndex + 1} chưa lắp thẻ`, 'warn');
+      this.showToast(`Slot ${slotIndex + 1} has no card equipped`, 'warn');
       return;
     }
     if (isPassiveCardAction(card.actionId)) {
-      this.showToast(`${CARD_ACTIONS[card.actionId].name} tự kích hoạt khi lắp vào bộ!`, 'info');
+      this.showToast(`${CARD_ACTIONS[card.actionId].name} activates automatically when equipped!`, 'info');
       return;
     }
     const cd = this.cardCooldowns.get(card.uid) ?? 0;
     if (cd > 0.08) {
-      // Allow crisp input buffer if card is almost ready
       if (cd <= 0.2) {
         this.bufferedAction = { type: 'card', slot: slotIndex, timer: 0.2 };
       } else {
-        this.showToast(`${CARD_ACTIONS[card.actionId].name} đang hồi (${cd.toFixed(1)}s)`, 'warn');
+        this.showToast(`${CARD_ACTIONS[card.actionId].name} cooling down (${cd.toFixed(1)}s)`, 'warn');
       }
       return;
     }
@@ -601,10 +554,9 @@ export class WildHearthEngine {
     }
     const maxStam = getMaxStamina(this.save.level);
     if (this.stamina < 16) {
-      this.showToast('Thiếu thể lực để lướt', 'warn');
+      this.showToast('Not enough stamina to dash', 'warn');
       return;
     }
-    // Defense-first cancel: dash cleanly cancels trailing attack recovery
     this.attackCooldown = Math.min(this.attackCooldown, 0.05);
     this.stamina = Math.max(0, this.stamina - 16);
     const move = this.getMoveVector();
@@ -624,7 +576,6 @@ export class WildHearthEngine {
     sfx.dash();
     const facingLeft = Math.cos(this.pFacing) < -0.15;
     this.dashGhosts.push({ x: this.px, y: this.py, facingLeft, key: 'heroAttack', life: 0.28, maxLife: 0.28 });
-    // Crisp directional kickback dust puffs + subtle wind streaks opposite dash vector
     const backX = -this.dashDx;
     const backY = -this.dashDy;
     for (let i = 0; i < 6; i += 1) {
@@ -657,7 +608,6 @@ export class WildHearthEngine {
   public setBlockingState(active: boolean) {
     if (active && !this.blocking) {
       this.blockStartTime = this.elapsed;
-      // Defense-first cancel: raising shield cuts attack recovery immediately
       this.attackCooldown = Math.min(this.attackCooldown, 0.04);
     }
     this.blocking = active;
@@ -666,14 +616,13 @@ export class WildHearthEngine {
   public triggerThrowHeartOrb() {
     if (this.orbCooldown > 0) return;
     if (this.save.heartOrbs <= 0) {
-      this.showToast('Hết Tinh Thể Tim — mua ở Cô Mây nhé!', 'warn');
+      this.showToast('Out of Heart Orbs — visit Mina’s shop!', 'warn');
       return;
     }
     this.save.heartOrbs -= 1;
     this.orbCooldown = 0.7;
     sfx.orbToss();
 
-    // Auto-aim nearest catchable monster inside 280px, else face cursor
     let target: ActiveMonster | null = null;
     let bestD = 290;
     for (const m of this.monsters) {
@@ -712,14 +661,13 @@ export class WildHearthEngine {
   }
 
   public triggerPotion() {
-    const activePet = this.getActivePet();
-    const maxHp = getMaxHp(this.save.level, this.save.cottageLevel, activePet?.bonusHp ?? 0);
+    const maxHp = this.getEffectiveMaxHp();
     if (this.save.hp >= maxHp) {
-      this.showToast('Máu đã đầy rồi!', 'info');
+      this.showToast('Health is already full!', 'info');
       return;
     }
     if (this.save.potions <= 0) {
-      this.showToast('Hết thuốc hồi máu!', 'warn');
+      this.showToast('Out of healing potions!', 'warn');
       return;
     }
     this.save.potions -= 1;
@@ -747,8 +695,92 @@ export class WildHearthEngine {
     const order: WeaponType[] = ['sword', 'bow', 'staff'];
     const idx = order.indexOf(this.save.weapon);
     this.save.weapon = order[(idx + 1) % order.length];
-    this.showToast(`Đổi vũ khí: ${WEAPON_META[this.save.weapon].name}`, 'info');
+    const lvl = this.save.weaponLevels?.[this.save.weapon] ?? 1;
+    this.showToast(`Swapped to ${WEAPON_META[this.save.weapon].name} (Lv.${lvl})`, 'info');
     sfx.pickup();
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  public cyclePet() {
+    if (this.save.pets.length <= 1) {
+      if (this.save.pets.length === 0) {
+        this.showToast('No pets yet — weaken monsters and press F!', 'info');
+      } else {
+        this.showToast(`${this.save.pets[0].nickname} is your only companion so far.`, 'info');
+      }
+      return;
+    }
+    const curIdx = this.save.pets.findIndex((p) => p.uid === this.save.activePetUid);
+    const nextPet = this.save.pets[(curIdx + 1) % this.save.pets.length];
+    this.save.activePetUid = nextPet.uid;
+    const maxHp = this.getEffectiveMaxHp();
+    this.save.hp = Math.min(maxHp, this.save.hp);
+    this.petEmote = { glyph: '♥', color: '#FF7AA8', life: 1.2, maxLife: 1.2 };
+    sfx.pickup();
+    this.showToast(`Active pet: ${nextPet.nickname} (Lv.${nextPet.level})`, 'good');
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  public upgradeWeapon(weapon: WeaponType) {
+    const levels = this.save.weaponLevels ?? { sword: 1, bow: 1, staff: 1 };
+    const current = levels[weapon] ?? 1;
+    if (current >= MAX_WEAPON_LEVEL) {
+      this.showToast(`${WEAPON_META[weapon].name} is already max level!`, 'info');
+      return;
+    }
+    const cost = getWeaponUpgradeCost(current);
+    if (this.save.gold < cost.gold || this.save.dust < cost.dust) {
+      this.showToast(`Need ${cost.gold}g & ${cost.dust} dust to forge.`, 'warn');
+      return;
+    }
+    this.save.gold -= cost.gold;
+    this.save.dust -= cost.dust;
+    this.save.weaponLevels = { ...levels, [weapon]: current + 1 };
+    sfx.upgrade();
+    this.heroEmote = { glyph: '★', color: '#FFE066', life: 1.4, maxLife: 1.4 };
+    this.showToast(`${WEAPON_META[weapon].name} upgraded to Lv.${current + 1}!`, 'gold');
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  public cookRecipe(recipeId: CookingRecipeId) {
+    const recipe = COOKING_RECIPES.find((r) => r.id === recipeId);
+    if (!recipe) return;
+    for (const [cropId, qty] of Object.entries(recipe.crops ?? {})) {
+      if ((this.save.harvested[cropId as CropId] ?? 0) < (qty ?? 0)) {
+        this.showToast(`Missing ${CROP_META[cropId as CropId].name} for ${recipe.name}.`, 'warn');
+        return;
+      }
+    }
+    for (const [fishId, qty] of Object.entries(recipe.fish ?? {})) {
+      if ((this.save.fishCaught[fishId as FishId] ?? 0) < (qty ?? 0)) {
+        this.showToast(`Missing ${FISH_META[fishId as FishId].name} for ${recipe.name}.`, 'warn');
+        return;
+      }
+    }
+    for (const [cropId, qty] of Object.entries(recipe.crops ?? {})) {
+      this.save.harvested[cropId as CropId] = Math.max(0, (this.save.harvested[cropId as CropId] ?? 0) - (qty ?? 0));
+    }
+    for (const [fishId, qty] of Object.entries(recipe.fish ?? {})) {
+      this.save.fishCaught[fishId as FishId] = Math.max(0, (this.save.fishCaught[fishId as FishId] ?? 0) - (qty ?? 0));
+    }
+    this.save.activeMealBuff = {
+      recipeId: recipe.id,
+      remainingSec: recipe.durationSec,
+      maxSec: recipe.durationSec,
+      dmgPct: recipe.dmgPct,
+      hpBonus: recipe.hpBonus,
+      catchBonus: recipe.catchBonus,
+      speedPct: recipe.speedPct,
+    };
+    const maxHp = this.getEffectiveMaxHp();
+    this.save.hp = Math.min(maxHp, this.save.hp + Math.round(maxHp * 0.35));
+    sfx.farmPop();
+    sfx.upgrade();
+    this.spawnText(this.px, this.py - 28, `${recipe.name}!`, '#FFD166', true);
+    this.showToast(`Ate ${recipe.name} · ${recipe.desc}`, 'gold');
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -760,27 +792,149 @@ export class WildHearthEngine {
     this.pushHud();
   }
 
+  public setLanguage(lang: LanguageCode) {
+    this.save.language = lang;
+    writeSave(this.save);
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  public evolvePet(petUid: string) {
+    const pet = this.save.pets.find((p) => p.uid === petUid);
+    if (!pet) return;
+    const currentStage = (pet.evolutionStage ?? 0) as 0 | 1 | 2;
+    const lang = this.save.language ?? 'en';
+    if (currentStage >= 2) {
+      this.showToast(t(lang, `${pet.nickname} is already at max evolution!`, `${pet.nickname} đã đạt cấp tiến hóa tối đa!`), 'info');
+      return;
+    }
+    const nextStage = (currentStage + 1) as 1 | 2;
+    const req = PET_EVOLUTION_REQUIREMENTS[nextStage];
+    if (pet.level < req.reqLevel || pet.bond < req.reqBond) {
+      this.showToast(
+        t(
+          lang,
+          `Need Lv.${req.reqLevel} & Bond ${req.reqBond} to evolve.`,
+          `Cần Lv.${req.reqLevel} & Thân thiết ${req.reqBond} để tiến hóa.`
+        ),
+        'warn'
+      );
+      return;
+    }
+    const evoMeta = PET_EVOLVED_META[pet.species];
+    pet.evolutionStage = nextStage;
+    pet.bonusDmg += req.bonusDmg;
+    pet.bonusHp += req.bonusHp;
+    pet.nickname = lang === 'vi' ? evoMeta.titlesVi[nextStage] : evoMeta.titles[nextStage];
+    const maxHp = this.getEffectiveMaxHp();
+    this.save.hp = Math.min(maxHp, this.save.hp + req.bonusHp);
+    sfx.levelUp();
+    this.heroEmote = { glyph: '★', color: req.auraColor, life: 1.6, maxLife: 1.6 };
+    this.petEmote = { glyph: '✦', color: req.auraColor, life: 2.0, maxLife: 2.0 };
+    for (let i = 0; i < 18; i += 1) {
+      const a = (i / 18) * Math.PI * 2;
+      this.spawnParticle(this.petX, this.petY - 6, Math.cos(a) * 95, Math.sin(a) * 65 - 20, req.auraColor, 5, 0.55, 'star', { glow: true });
+    }
+    this.showToast(
+      t(
+        lang,
+        `${pet.nickname} evolved to Stage ${nextStage + 1}! (+${req.bonusDmg} DMG, +${req.bonusHp} HP)`,
+        `${pet.nickname} tiến hóa Bậc ${nextStage + 1}! (+${req.bonusDmg} DMG, +${req.bonusHp} HP)`
+      ),
+      'gold'
+    );
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  public craftRelic(relicId: RelicWeaponId) {
+    const lang = this.save.language ?? 'en';
+    const meta = RELIC_WEAPONS[relicId];
+    if (!meta) return;
+    const unlocked = new Set(this.save.unlockedRelics ?? []);
+    if (unlocked.has(relicId)) {
+      this.equipRelic(meta.weapon, relicId);
+      return;
+    }
+    const mats = this.save.bossMaterials ?? { ember_core: 0, frost_core: 0, moonfang_shard: 0 };
+    if (this.save.gold < meta.goldCost) {
+      this.showToast(t(lang, `Need ${meta.goldCost}g to forge ${meta.name}.`, `Cần ${meta.goldCost}g để rèn ${meta.nameVi}.`), 'warn');
+      return;
+    }
+    for (const [mKey, reqQty] of Object.entries(meta.materials)) {
+      if ((mats[mKey as BossMaterialId] ?? 0) < (reqQty ?? 0)) {
+        const bm = BOSS_MATERIAL_META[mKey as BossMaterialId];
+        this.showToast(
+          t(lang, `Missing ${bm.name} (${bm.source}).`, `Thiếu ${bm.nameVi} (${bm.source}).`),
+          'warn'
+        );
+        return;
+      }
+    }
+    this.save.gold -= meta.goldCost;
+    const nextMats = { ...mats };
+    for (const [mKey, reqQty] of Object.entries(meta.materials)) {
+      const k = mKey as BossMaterialId;
+      nextMats[k] = Math.max(0, (nextMats[k] ?? 0) - (reqQty ?? 0));
+    }
+    this.save.bossMaterials = nextMats;
+    unlocked.add(relicId);
+    this.save.unlockedRelics = Array.from(unlocked);
+    const eq = { ...(this.save.equippedRelic ?? { sword: null, bow: null, staff: null }) };
+    eq[meta.weapon] = relicId;
+    this.save.equippedRelic = eq;
+    this.save.weapon = meta.weapon;
+    sfx.levelUp();
+    this.showToast(
+      t(lang, `Forged & equipped ${meta.name}!`, `Đã rèn và trang bị ${meta.nameVi}!`),
+      'gold'
+    );
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  public equipRelic(weapon: WeaponType, relicId: RelicWeaponId | null) {
+    const lang = this.save.language ?? 'en';
+    if (relicId && !(this.save.unlockedRelics ?? []).includes(relicId)) return;
+    const eq = { ...(this.save.equippedRelic ?? { sword: null, bow: null, staff: null }) };
+    eq[weapon] = relicId;
+    this.save.equippedRelic = eq;
+    if (relicId) this.save.weapon = weapon;
+    sfx.pickup();
+    if (relicId) {
+      const meta = RELIC_WEAPONS[relicId];
+      this.showToast(t(lang, `Equipped ${meta.name}`, `Đã trang bị ${meta.nameVi}`), 'good');
+    }
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  private getEquippedRelicId(): RelicWeaponId | null {
+    return this.save.equippedRelic?.[this.save.weapon] ?? null;
+  }
+
+  private isNearFrostSpringBridge(): boolean {
+    return Math.hypot(this.px - 1320, this.py - 1020) < 68;
+  }
+
   public triggerInteract() {
-    // 0. If currently fishing on the bridge, handle reel-in / cancel cleanly
     if (this.fishingState === 'bite') {
       this.completeFishingCatch();
       return;
     }
     if (this.fishingState === 'waiting') {
       this.fishingState = 'idle';
-      this.showToast('Kéo cần quá sớm — chờ phao nhún "!!" nhé!', 'info');
+      this.showToast('Pulled too early — wait for "!!" on the bobber!', 'info');
       return;
     }
-    // 0b. Start fishing when standing near the pond footbridge
     if (this.isNearPondBridge()) {
       this.fishingState = 'waiting';
       this.fishingTimer = 1.9 + Math.random() * 1.9;
       sfx.splash();
-      this.showToast('Đang thả câu... chờ phao rung "!!" rồi bấm E!', 'info');
+      this.showToast('Line cast... watch for "!!" and press E on the gold zone!', 'info');
       this.pushHud();
       return;
     }
-    // 1. Check NPCs
     for (const npc of TOWN_NPCS) {
       if (Math.hypot(npc.x - this.px, npc.y - this.py) < 76) {
         if (npc.id === 'merchant') this.callbacks.onOpenModal('shop');
@@ -789,7 +943,6 @@ export class WildHearthEngine {
         return;
       }
     }
-    // 2. Check farm plots
     const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
     let bestPlotIdx = -1;
     let bestD = 58;
@@ -805,17 +958,15 @@ export class WildHearthEngine {
       this.interactFarmPlot(bestPlotIdx);
       return;
     }
-    // 3. Check Village Noticeboard on plaza
     if (Math.hypot(204 - this.px, 314 - this.py) < 72) {
       this.callbacks.onOpenModal('quests');
       return;
     }
-    // 4. Check cottage door
     if (Math.hypot(136 - this.px, 720 - this.py) < 105) {
       this.callbacks.onOpenModal('shop');
       return;
     }
-    this.showToast('Lại gần ô đất, bảng nhiệm vụ, cầu gỗ hoặc NPC để tương tác (E)', 'info');
+    this.showToast('Step near a farm plot, notice board, pond bridge, or NPC (E)', 'info');
   }
 
   public sleepUntilMorning() {
@@ -833,7 +984,7 @@ export class WildHearthEngine {
     this.save.dust += q.rewardDust;
     this.save.heartOrbs += q.rewardOrbs;
     sfx.upgrade();
-    this.showToast(`Nhận thưởng nhiệm vụ: +${q.rewardGold}v, +${q.rewardDust} bụi, +${q.rewardOrbs}♥`, 'gold');
+    this.showToast(`Quest reward: +${q.rewardGold}g, +${q.rewardDust} dust, +${q.rewardOrbs}♥`, 'gold');
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -845,7 +996,7 @@ export class WildHearthEngine {
         q.progress = Math.min(q.target, q.progress + amount);
         changed = true;
         if (q.progress >= q.target) {
-          this.showToast(`Hoàn thành "${q.title}" — bấm nhận thưởng!`, 'good');
+          this.showToast(`Completed "${q.title}" — claim your reward!`, 'good');
           sfx.synergy();
         }
       }
@@ -853,37 +1004,96 @@ export class WildHearthEngine {
     if (changed) this.callbacks.onSaveChange({ ...this.save });
   }
 
+  private isNearBeachPier(): boolean {
+    return this.px <= -185 && this.px >= -295 && this.py >= 325 && this.py <= 390;
+  }
+
   private isNearPondBridge(): boolean {
-    return Math.hypot(this.px - 810, this.py - 518) < 62;
+    return Math.hypot(this.px - 810, this.py - 518) < 62 || this.isNearFrostSpringBridge() || this.isNearBeachPier();
   }
 
   private completeFishingCatch() {
     this.fishingState = 'idle';
+    const lang = this.save.language ?? 'en';
+    const inFrostSpring = this.isNearFrostSpringBridge();
+    const atBeachPier = this.isNearBeachPier();
+    const halfW = this.fishingReelWidth / 2;
+    const perfect = Math.abs(this.fishingReelCursor - this.fishingReelTarget) <= halfW;
     const roll = Math.random();
-    const id: FishId =
-      this.getEveningGlow() > 0.3 && roll < 0.34
-        ? 'moon_fish'
-        : roll < 0.22
-        ? 'koi_flower'
-        : roll < 0.42
-        ? 'forest_eel'
-        : 'golden_carp';
+    const weather = this.save.weather;
+    const isDark = this.getEveningGlow() > 0.3 || weather === 'fog';
+    const id: FishId = atBeachPier
+      ? perfect
+        ? roll < 0.68
+          ? 'coral_bream'
+          : 'moon_fish'
+        : roll < 0.52
+          ? 'coral_bream'
+          : roll < 0.8
+            ? 'koi_flower'
+            : 'golden_carp'
+      : inFrostSpring
+        ? perfect
+          ? roll < 0.72
+            ? 'frost_koi'
+            : 'moon_fish'
+          : roll < 0.48
+            ? 'frost_koi'
+            : roll < 0.78
+              ? 'moon_fish'
+              : 'golden_carp'
+        : perfect
+          ? isDark && roll < 0.55
+            ? 'moon_fish'
+            : roll < 0.45
+              ? 'koi_flower'
+              : weather === 'rain'
+                ? 'forest_eel'
+                : 'moon_fish'
+          : isDark && roll < 0.36
+            ? 'moon_fish'
+            : weather === 'rain' && roll < 0.56
+              ? 'forest_eel'
+              : roll < 0.22
+                ? 'koi_flower'
+                : roll < 0.42
+                  ? 'forest_eel'
+                  : 'golden_carp';
     const fish = FISH_META[id];
     this.save.fishCaught[id] = (this.save.fishCaught[id] ?? 0) + 1;
     const caughtFish = new Set(this.save.caughtFishSpecies ?? []);
     caughtFish.add(id);
     this.save.caughtFishSpecies = Array.from(caughtFish);
-    this.gainXp(18);
+    this.gainXp(perfect ? 30 : 18);
+    if (perfect) this.save.gold += 15;
     const activePet = this.getActivePet();
     if (activePet) {
-      activePet.bond = Math.min(100, activePet.bond + 4);
+      activePet.bond = Math.min(100, activePet.bond + (perfect ? 7 : 4));
     }
     this.heroEmote = { glyph: '★', color: '#FFE066', life: 1.3, maxLife: 1.3 };
     this.advanceQuest('catch_fish', 1);
     sfx.catchSuccess();
-    this.spawnText(this.px, this.py - 28, `Câu được ${fish.name}!`, fish.color, true);
-    for (let i = 0; i < 10; i += 1) {
-      this.spawnParticle(810, 560, (Math.random() - 0.5) * 90, -Math.random() * 80, '#B8ECFF', 4, 0.45);
+    this.spawnText(
+      this.px,
+      this.py - 28,
+      perfect
+        ? t(lang, `PERFECT! ${fish.name} (+15g)`, `HOÀN HẢO! ${fish.name} (+15g)`)
+        : t(lang, `Caught ${fish.name}!`, `Câu được ${fish.name}!`),
+      perfect ? '#FFD166' : fish.color,
+      true
+    );
+    const splashX = atBeachPier ? -326 : inFrostSpring ? 1320 : 810;
+    const splashY = atBeachPier ? 358 : inFrostSpring ? 1068 : 560;
+    for (let i = 0; i < (perfect ? 14 : 10); i += 1) {
+      this.spawnParticle(
+        splashX,
+        splashY,
+        (Math.random() - 0.5) * 90,
+        -Math.random() * 80,
+        perfect ? '#FFE066' : atBeachPier ? '#8CEEFF' : inFrostSpring ? '#7CE8FF' : '#B8ECFF',
+        4,
+        0.45
+      );
     }
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
@@ -891,24 +1101,27 @@ export class WildHearthEngine {
 
   private advanceToNextDay(fromSleep: boolean) {
     this.save.dayCount += 1;
-    this.save.timeOfDay = 0.24;
-    const weathers: WeatherType[] = ['sunny', 'sunny', 'autumn', 'rain'];
-    this.save.weather = weathers[Math.floor(Math.random() * weathers.length)];
+    // Wake at early dawn (0.14) so morning gradually brightens instead of snapping to full daylight!
+    this.save.timeOfDay = fromSleep ? 0.14 : 0.0;
+    const weathers: WeatherType[] = ['sunny', 'sunny', 'autumn', 'rain', 'snow', 'fog'];
+    const nextWeather = weathers[Math.floor(Math.random() * weathers.length)];
+    this.setWeather(nextWeather, false);
+    this.weatherShiftTimer = 55 + Math.random() * 30;
     this.save.dailyQuests = createDailyQuests(this.save.dayCount);
 
-    // Restore HP & Stamina + morning crop growth
-    const activePet = this.getActivePet();
-    const maxHp = getMaxHp(this.save.level, this.save.cottageLevel, activePet?.bonusHp ?? 0);
+    const maxHp = this.getEffectiveMaxHp();
     if (fromSleep) {
       this.save.hp = maxHp;
       this.stamina = getMaxStamina(this.save.level);
       this.save.gold += 25;
       this.save.heartOrbs += 1;
+      const wMeta = WEATHER_META[this.save.weather];
+      const sleepGrowBonus = Math.max(0.22, Math.min(0.65, 0.42 * wMeta.cropMul));
       const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
       for (let i = 0; i < unlockedPlots; i += 1) {
         const plot = this.save.plots[i];
         if (plot.cropId) {
-          plot.progress = Math.min(1, plot.progress + 0.45);
+          plot.progress = Math.min(1, plot.progress + sleepGrowBonus);
           if (this.save.weather === 'rain') plot.watered = true;
         }
       }
@@ -918,12 +1131,13 @@ export class WildHearthEngine {
       this.petY = 746;
       this.snapCamera();
       this.showToast(
-        `Ngày ${this.save.dayCount} · ${WEATHER_META[this.save.weather].label}! Quà sáng +25v, +1♥`,
+        `Day ${this.save.dayCount} · ${wMeta.label} (${wMeta.effectHint}) · +25g, +1♥`,
         'gold'
       );
     } else {
+      const wMeta = WEATHER_META[this.save.weather];
       this.showToast(
-        `Ngày ${this.save.dayCount} bắt đầu · ${WEATHER_META[this.save.weather].label}!`,
+        `Day ${this.save.dayCount} · ${wMeta.label} (${wMeta.effectHint})`,
         'info'
       );
     }
@@ -932,7 +1146,10 @@ export class WildHearthEngine {
   }
 
   public teleportZone(zone: ZoneId) {
-    if (zone === 'town') {
+    if (zone === 'beach') {
+      this.px = -105;
+      this.py = 358;
+    } else if (zone === 'town') {
       this.px = 372;
       this.py = 424;
     } else if (zone === 'farm') {
@@ -941,6 +1158,9 @@ export class WildHearthEngine {
     } else if (zone === 'cavern') {
       this.px = 1630;
       this.py = 365;
+    } else if (zone === 'frost_cavern') {
+      this.px = 1320;
+      this.py = 965;
     } else {
       this.px = 780;
       this.py = 385;
@@ -965,6 +1185,12 @@ export class WildHearthEngine {
 
   private getActivePet(): CaughtPet | null {
     return this.save.pets.find((p) => p.uid === this.save.activePetUid) ?? this.save.pets[0] ?? null;
+  }
+
+  private getEffectiveMaxHp(): number {
+    const activePet = this.getActivePet();
+    const mealHp = this.save.activeMealBuff?.hpBonus ?? 0;
+    return getMaxHp(this.save.level, this.save.cottageLevel, activePet?.bonusHp ?? 0, mealHp);
   }
 
   private getPassiveScale(card: ComboCard | null): number {
@@ -1020,6 +1246,8 @@ export class WildHearthEngine {
   }
 
   private getZone(): ZoneId {
+    if (this.px < 85) return 'beach';
+    if (this.px >= 1120 && this.py >= 865) return 'frost_cavern';
     if (this.px >= 1560) return 'cavern';
     if (this.px >= 660) return 'forest';
     if (this.py >= 520) return 'farm';
@@ -1044,7 +1272,7 @@ export class WildHearthEngine {
   private onKeyDown = (e: KeyboardEvent) => {
     if (this.paused) return;
     sfx.startAmbience();
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) {
       e.preventDefault();
     }
     this.keys.add(e.code);
@@ -1055,6 +1283,7 @@ export class WildHearthEngine {
     // Prevent key-repeat from spamming consumables, orbs, modals, or weapon swaps
     if (e.repeat) return;
     if (e.code === 'Space') this.triggerDash();
+    if (e.code === 'Tab') this.cyclePet();
     if (e.code === 'KeyF') this.triggerThrowHeartOrb();
     if (e.code === 'KeyE') this.triggerInteract();
     if (e.code === 'KeyQ') this.cycleWeapon();
@@ -1204,9 +1433,13 @@ export class WildHearthEngine {
   private snapCamera() {
     const viewW = this.canvas.width / this.camZoom;
     const viewH = this.canvas.height / this.camZoom;
-    const maxCamX = Math.max(0, WORLD_WIDTH - viewW);
+    const totalW = WORLD_WIDTH - WORLD_MIN_X;
+    const maxCamX = Math.max(WORLD_MIN_X, WORLD_WIDTH - viewW);
     const maxCamY = Math.max(0, WORLD_HEIGHT - viewH);
-    this.camX = maxCamX > 0 ? Math.max(0, Math.min(maxCamX, this.px - viewW / 2)) : (WORLD_WIDTH - viewW) / 2;
+    this.camX =
+      totalW > viewW
+        ? Math.max(WORLD_MIN_X, Math.min(maxCamX, this.px - viewW / 2))
+        : (WORLD_MIN_X + WORLD_WIDTH - viewW) / 2;
     this.camY = maxCamY > 0 ? Math.max(0, Math.min(maxCamY, this.py - viewH / 2)) : (WORLD_HEIGHT - viewH) / 2;
   }
 
@@ -1246,11 +1479,14 @@ export class WildHearthEngine {
 
   private bakeGround() {
     const off = document.createElement('canvas');
-    off.width = WORLD_WIDTH;
+    off.width = WORLD_WIDTH - WORLD_MIN_X;
     off.height = WORLD_HEIGHT;
     const gctx = off.getContext('2d')!;
     gctx.imageSmoothingEnabled = false;
-    this.drawGround(gctx);
+    gctx.save();
+    gctx.translate(-WORLD_MIN_X, 0);
+    paintWorldGround(gctx);
+    gctx.restore();
     this.groundCanvas = off;
     this.bakedTileRev = getTileRevision();
   }
@@ -1317,7 +1553,7 @@ export class WildHearthEngine {
       const order: CropId[] = ['moss_fruit', 'ember_flower', 'gold_shroom', 'moon_berry'];
       const chosen = order.find((id) => (this.save.seeds[id] ?? 0) > 0);
       if (!chosen) {
-        this.showToast('Hết hạt giống! Săn quái hoặc mua ở tiệm Cô Mây.', 'warn');
+        this.showToast('Out of seeds! Hunt monsters or buy more at Mina’s shop.', 'warn');
         return;
       }
       this.save.seeds[chosen] -= 1;
@@ -1325,7 +1561,7 @@ export class WildHearthEngine {
       plot.progress = 0.05;
       plot.watered = true;
       sfx.farmPop();
-      this.spawnText(pos.x, pos.y - 18, `Gieo ${CROP_META[chosen].name}`, '#9BF0BA');
+      this.spawnText(pos.x, pos.y - 18, `Planted ${CROP_META[chosen].name}`, '#9BF0BA');
       this.callbacks.onSaveChange({ ...this.save });
       return;
     }
@@ -1337,7 +1573,7 @@ export class WildHearthEngine {
       this.gainXp(14);
       sfx.pickup();
       this.spawnText(pos.x, pos.y - 22, `+1 ${crop.name}`, '#FFD166', true);
-      this.spawnText(pos.x, pos.y - 6, `+${crop.dustReward} bụi`, '#D39BFF');
+      this.spawnText(pos.x, pos.y - 6, `+${crop.dustReward} dust`, '#D39BFF');
       for (let i = 0; i < 8; i += 1) {
         this.spawnParticle(pos.x, pos.y - 4, (Math.random() - 0.5) * 90, -Math.random() * 80, crop.color, 5, 0.45);
       }
@@ -1352,13 +1588,12 @@ export class WildHearthEngine {
     if (!plot.watered) {
       plot.watered = true;
       sfx.farmPop();
-      this.spawnText(pos.x, pos.y - 18, 'Đã tưới nước', '#7EC4FF');
+      this.spawnText(pos.x, pos.y - 18, 'Watered!', '#7EC4FF');
       this.callbacks.onSaveChange({ ...this.save });
     } else {
-      // Gentle boost when watering already-watered crop manually
       plot.progress = Math.min(1, plot.progress + 0.14);
       sfx.farmPop();
-      this.spawnText(pos.x, pos.y - 18, 'Chăm bón +14%', '#9BF0BA');
+      this.spawnText(pos.x, pos.y - 18, 'Tended +14%', '#9BF0BA');
       this.callbacks.onSaveChange({ ...this.save });
     }
   }
@@ -1413,7 +1648,7 @@ export class WildHearthEngine {
       // All equipped cards on cooldown or low stamina: crisp free basic swing so player is never stuck!
       if (this.lowStamWarnCd <= 0 && equippedCards.some((e) => (this.cardCooldowns.get(e.card.uid) ?? 0) <= 0)) {
         this.lowStamWarnCd = 1.1;
-        this.spawnText(this.px, this.py - 32, 'Hồi thể lực!', '#9ECBFF');
+        this.spawnText(this.px, this.py - 32, 'Low stamina!', '#9ECBFF');
       }
       const basic: ComboCard = {
         uid: 'basic',
@@ -1432,10 +1667,10 @@ export class WildHearthEngine {
       if (phase >= 0.58 && phase <= 0.94) {
         rhythmMul = 1.32;
         this.stamina = Math.min(getMaxStamina(this.save.level), this.stamina + 16);
-        this.spawnText(this.px, this.py - 38, 'NHỊP CHUẨN +32%!', '#FFD166', true);
+        this.spawnText(this.px, this.py - 38, 'PERFECT BEAT +32%!', '#FFD166', true);
         sfx.synergy();
       } else if (phase < 0.48) {
-        this.spawnText(this.px, this.py - 28, 'Hơi sớm', '#E5D4B2');
+        this.spawnText(this.px, this.py - 28, 'Early', '#E5D4B2');
       }
     }
 
@@ -1453,10 +1688,10 @@ export class WildHearthEngine {
     const weaponMeta = WEAPON_META[this.save.weapon];
     const activePet = this.getActivePet();
 
-    // Aggregate affixes on this card
-    let dmgPct = 0;
+    // Aggregate affixes on this card (+ active cooking meal buffs)
+    let dmgPct = this.save.activeMealBuff?.dmgPct ?? 0;
     let critPct = 10;
-    let speedPct = 0;
+    let speedPct = this.save.activeMealBuff?.speedPct ?? 0;
     let lifesteal = 0;
     let seedDrop = 0;
     let staminaGain = 0;
@@ -1471,13 +1706,12 @@ export class WildHearthEngine {
       else if (af.type === 'area_pct') areaPct += af.value;
     }
 
-    // Pre-compute visual tier rank so reactions and casts share the same shockwave/scorch intensity
     const isBasicSwing = card.uid === 'basic';
     const minStamRequired = isBasicSwing ? 0 : meta.staminaCost * 0.55;
     if (!isBasicSwing && this.stamina < minStamRequired) {
       if (this.lowStamWarnCd <= 0) {
         this.lowStamWarnCd = 0.85;
-        this.spawnText(this.px, this.py - 32, 'Thiếu thể lực!', '#9ECBFF');
+        this.spawnText(this.px, this.py - 32, 'Low stamina!', '#9ECBFF');
       }
       return;
     }
@@ -1512,12 +1746,16 @@ export class WildHearthEngine {
       parryMul = 1.5;
       critPct += 35;
       this.parryBuffTimer = 0;
-      this.spawnText(this.px, this.py - 34, 'PHẢN CÔNG +50%!', '#FFE066', true);
+      this.spawnText(this.px, this.py - 34, 'PARRY +50%!', '#FFE066', true);
     }
 
     const levelScale = 1 + (this.save.level - 1) * 0.12;
+    const weaponLevelBonus = getWeaponDamageBonus(this.save.weaponLevels?.[this.save.weapon] ?? 1);
+    const equippedRelicId = this.getEquippedRelicId();
+    const relicMeta = equippedRelicId ? RELIC_WEAPONS[equippedRelicId] : null;
+    if (relicMeta) critPct += relicMeta.critBonus;
     const baseDmg =
-      (weaponMeta.baseDmg + (activePet?.bonusDmg ?? 0)) *
+      (weaponMeta.baseDmg + weaponLevelBonus + (relicMeta?.dmgBonus ?? 0) + (activePet?.bonusDmg ?? 0)) *
       levelScale *
       meta.dmgMul *
       getCardPowerMultiplier(card) *
@@ -1649,7 +1887,7 @@ export class WildHearthEngine {
       const startY = this.py;
       const dir = w === 'bow' ? -1 : 1;
       const dist = w === 'bow' ? 42 : 54;
-      this.px = Math.max(48, Math.min(WORLD_WIDTH - 48, this.px + Math.cos(angle) * dist * dir));
+      this.px = Math.max(WORLD_MIN_X + 260, Math.min(WORLD_WIDTH - 48, this.px + Math.cos(angle) * dist * dir));
       this.py = Math.max(60, Math.min(WORLD_HEIGHT - 48, this.py + Math.sin(angle) * dist * dir));
       const fixed = this.resolveWorldCollisions(this.px, this.py, 15, false);
       this.px = fixed.x;
@@ -1723,7 +1961,7 @@ export class WildHearthEngine {
       const cursorDist = Math.hypot(worldX - this.px, worldY - this.py);
       const maxSlamDist = w === 'sword' ? 82 : w === 'bow' ? 195 : 175;
       const slamDist = Math.max(36, Math.min(maxSlamDist, cursorDist));
-      const slamX = Math.max(48, Math.min(WORLD_WIDTH - 48, this.px + Math.cos(angle) * slamDist));
+      const slamX = Math.max(WORLD_MIN_X + 260, Math.min(WORLD_WIDTH - 48, this.px + Math.cos(angle) * slamDist));
       const slamY = Math.max(60, Math.min(WORLD_HEIGHT - 48, this.py + Math.sin(angle) * slamDist));
       const delay = 0.12;
       this.pendingSlams.push({
@@ -1986,25 +2224,45 @@ export class WildHearthEngine {
     status?: 'stun' | 'slow' | 'burn',
     element?: CardElement
   ) {
-    // Real aura-based Elemental Reaction: ONLY triggers when hitting a marked enemy!
+    // Real aura-based Elemental Reaction + Elemental Weakness/Resistance + Relic passives
+    const lang = this.save.language ?? 'en';
+    const equippedRelicId = this.getEquippedRelicId();
     let effDmg = baseDmg;
     let effCrit = critPct;
     if (element) {
+      if (m.weakElement === element) {
+        effDmg *= 1.5;
+        this.spawnText(m.x, m.y - 34, t(lang, 'WEAK!', 'YẾU!'), '#7CE8FF', true);
+      } else if (m.resistElement === element) {
+        effDmg *= 0.65;
+        this.spawnText(m.x, m.y - 34, t(lang, 'RESIST', 'KHÁNG'), '#C4B7B0');
+      }
       const reaction = m.elementMark ? findElementReaction(m.elementMark, element) : null;
       if (reaction) {
-        effDmg *= reaction.dmgMul;
+        const staffBonus = equippedRelicId === 'storm_staff' ? 1.18 : 1.0;
+        effDmg *= reaction.dmgMul * staffBonus;
         effCrit += reaction.critBonus;
         m.elementMark = null;
         m.elementMarkTimer = 0;
         this.lastSynergy = reaction.bonusText;
-        this.spawnText(m.x, m.y - 42, reaction.bonusText, reaction.color, true);
+        this.spawnText(m.x, m.y - 44, reaction.bonusText, reaction.color, true);
         this.triggerEnvImpact(m.x, m.y, 76, reaction.impactKind, hitAngle, 2, element);
         this.pushLight(m.x, m.y, 128, reaction.color, 0.45, 0.38);
         sfx.elementReaction();
       } else {
         m.elementMark = element;
-        m.elementMarkTimer = 5.5;
+        m.elementMarkTimer = equippedRelicId === 'storm_staff' ? 7.5 : 5.5;
       }
+    }
+
+    // Relic weapon combat passives
+    if (equippedRelicId === 'ember_blade') {
+      this.relicHitCounter += 1;
+      if (this.relicHitCounter % 3 === 0) {
+        status = 'burn';
+      }
+    } else if (equippedRelicId === 'glacier_bow') {
+      m.slowTimer = 2.6;
     }
 
     const flowCard = this.getEquippedPassiveCard('pas_combo_flow');
@@ -2043,19 +2301,20 @@ export class WildHearthEngine {
     if (status === 'stun' && m.state !== 'stunned') {
       m.state = 'stunned';
       m.stateTimer = 0.85;
-      this.spawnText(m.x, m.y - 36, 'CHOÁNG!', '#FFE066');
+      this.spawnText(m.x, m.y - 36, 'STUN!', '#FFE066');
     } else if (status === 'slow') {
       m.state = 'recover';
       m.stateTimer = 0.7;
-      this.spawnText(m.x, m.y - 36, 'TRÓI CHÂN', '#84D98E');
+      m.slowTimer = 2.5;
+      this.spawnText(m.x, m.y - 36, 'ROOTED', '#84D98E');
     } else if (status === 'burn') {
       m.burnTimer = this.save.weather === 'rain' ? 2.2 : 4.2;
       m.burnTick = 0.55;
-      this.spawnText(m.x, m.y - 36, 'CHÁY!', '#FF8A4C');
+      this.spawnText(m.x, m.y - 36, 'BURN!', '#FF8A4C');
     }
 
     if (lifesteal > 0 && this.castHealUsed < lifesteal) {
-      const maxHp = getMaxHp(this.save.level, this.save.cottageLevel, this.getActivePet()?.bonusHp ?? 0);
+      const maxHp = this.getEffectiveMaxHp();
       const healNow = Math.min(lifesteal, Math.max(0, Math.round(lifesteal * 1.4) - this.castHealUsed));
       if (healNow > 0) {
         this.save.hp = Math.min(maxHp, this.save.hp + healNow);
@@ -2065,7 +2324,6 @@ export class WildHearthEngine {
 
     sfx.hit(isCrit, this.hitCombo, knockback >= 170);
     this.spawnText(m.x + (Math.random() - 0.5) * 14, m.y - 20, `${dmg}${isCrit ? '!' : ''}`, isCrit ? '#FFD166' : '#FFFFFF', isCrit);
-    // Crisp directional impact spark cone aligned to blow angle + crit diamond flash
     const sparkCount = isCrit ? 9 : 5;
     for (let i = 0; i < sparkCount; i += 1) {
       const spread = (Math.random() - 0.5) * (isCrit ? 1.5 : 1.05);
@@ -2094,19 +2352,26 @@ export class WildHearthEngine {
 
   private handleMonsterDefeated(m: ActiveMonster, seedDropBonus = 0) {
     const meta = MONSTER_META[m.species];
+    const lang = this.save.language ?? 'en';
     const eveningBoost = this.getEveningGlow() > 0.4 ? 1.5 : 1.0;
     this.save.monstersDefeated += 1;
     this.advanceQuest('defeat_monsters', 1);
     if (m.boss) {
       const isCavern = m.bossId === 'cavern';
+      const isFrost = m.bossId === 'frost';
+      const isNightAlpha = m.bossId === 'night_alpha';
       const luckyCard = this.getEquippedPassiveCard('pas_lucky_harvest');
       const luckyMul = luckyCard ? 1 + Math.min(0.4, 0.18 * this.getPassiveScale(luckyCard)) : 1.0;
       if (isCavern) {
         this.save.cavernBossDefeats = (this.save.cavernBossDefeats ?? 0) + 1;
+      } else if (isFrost) {
+        this.save.frostBossDefeats = (this.save.frostBossDefeats ?? 0) + 1;
+      } else if (isNightAlpha) {
+        this.save.nightMiniBossDefeats = (this.save.nightMiniBossDefeats ?? 0) + 1;
       } else {
         this.save.bossDefeats += 1;
       }
-      this.gainXp(Math.round(meta.xp * (isCavern ? 5.2 : 3.8)));
+      this.gainXp(Math.round(meta.xp * (isFrost ? 5.6 : isCavern ? 5.2 : isNightAlpha ? 4.4 : 3.8)));
       this.drops.push({
         id: this.entityId++,
         x: m.x,
@@ -2114,7 +2379,7 @@ export class WildHearthEngine {
         vx: (Math.random() - 0.5) * 90,
         vy: -55,
         kind: 'gold',
-        value: Math.round((isCavern ? 240 : 140) * luckyMul),
+        value: Math.round((isFrost ? 270 : isCavern ? 240 : isNightAlpha ? 185 : 140) * luckyMul),
         age: 0,
       });
       this.drops.push({
@@ -2124,7 +2389,7 @@ export class WildHearthEngine {
         vx: (Math.random() - 0.5) * 100,
         vy: -60,
         kind: 'dust',
-        value: Math.round((isCavern ? 85 : 45) * luckyMul),
+        value: Math.round((isFrost ? 95 : isCavern ? 85 : isNightAlpha ? 68 : 45) * luckyMul),
         age: 0,
       });
       this.drops.push({
@@ -2134,7 +2399,7 @@ export class WildHearthEngine {
         vx: (Math.random() - 0.5) * 110,
         vy: -70,
         kind: 'card',
-        card: generateCard(undefined, Math.random() < (isCavern ? 0.38 : 0.22) ? 'legend' : 'epic'),
+        card: generateCard(undefined, Math.random() < (isCavern || isFrost ? 0.42 : 0.25) ? 'legend' : 'epic'),
         age: 0,
       });
       this.drops.push({
@@ -2146,10 +2411,55 @@ export class WildHearthEngine {
         kind: 'heart_orb',
         age: 0,
       });
+      // Guaranteed boss material drop (forest boss has 35% chance for moonfang shard)
+      const matDrop: BossMaterialId | null = isCavern
+        ? 'ember_core'
+        : isFrost
+          ? 'frost_core'
+          : isNightAlpha
+            ? 'moonfang_shard'
+            : Math.random() < 0.35
+              ? 'moonfang_shard'
+              : null;
+      if (matDrop) {
+        this.drops.push({
+          id: this.entityId++,
+          x: m.x + 12,
+          y: m.y,
+          vx: (Math.random() - 0.5) * 95,
+          vy: -68,
+          kind: 'boss_material',
+          materialId: matDrop,
+          age: 0,
+        });
+      }
+      // Chance to drop a locked Relic weapon straight from Cavern / Frost Bosses!
+      const unlocked = new Set(this.save.unlockedRelics ?? []);
+      const relicPool: RelicWeaponId[] = isCavern
+        ? ['ember_blade']
+        : isFrost
+          ? ['glacier_bow', 'storm_staff']
+          : [];
+      const dropCandidate = relicPool.find((r) => !unlocked.has(r));
+      if (dropCandidate && Math.random() < 0.24) {
+        this.drops.push({
+          id: this.entityId++,
+          x: m.x - 12,
+          y: m.y,
+          vx: (Math.random() - 0.5) * 90,
+          vy: -82,
+          kind: 'relic',
+          relicId: dropCandidate,
+          age: 0,
+        });
+      }
       if (isCavern) {
         this.cavernBossRespawnTimer = 120;
         this.cavernBossPhase2 = false;
-      } else {
+      } else if (isFrost) {
+        this.frostBossRespawnTimer = 125;
+        this.frostBossPhase2 = false;
+      } else if (!isNightAlpha) {
         this.bossRespawnTimer = 105;
         this.bossSummonedPhase2 = false;
       }
@@ -2158,8 +2468,12 @@ export class WildHearthEngine {
       this.triggerEnvImpact(m.x, m.y, 130, isCavern ? 'fire' : 'crack', 0);
       this.showToast(
         isCavern
-          ? 'Hạ gục Hỏa Giáp Cự Thú! Rớt kho báu & thẻ Huyền Thoại!'
-          : 'Hạ gục Cổ Thụ Golem Vương! Rớt thẻ Cực Phẩm/Huyền Thoại!',
+          ? t(lang, 'Defeated Emberclaw Behemoth! Ember Core dropped!', 'Hạ Emberclaw Behemoth! Rơi Lõi Hỏa Diệm!')
+          : isFrost
+            ? t(lang, 'Defeated Glacier Warden! Frost Core dropped!', 'Hạ Glacier Warden! Rơi Lõi Băng Tâm!')
+            : isNightAlpha
+              ? t(lang, 'Defeated Moonfang Alpha! Moonfang Shard dropped!', 'Hạ Moonfang Alpha! Rơi Mảnh Nanh Trăng!')
+              : t(lang, 'Defeated Elder Moss Golem! Epic/Legend loot dropped!', 'Hạ Elder Moss Golem! Rơi thẻ Sử Thi/Huyền Thoại!'),
         'gold'
       );
       this.triggerShake(9, 0.4);
@@ -2248,9 +2562,10 @@ export class WildHearthEngine {
     const idx = this.monsters.indexOf(m);
     if (idx >= 0) this.monsters.splice(idx, 1);
 
-    // Schedule respawn
+    // Schedule respawn (accelerated at night / rain / fog!)
     const slot = SPAWN_POINTS.findIndex((sp) => Math.hypot(sp.x - m.homeX, sp.y - m.homeY) < 40);
-    if (slot >= 0) this.spawnCooldowns[slot] = 6.5;
+    const spawnMul = WEATHER_META[this.save.weather].spawnRateMul * getDayPhase(this.save.timeOfDay).spawnRateMul;
+    if (slot >= 0) this.spawnCooldowns[slot] = Math.max(3.2, 6.5 / spawnMul);
 
     this.callbacks.onSaveChange({ ...this.save });
   }
@@ -2258,7 +2573,7 @@ export class WildHearthEngine {
   private attemptCapture(m: ActiveMonster) {
     const ratio = m.hp / m.maxHp;
     if (ratio > 0.45) {
-      this.spawnText(m.x, m.y - 26, 'Còn khỏe quá!', '#FF9EC6');
+      this.spawnText(m.x, m.y - 26, 'Still too strong!', '#FF9EC6');
       sfx.catchFail();
       return;
     }
@@ -2278,7 +2593,8 @@ export class WildHearthEngine {
     const bowCatchBonus = this.save.weapon === 'bow' ? 10 : 0;
     const luckyCard = this.getEquippedPassiveCard('pas_lucky_harvest');
     const luckyCatchBonus = luckyCard ? Math.min(20, Math.round(9 * this.getPassiveScale(luckyCard))) : 0;
-    const chance = Math.min(0.95, (1 - ratio) * 1.1 + (bonus + bowCatchBonus + luckyCatchBonus) / 100);
+    const mealCatchBonus = this.save.activeMealBuff?.catchBonus ?? 0;
+    const chance = Math.min(0.95, (1 - ratio) * 1.1 + (bonus + bowCatchBonus + luckyCatchBonus + mealCatchBonus) / 100);
     if (Math.random() < chance) {
       const meta = MONSTER_META[m.species];
       const pet: CaughtPet = {
@@ -2299,8 +2615,8 @@ export class WildHearthEngine {
       this.heroEmote = { glyph: '♥', color: '#FF7AA8', life: 1.6, maxLife: 1.6 };
       this.gainXp(40);
       sfx.catchSuccess();
-      this.showToast(`Thu phục thành công ${meta.name}!`, 'gold');
-      this.spawnText(m.x, m.y - 34, `BẮT ĐƯỢC ${meta.name.toUpperCase()}!`, '#FF9EC6', true);
+      this.showToast(`Tamed ${meta.name}!`, 'gold');
+      this.spawnText(m.x, m.y - 34, `TAMED ${meta.name.toUpperCase()}!`, '#FF9EC6', true);
       for (let i = 0; i < 14; i += 1) {
         this.spawnParticle(m.x, m.y, (Math.random() - 0.5) * 120, -40 - Math.random() * 80, '#FF7DA8', 7, 0.75, 'heart');
       }
@@ -2308,13 +2624,14 @@ export class WildHearthEngine {
       const idx = this.monsters.indexOf(m);
       if (idx >= 0) this.monsters.splice(idx, 1);
       const slot = SPAWN_POINTS.findIndex((sp) => Math.hypot(sp.x - m.homeX, sp.y - m.homeY) < 40);
-      if (slot >= 0) this.spawnCooldowns[slot] = 7.5;
+      const spawnMul = WEATHER_META[this.save.weather].spawnRateMul * getDayPhase(this.save.timeOfDay).spawnRateMul;
+      if (slot >= 0) this.spawnCooldowns[slot] = Math.max(3.6, 7.5 / spawnMul);
       this.callbacks.onSaveChange({ ...this.save });
     } else {
       m.state = 'stunned';
       m.stateTimer = 0.65;
       sfx.catchFail();
-      this.spawnText(m.x, m.y - 28, 'Hụt rồi, đánh yếu thêm!', '#FFB3C6');
+      this.spawnText(m.x, m.y - 28, 'Missed — weaken it more!', '#FFB3C6');
     }
   }
 
@@ -2326,27 +2643,79 @@ export class WildHearthEngine {
       const oldSlots = getUnlockedSlots(this.save.level);
       this.save.level += 1;
       const newSlots = getUnlockedSlots(this.save.level);
-      const maxHp = getMaxHp(this.save.level, this.save.cottageLevel, this.getActivePet()?.bonusHp ?? 0);
+      const maxHp = this.getEffectiveMaxHp();
       this.save.hp = maxHp;
       this.heroEmote = { glyph: '★', color: '#FFE066', life: 1.8, maxLife: 1.8 };
       sfx.levelUp();
       if (newSlots > oldSlots) {
-        this.showToast(`Lên cấp ${this.save.level}! Mở thêm Ô Combo ${newSlots}/10`, 'gold');
+        this.showToast(`Level ${this.save.level}! Unlocked Combo Slot ${newSlots}/10`, 'gold');
       } else {
-        this.showToast(`Lên cấp ${this.save.level}!`, 'gold');
+        this.showToast(`Level ${this.save.level}!`, 'gold');
       }
-      this.spawnText(this.px, this.py - 36, `LÊN CẤP ${this.save.level}!`, '#FFD166', true);
+      this.spawnText(this.px, this.py - 36, `LEVEL ${this.save.level}!`, '#FFD166', true);
       needed = getXpForNextLevel(this.save.level);
     }
   }
 
+  private setWeather(next: WeatherType, notify: boolean) {
+    if (this.save.weather === next) return;
+    this.prevWeather = this.save.weather;
+    this.save.weather = next;
+    this.weatherBlend = 0;
+    if (notify) {
+      const meta = WEATHER_META[next];
+      this.showToast(`Weather shifted to ${meta.label} · ${meta.effectHint}`, 'info');
+      this.callbacks.onSaveChange({ ...this.save });
+    }
+  }
+
+  private pickSpeciesForConditions(baseList: MonsterSpecies[], isCavern: boolean): MonsterSpecies {
+    const phase = getDayPhase(this.save.timeOfDay);
+    const weather = this.save.weather;
+    const weighted: Array<{ species: MonsterSpecies; weight: number }> = [];
+    const pool = new Set<MonsterSpecies>(baseList);
+    if (!isCavern) {
+      if (weather === 'snow') {
+        pool.add('sheep');
+        pool.add('golem');
+      } else if (weather === 'rain') {
+        pool.add('slime');
+        pool.add('mushroom');
+      } else if (weather === 'fog' || phase.isNight) {
+        pool.add('fox');
+        pool.add('mushroom');
+        if (phase.isNight) pool.add('golem');
+      }
+    }
+    pool.forEach((sp) => {
+      let w = baseList.includes(sp) ? 1.0 : 0.45;
+      if (weather === 'snow' && (sp === 'sheep' || sp === 'golem')) w *= 1.8;
+      if (weather === 'rain' && (sp === 'slime' || sp === 'mushroom')) w *= 1.75;
+      if (weather === 'fog' && (sp === 'fox' || sp === 'mushroom')) w *= 1.65;
+      if (phase.isNight && (sp === 'fox' || sp === 'golem')) w *= 1.55;
+      weighted.push({ species: sp, weight: w });
+    });
+    const total = weighted.reduce((acc, e) => acc + e.weight, 0);
+    let r = Math.random() * total;
+    for (const entry of weighted) {
+      r -= entry.weight;
+      if (r <= 0) return entry.species;
+    }
+    return baseList[0];
+  }
+
   private spawnMonsterAtSlot(slotIndex: number) {
     const sp = SPAWN_POINTS[slotIndex];
-    const species = sp.species[Math.floor(Math.random() * sp.species.length)];
+    const phase = getDayPhase(this.save.timeOfDay);
+    const wMeta = WEATHER_META[this.save.weather];
+    const isCavern = sp.zone === 'cavern';
+    const isFrost = sp.zone === 'frost_cavern';
+    const species = this.pickSpeciesForConditions(sp.species, isCavern || isFrost);
     const meta = MONSTER_META[species];
     const scale = 1 + (this.save.level - 1) * 0.14 + Math.min(0.45, (this.save.dayCount - 1) * 0.03);
-    const elite = Math.random() < 0.16;
-    const maxHp = Math.round(meta.hp * scale * (elite ? 1.48 : 1));
+    const eliteChance = Math.min(0.55, (isCavern || isFrost ? 0.3 : 0.16) + phase.eliteBonus + wMeta.eliteBonus);
+    const elite = Math.random() < eliteChance;
+    const maxHp = Math.round(meta.hp * scale * (elite ? 1.52 : 1) * (isFrost ? 1.15 : 1));
     this.monsters.push({
       id: this.entityId++,
       species,
@@ -2358,7 +2727,7 @@ export class WildHearthEngine {
       vy: 0,
       hp: maxHp,
       maxHp,
-      dmg: Math.round(meta.dmg * scale * (elite ? 1.28 : 1)),
+      dmg: Math.round(meta.dmg * scale * (elite ? 1.28 : 1) * (isFrost ? 1.12 : 1)),
       radius: meta.radius,
       state: 'idle',
       stateTimer: 1 + Math.random() * 1.5,
@@ -2367,11 +2736,13 @@ export class WildHearthEngine {
       attackRange: species === 'fox' ? 175 : 54,
       bobPhase: Math.random() * Math.PI * 2,
       elite,
+      weakElement: elite && isCavern ? 'spirit' : elite && isFrost ? 'fire' : undefined,
+      resistElement: elite && isCavern ? 'fire' : elite && isFrost ? 'spirit' : undefined,
     });
   }
 
   private spawnForestBoss() {
-    if (this.monsters.some((m) => m.boss && m.bossId !== 'cavern')) return;
+    if (this.monsters.some((m) => m.boss && m.bossId === 'forest')) return;
     const meta = MONSTER_META.golem;
     const scale = 1 + (this.save.level - 1) * 0.15 + Math.min(0.5, (this.save.dayCount - 1) * 0.035);
     const maxHp = Math.round(meta.hp * scale * 4.2);
@@ -2429,6 +2800,72 @@ export class WildHearthEngine {
       elite: true,
       boss: true,
       bossId: 'cavern',
+      weakElement: 'spirit',
+      resistElement: 'fire',
+    });
+  }
+
+  private spawnFrostBoss() {
+    if (this.monsters.some((m) => m.boss && m.bossId === 'frost')) return;
+    const meta = MONSTER_META.golem;
+    const scale = 1 + (this.save.level - 1) * 0.18 + Math.min(0.6, (this.save.dayCount - 1) * 0.04);
+    const maxHp = Math.round(meta.hp * scale * 6.1);
+    this.frostBossPhase2 = false;
+    this.monsters.push({
+      id: this.entityId++,
+      species: 'golem',
+      x: 1860,
+      y: 1065,
+      homeX: 1860,
+      homeY: 1065,
+      vx: 0,
+      vy: 0,
+      hp: maxHp,
+      maxHp,
+      dmg: Math.round(meta.dmg * scale * 1.85),
+      radius: meta.radius + 13,
+      state: 'idle',
+      stateTimer: 1.5,
+      hitFlash: 0,
+      attackAngle: 0,
+      attackRange: 195,
+      bobPhase: 0,
+      elite: true,
+      boss: true,
+      bossId: 'frost',
+      weakElement: 'fire',
+      resistElement: 'spirit',
+    });
+  }
+
+  private spawnNightMiniBoss() {
+    if (this.monsters.some((m) => m.boss && m.bossId === 'night_alpha')) return;
+    const meta = MONSTER_META.fox;
+    const scale = 1 + (this.save.level - 1) * 0.16 + Math.min(0.5, (this.save.dayCount - 1) * 0.035);
+    const maxHp = Math.round(meta.hp * scale * 4.6);
+    this.monsters.push({
+      id: this.entityId++,
+      species: 'fox',
+      x: 1180,
+      y: 620,
+      homeX: 1180,
+      homeY: 620,
+      vx: 0,
+      vy: 0,
+      hp: maxHp,
+      maxHp,
+      dmg: Math.round(meta.dmg * scale * 1.55),
+      radius: meta.radius + 8,
+      state: 'idle',
+      stateTimer: 1.2,
+      hitFlash: 0,
+      attackAngle: 0,
+      attackRange: 210,
+      bobPhase: 0,
+      elite: true,
+      boss: true,
+      bossId: 'night_alpha',
+      weakElement: 'nature',
     });
   }
 
@@ -2855,11 +3292,7 @@ export class WildHearthEngine {
   }
 
   private getEveningGlow(): number {
-    // 0 during bright day, rises smoothly to 0.72 during cozy golden-blue twilight
-    const t = this.save.timeOfDay;
-    if (t < 0.62) return 0;
-    if (t < 0.85) return (t - 0.62) / 0.23;
-    return Math.max(0, 1 - (t - 0.85) / 0.15);
+    return getEveningGlowValue(this.save.timeOfDay);
   }
 
   private resolveWorldCollisions(x: number, y: number, radius: number, _isMonster: boolean): { x: number; y: number } {
@@ -2916,6 +3349,9 @@ export class WildHearthEngine {
     for (const c of CAVERN_CRYSTALS) {
       pushCircle(c.x, c.y + 4, 14);
     }
+    for (const c of FROST_CRYSTALS) {
+      pushCircle(c.x, c.y + 4, 14);
+    }
     // Cavern archway pillars (open passage between y=318 and y=418)
     pushRect(1542, 232, 1574, 314);
     pushRect(1542, 420, 1574, 510);
@@ -2960,6 +3396,17 @@ export class WildHearthEngine {
       }
     }
 
+    // Beach shoreline barrier (allow walking right out onto the wooden ocean pier!)
+    const onPier = ry >= 334 && ry <= 380;
+    if (onPier) {
+      if (rx < -274) rx = -274;
+    } else {
+      const shoreLimit = getShorelineX(ry) + 14 + radius;
+      if (rx < shoreLimit) rx = shoreLimit;
+    }
+    // Keep monsters out of the peaceful beach/town west side
+    if (_isMonster && rx < 640) rx = 640;
+
     return { x: rx, y: ry };
   }
 
@@ -2989,7 +3436,7 @@ export class WildHearthEngine {
         this.zoomPunch = Math.max(this.zoomPunch, 0.055);
         this.triggerShake(5.5, 0.16);
         this.triggerEnvImpact(this.px, this.py, 76, 'wind', fromAngle + Math.PI);
-        this.spawnText(this.px, this.py - 32, 'ĐỠ CHUẨN! +50% ĐÒN KẾ', '#FFE066', true);
+        this.spawnText(this.px, this.py - 32, 'PARRY! +50% NEXT HIT', '#FFE066', true);
         this.slashes.push({
           id: this.entityId++,
           x: this.px,
@@ -3011,14 +3458,13 @@ export class WildHearthEngine {
         return;
       }
 
-      // Chill normal block: 72% reduced damage (78% with Sword)!
       const blockFactor = this.save.weapon === 'sword' ? 0.22 : 0.28;
       const reduced = Math.max(1, Math.round(rawDmg * blockFactor * sheepDef * ironDef));
       this.save.hp = Math.max(1, this.save.hp - reduced);
       this.stamina = Math.max(0, this.stamina - 10);
       this.invulnTimer = 0.22;
       sfx.block();
-      this.spawnText(this.px, this.py - 22, `ĐỠ -${reduced}`, '#A6CEF7');
+      this.spawnText(this.px, this.py - 22, `BLOCK -${reduced}`, '#A6CEF7');
       return;
     }
 
@@ -3032,8 +3478,7 @@ export class WildHearthEngine {
     this.spawnText(this.px, this.py - 22, `-${dmg}`, '#FF7D7D', true);
 
     if (this.save.hp <= 0) {
-      // Cozy town knockout wake-up with gentle dark-to-warm fade
-      const maxHp = getMaxHp(this.save.level, this.save.cottageLevel, activePet?.bonusHp ?? 0);
+      const maxHp = this.getEffectiveMaxHp();
       this.save.hp = maxHp;
       this.knockoutFade = 1.0;
       this.px = 372;
@@ -3047,7 +3492,7 @@ export class WildHearthEngine {
       this.heroEmote = { glyph: 'Zzz', color: '#D8E6FF', life: 1.8, maxLife: 1.8 };
       this.snapCamera();
       this.callbacks.onSaveChange({ ...this.save });
-      this.showToast('Ngất nhẹ trong rừng — tỉnh dậy trước thị trấn và hồi đầy máu!', 'warn');
+      this.showToast('Fainted in the wilds — woke up safely in town at full HP!', 'warn');
     }
   }
 
@@ -3127,21 +3572,54 @@ export class WildHearthEngine {
       if (this.lanternShake[i] > 0) this.lanternShake[i] = Math.max(0, this.lanternShake[i] - dt * 1.6);
     }
 
-    // Gentle day/evening cycle (~180s full cycle)
+    // Smooth crossfade when weather transitions mid-day or at dawn
+    if (this.weatherBlend < 1) {
+      this.weatherBlend = Math.min(1, this.weatherBlend + dt * 0.45);
+    }
+
+    // Gentle day/night cycle (~180s full cycle)
     this.save.timeOfDay += dt / 180;
     if (this.save.timeOfDay >= 1) {
       this.advanceToNextDay(false);
     }
 
-    // Rain automatically keeps all crops happily watered!
+    // Dynamic mid-day weather shifts for living atmosphere
+    this.weatherShiftTimer -= dt;
+    if (this.weatherShiftTimer <= 0) {
+      this.weatherShiftTimer = 58 + Math.random() * 34;
+      const pool: WeatherType[] = (['sunny', 'sunny', 'autumn', 'rain', 'snow', 'fog'] as WeatherType[]).filter(
+        (w) => w !== this.save.weather
+      );
+      const next = pool[Math.floor(Math.random() * pool.length)];
+      this.setWeather(next, true);
+    }
+
+    // Rain automatically keeps all crops happily watered & sparks gentle pond ripples
     if (this.save.weather === 'rain') {
       const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
       for (let i = 0; i < unlockedPlots; i += 1) {
         if (this.save.plots[i].cropId) this.save.plots[i].watered = true;
       }
+      this.weatherRippleTimer -= dt;
+      if (this.weatherRippleTimer <= 0) {
+        this.weatherRippleTimer = 0.22 + Math.random() * 0.28;
+        this.pushRipple(765 + Math.random() * 90, 530 + Math.random() * 64, 10 + Math.random() * 8);
+      }
     }
 
-    // Fishing bobber state & gentle auto-cancel if walking away from the pond bridge
+    // Active cooking meal buff countdown
+    if (this.save.activeMealBuff) {
+      this.save.activeMealBuff.remainingSec -= dt;
+      if (this.save.activeMealBuff.remainingSec <= 0) {
+        this.save.activeMealBuff = null;
+        const maxHp = this.getEffectiveMaxHp();
+        if (this.save.hp > maxHp) this.save.hp = maxHp;
+        this.showToast('Meal buff wore off.', 'info');
+        this.callbacks.onSaveChange({ ...this.save });
+      }
+    }
+
+    // Fishing bobber + active reel-in gauge oscillation when a fish bites
     if (this.fishingState !== 'idle') {
       if (!this.isNearPondBridge()) {
         this.fishingState = 'idle';
@@ -3149,18 +3627,32 @@ export class WildHearthEngine {
         this.fishingTimer -= dt;
         if (this.fishingState === 'waiting' && this.fishingTimer <= 0) {
           this.fishingState = 'bite';
-          this.fishingTimer = 2.5;
-          this.heroEmote = { glyph: '!', color: '#FFE066', life: 2.2, maxLife: 2.2 };
+          this.fishingTimer = 3.2;
+          this.fishingReelCursor = 0.08;
+          this.fishingReelDir = 1;
+          this.fishingReelTarget = 0.28 + Math.random() * 0.44;
+          this.fishingReelWidth = 0.22;
+          this.heroEmote = { glyph: '!', color: '#FFE066', life: 2.5, maxLife: 2.5 };
           sfx.fishBite();
-        } else if (this.fishingState === 'bite' && this.fishingTimer <= 0) {
-          this.fishingState = 'idle';
-          this.showToast('Cá bơi mất rồi! Bấm E thả câu lại nhé.', 'warn');
+        } else if (this.fishingState === 'bite') {
+          this.fishingReelCursor += this.fishingReelDir * dt * 1.15;
+          if (this.fishingReelCursor >= 0.96) {
+            this.fishingReelCursor = 0.96;
+            this.fishingReelDir = -1;
+          } else if (this.fishingReelCursor <= 0.04) {
+            this.fishingReelCursor = 0.04;
+            this.fishingReelDir = 1;
+          }
+          if (this.fishingTimer <= 0) {
+            this.fishingState = 'idle';
+            this.showToast('The fish slipped away! Press E to cast again.', 'warn');
+          }
         }
       }
     }
 
     // Sleep dawn fade, knockout fade & hero emote decay
-    if (this.sleepFade > 0) this.sleepFade = Math.max(0, this.sleepFade - dt * 1.15);
+    if (this.sleepFade > 0) this.sleepFade = Math.max(0, this.sleepFade - dt * 0.62);
     if (this.knockoutFade > 0) this.knockoutFade = Math.max(0, this.knockoutFade - dt * 0.9);
     if (this.heroEmote) {
       this.heroEmote.life -= dt;
@@ -3183,12 +3675,13 @@ export class WildHearthEngine {
       });
     }
 
-    // Forest mini-boss & Cavern boss respawn timers
+    // Forest mini-boss, Cavern boss & Frost boss respawn timers
+    const curLang = this.save.language ?? 'en';
     if (this.bossRespawnTimer > 0) {
       this.bossRespawnTimer -= dt;
       if (this.bossRespawnTimer <= 0) {
         this.spawnForestBoss();
-        this.showToast('Cổ Thụ Golem Vương đã xuất hiện ở sâu Rừng Săn!', 'warn');
+        this.showToast(t(curLang, 'Elder Moss Golem has awakened in the Hunting Woods!', 'Elder Moss Golem đã thức tỉnh trong Rừng Săn!'), 'warn');
         sfx.bossAlert();
       }
     }
@@ -3196,8 +3689,36 @@ export class WildHearthEngine {
       this.cavernBossRespawnTimer -= dt;
       if (this.cavernBossRespawnTimer <= 0) {
         this.spawnCavernBoss();
-        this.showToast('Hỏa Giáp Cự Thú đã thức tỉnh trong Hang Đá Lửa!', 'warn');
+        this.showToast(t(curLang, 'Emberclaw Behemoth has awakened in Ember Cavern!', 'Emberclaw Behemoth đã thức tỉnh trong Hang Lửa!'), 'warn');
         sfx.bossAlert();
+      }
+    }
+    if (this.frostBossRespawnTimer > 0) {
+      this.frostBossRespawnTimer -= dt;
+      if (this.frostBossRespawnTimer <= 0) {
+        this.spawnFrostBoss();
+        this.showToast(t(curLang, 'Glacier Warden has awakened in Frost Cavern!', 'Glacier Warden đã thức tỉnh trong Hang Băng!'), 'warn');
+        sfx.bossAlert();
+      }
+    }
+    // Night Mini-Boss: Moonfang Alpha stalks deep Hunting Woods once per night, retreats at dawn
+    const phaseNow = getDayPhase(this.save.timeOfDay);
+    if (phaseNow.isNight && this.nightMiniBossSpawnedNight !== this.save.dayCount) {
+      this.nightMiniBossSpawnedNight = this.save.dayCount;
+      this.spawnNightMiniBoss();
+      this.showToast(
+        t(curLang, 'Moonfang Alpha appeared in deep Hunting Woods!', 'Moonfang Alpha đã xuất hiện ở sâu Rừng Săn!'),
+        'warn'
+      );
+      sfx.bossAlert();
+    } else if (!phaseNow.isNight) {
+      const alphaIdx = this.monsters.findIndex((m) => m.boss && m.bossId === 'night_alpha');
+      if (alphaIdx >= 0) {
+        const a = this.monsters[alphaIdx];
+        for (let i = 0; i < 12; i += 1) {
+          this.spawnParticle(a.x, a.y, (Math.random() - 0.5) * 60, -Math.random() * 60, '#C084FC', 4, 0.55);
+        }
+        this.monsters.splice(alphaIdx, 1);
       }
     }
 
@@ -3290,7 +3811,8 @@ export class WildHearthEngine {
     const activeAuraCard = this.getEquippedAuraCard();
     const activeAura = activeAuraCard && isPassiveCardAction(activeAuraCard.actionId) ? activeAuraCard.actionId : null;
     const auraScale = this.getPassiveScale(activeAuraCard);
-    const regen = (this.blocking ? 9 : 30) * (activeAura === 'aura_spring' ? 1 + Math.min(0.35, 0.16 * auraScale) : 1.0);
+    const staffRegenBonus = this.getEquippedRelicId() === 'storm_staff' ? 1.2 : 1.0;
+    const regen = (this.blocking ? 9 : 30) * (activeAura === 'aura_spring' ? 1 + Math.min(0.35, 0.16 * auraScale) : 1.0) * staffRegenBonus;
     this.stamina = Math.min(maxStam, this.stamina + regen * dt);
 
     // Periodic Aura skill pulses (Ember burn ring / Spring heal pulse scaled by card tier/level)
@@ -3374,7 +3896,8 @@ export class WildHearthEngine {
       const move = this.getMoveVector();
       const baseSpeed = this.save.weapon === 'bow' ? 231 : 210;
       const windSpeedMul = activeAura === 'aura_wind' ? 1 + Math.min(0.24, 0.12 * auraScale) : 1.0;
-      const speed = (this.blocking ? 105 : baseSpeed) * windSpeedMul;
+      const mealSpeedMul = 1 + (this.save.activeMealBuff?.speedPct ?? 0) / 100;
+      const speed = (this.blocking ? 105 : baseSpeed) * windSpeedMul * mealSpeedMul;
       this.px += move.x * speed * dt;
       this.py += move.y * speed * dt;
       if (move.x !== 0 || move.y !== 0) {
@@ -3409,14 +3932,17 @@ export class WildHearthEngine {
       }
     }
 
-    // Resolve smooth solid collisions & clamp player within world bounds
+    // Resolve smooth solid collisions & clamp player within world bounds (including west Sunset Beach & pier)
     const pCol = this.resolveWorldCollisions(this.px, this.py, 15, false);
-    this.px = Math.max(46, Math.min(WORLD_WIDTH - 46, pCol.x));
+    this.px = Math.max(-276, Math.min(WORLD_WIDTH - 46, pCol.x));
     this.py = Math.max(76, Math.min(WORLD_HEIGHT - 44, pCol.y));
 
-    // Update ambient nature beds (morning birds, evening crickets, pond water closeness)
-    const nearPond = Math.hypot(this.px - 810, this.py - 560) < 250 || Math.hypot(this.px - 372, this.py - 368) < 160;
-    sfx.updateAmbience(this.getEveningGlow(), nearPond);
+    // Update ambient nature beds (morning birds, evening crickets, rain/breeze, pond & ocean water closeness)
+    const nearWater =
+      this.px < 0 ||
+      Math.hypot(this.px - 810, this.py - 560) < 250 ||
+      Math.hypot(this.px - 372, this.py - 368) < 160;
+    sfx.updateAmbience(this.getEveningGlow(), nearWater, this.save.weather);
 
     // Update living world details: butterflies, startled birds, reactive bushes/flowers, NPC chatter
     this.updateLivingWorld(dt);
@@ -3427,26 +3953,44 @@ export class WildHearthEngine {
       this.pFacing = Math.atan2(wy - this.py, wx - this.px);
     }
 
-    // Update crops growth
+    // Update crops growth (affected by watering, weather, and day-night cycle!)
+    const dayPhase = getDayPhase(this.save.timeOfDay);
+    const weatherMeta = WEATHER_META[this.save.weather];
     const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
     for (let i = 0; i < unlockedPlots; i += 1) {
       const plot = this.save.plots[i];
       if (plot.cropId && plot.progress < 1) {
         const crop = CROP_META[plot.cropId];
-        const mult = plot.watered ? 1 : 0.35;
-        plot.progress = Math.min(1, plot.progress + (dt / crop.growSeconds) * mult);
+        const waterMult = plot.watered ? 1 : 0.35;
+        const totalMult = waterMult * weatherMeta.cropMul * dayPhase.cropMul;
+        plot.progress = Math.min(1, plot.progress + (dt / crop.growSeconds) * totalMult);
       }
     }
 
     // Update active Pet AI
     this.updatePet(dt);
 
-    // Update Monsters & Respawns
+    // Update Monsters & Respawns (faster at night, rain & fog!)
+    const respawnRate = weatherMeta.spawnRateMul * dayPhase.spawnRateMul;
     for (let i = 0; i < this.spawnCooldowns.length; i += 1) {
       if (this.spawnCooldowns[i] > 0) {
-        this.spawnCooldowns[i] -= dt;
+        this.spawnCooldowns[i] -= dt * respawnRate;
         if (this.spawnCooldowns[i] <= 0) {
           this.spawnMonsterAtSlot(i);
+        }
+      }
+    }
+    // Bonus roaming monsters during night or dense fog
+    if (dayPhase.isNight || this.save.weather === 'fog') {
+      this.nightSpawnTimer -= dt;
+      if (this.nightSpawnTimer <= 0) {
+        this.nightSpawnTimer = 14 + Math.random() * 8;
+        const nonBossCount = this.monsters.filter((m) => !m.boss).length;
+        const cap = SPAWN_POINTS.length + (dayPhase.isNight ? 3 : 2);
+        if (nonBossCount < cap) {
+          const forestSlots = SPAWN_POINTS.map((sp, idx) => ({ sp, idx })).filter((x) => x.sp.zone !== 'cavern');
+          const pick = forestSlots[Math.floor(Math.random() * forestSlots.length)];
+          if (pick) this.spawnMonsterAtSlot(pick.idx);
         }
       }
     }
@@ -3494,9 +4038,13 @@ export class WildHearthEngine {
     const lookY = this.mouseY > 0 ? ((this.mouseY / Math.max(1, this.canvas.height)) - 0.5) * 28 : 0;
     const desiredX = this.px + lookX - viewW / 2;
     const desiredY = this.py + lookY - viewH / 2;
-    const maxCamX = Math.max(0, WORLD_WIDTH - viewW);
+    const totalW = WORLD_WIDTH - WORLD_MIN_X;
+    const maxCamX = Math.max(WORLD_MIN_X, WORLD_WIDTH - viewW);
     const maxCamY = Math.max(0, WORLD_HEIGHT - viewH);
-    const targetCamX = maxCamX > 0 ? Math.max(0, Math.min(maxCamX, desiredX)) : (WORLD_WIDTH - viewW) / 2;
+    const targetCamX =
+      totalW > viewW
+        ? Math.max(WORLD_MIN_X, Math.min(maxCamX, desiredX))
+        : (WORLD_MIN_X + WORLD_WIDTH - viewW) / 2;
     const targetCamY = maxCamY > 0 ? Math.max(0, Math.min(maxCamY, desiredY)) : (WORLD_HEIGHT - viewH) / 2;
     this.camX += (targetCamX - this.camX) * Math.min(1, dt * 9);
     this.camY += (targetCamY - this.camY) * Math.min(1, dt * 9);
@@ -3559,77 +4107,120 @@ export class WildHearthEngine {
     this.petActionTimer -= dt;
     if (this.petActionTimer > 0) return;
 
+    const stage = (pet.evolutionStage ?? 0) as 0 | 1 | 2;
+    const lang = this.save.language ?? 'en';
+
     if (pet.species === 'slime') {
-      // Auto-water nearby dry plots or gently heal player in combat
+      // Auto-water nearby dry plots or heal player (stronger + brief shield wave when evolved)
       let acted = false;
       const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
       for (let i = 0; i < unlockedPlots; i += 1) {
         const plot = this.save.plots[i];
         const pos = getFarmPlotPosition(i);
-        if (plot.cropId && !plot.watered && Math.hypot(pos.x - this.petX, pos.y - this.petY) < 190) {
+        if (plot.cropId && !plot.watered && Math.hypot(pos.x - this.petX, pos.y - this.petY) < 190 + stage * 45) {
           plot.watered = true;
-          this.spawnText(pos.x, pos.y - 16, 'Pet tưới!', '#7EC4FF');
+          this.spawnText(pos.x, pos.y - 16, t(lang, 'Pet watered!', 'Pet tưới cây!'), '#7EC4FF');
           acted = true;
           break;
         }
       }
       if (!acted) {
-        const maxHp = getMaxHp(this.save.level, this.save.cottageLevel, pet.bonusHp);
-        if (this.save.hp < maxHp * 0.85) {
-          const heal = 6 + pet.level * 2;
+        const maxHp = this.getEffectiveMaxHp();
+        if (this.save.hp < maxHp * (stage >= 2 ? 0.95 : 0.85)) {
+          const heal = Math.round((6 + pet.level * 2) * (stage === 2 ? 2.2 : stage === 1 ? 1.65 : 1));
           this.save.hp = Math.min(maxHp, this.save.hp + heal);
           this.spawnText(this.px, this.py - 20, `+${heal} HP`, '#9BF0BA');
+          if (stage >= 2) {
+            this.slashes.push({
+              id: this.entityId++,
+              x: this.px,
+              y: this.py,
+              angle: 0,
+              radius: 56,
+              spread: Math.PI * 2,
+              color: '#9BF0BA',
+              kind: 'heal',
+              life: 0.4,
+              maxLife: 0.4,
+            });
+          }
         }
       }
-      this.petActionTimer = 4.2;
+      this.petActionTimer = stage >= 2 ? 3.2 : 4.2;
     } else if (pet.species === 'mushroom') {
-      // Pull nearby drops directly to player!
+      // Pull nearby drops directly to player (+ bonus gold & stun spores when evolved)
+      const range = 210 + stage * 95;
       for (const drop of this.drops) {
-        if (Math.hypot(drop.x - this.px, drop.y - this.py) < 210) {
+        if (Math.hypot(drop.x - this.px, drop.y - this.py) < range) {
           drop.x = this.px;
           drop.y = this.py;
           drop.age = Math.max(drop.age, 0.25);
         }
       }
-      this.petActionTimer = 1.6;
+      if (stage >= 2) {
+        const stunTarget = this.monsters.find((m) => Math.hypot(m.x - this.px, m.y - this.py) < 155);
+        if (stunTarget && stunTarget.state !== 'stunned') {
+          this.applyHitToMonster(stunTarget, 8 + pet.level * 2, 10, 0, 0, 0, 40, 'stun', 'nature');
+        }
+      }
+      this.petActionTimer = stage >= 1 ? 1.2 : 1.6;
+    } else if (pet.species === 'sheep') {
+      // Cloud Sheep restores hero stamina + frost slow pulse when evolved
+      const maxStam = getMaxStamina(this.save.level);
+      this.stamina = Math.min(maxStam, this.stamina + 14 + stage * 10);
+      if (stage >= 1) {
+        const chillR = stage >= 2 ? 150 : 105;
+        for (const m of this.monsters) {
+          if (Math.hypot(m.x - this.px, m.y - this.py) < chillR) {
+            m.slowTimer = Math.max(m.slowTimer ?? 0, 2.2 + stage * 0.8);
+          }
+        }
+      }
+      this.petActionTimer = stage >= 2 ? 2.4 : 3.2;
     } else if (pet.species === 'fox' || pet.species === 'golem') {
-      const target = this.monsters.find((m) => Math.hypot(m.x - this.px, m.y - this.py) < 220);
+      const target = this.monsters.find((m) => Math.hypot(m.x - this.px, m.y - this.py) < 220 + stage * 35);
       if (target) {
         const a = Math.atan2(target.y - this.petY, target.x - this.petX);
         if (pet.species === 'fox') {
-          this.projectiles.push({
-            id: this.entityId++,
-            fromPlayer: true,
-            x: this.petX,
-            y: this.petY,
-            vx: Math.cos(a) * 320,
-            vy: Math.sin(a) * 320,
-            dmg: 10 + pet.level * 4 + pet.bonusDmg * 0.6,
-            radius: 8,
-            color: '#FF9248',
-            kind: 'fire',
-            life: 0.75,
-            maxLife: 0.75,
-            hitIds: new Set(),
-            pierce: false,
-            critBonus: 10,
-          });
+          const bolts = stage >= 2 ? 3 : stage === 1 ? 2 : 1;
+          for (let b = 0; b < bolts; b += 1) {
+            const off = bolts > 1 ? (b / (bolts - 1) - 0.5) * 0.28 : 0;
+            this.projectiles.push({
+              id: this.entityId++,
+              fromPlayer: true,
+              x: this.petX,
+              y: this.petY,
+              vx: Math.cos(a + off) * 340,
+              vy: Math.sin(a + off) * 340,
+              dmg: (10 + pet.level * 4 + pet.bonusDmg * 0.6) * (1 + stage * 0.22),
+              radius: stage >= 2 ? 10 : 8,
+              color: stage >= 2 ? '#C084FC' : '#FF9248',
+              kind: 'fire',
+              life: 0.82,
+              maxLife: 0.82,
+              hitIds: new Set(),
+              pierce: stage >= 2,
+              critBonus: 10 + stage * 6,
+              statusEffect: stage >= 1 ? 'burn' : undefined,
+              element: 'fire',
+            });
+          }
         } else {
           this.slashes.push({
             id: this.entityId++,
             x: target.x,
             y: target.y,
             angle: 0,
-            radius: 36,
+            radius: 36 + stage * 14,
             spread: Math.PI * 2,
-            color: '#9AE17B',
+            color: stage >= 2 ? '#FFD166' : stage === 1 ? '#7CE8FF' : '#9AE17B',
             kind: 'ring',
-            life: 0.28,
-            maxLife: 0.28,
+            life: 0.32,
+            maxLife: 0.32,
           });
-          this.applyHitToMonster(target, 12 + pet.level * 3, 10, 0, 0, a, 70, 'stun');
+          this.applyHitToMonster(target, (12 + pet.level * 3) * (1 + stage * 0.35), 10 + stage * 5, 0, 0, a, 70 + stage * 28, 'stun', 'earth');
         }
-        this.petActionTimer = 2.4;
+        this.petActionTimer = stage >= 2 ? 1.9 : 2.4;
       } else {
         this.petActionTimer = 0.6;
       }
@@ -3644,6 +4235,7 @@ export class WildHearthEngine {
       if (m.hitFlash > 0) m.hitFlash -= dt;
       if (m.wallSlamCd && m.wallSlamCd > 0) m.wallSlamCd -= dt;
       if (m.bowlingCd && m.bowlingCd > 0) m.bowlingCd -= dt;
+      if (m.slowTimer && m.slowTimer > 0) m.slowTimer -= dt;
       if (m.elementMarkTimer && m.elementMarkTimer > 0) {
         m.elementMarkTimer -= dt;
         if (m.elementMarkTimer <= 0) m.elementMark = null;
@@ -3686,11 +4278,13 @@ export class WildHearthEngine {
 
       // Resolve obstacle collision & keep monsters inside their home hunting ground
       const mc1 = this.resolveWorldCollisions(preX, preY, Math.max(12, m.radius * 0.72), true);
-      const isCavernMon = m.homeX >= 1560 || m.bossId === 'cavern';
-      const minX = isCavernMon ? 1585 : 675;
-      const maxX = isCavernMon ? WORLD_WIDTH - 48 : 1518;
+      const isCavernMon = m.homeX >= 1560 && m.homeY < 865 || m.bossId === 'cavern';
+      const isFrostMon = (m.homeX >= 1120 && m.homeY >= 865) || m.bossId === 'frost';
+      const minX = isCavernMon ? 1585 : isFrostMon ? 1135 : 675;
+      const maxX = isCavernMon || isFrostMon ? WORLD_WIDTH - 48 : 1518;
+      const minY = isFrostMon ? 880 : 85;
       const clampedX = Math.max(minX, Math.min(maxX, mc1.x));
-      const clampedY = Math.max(85, Math.min(WORLD_HEIGHT - 48, mc1.y));
+      const clampedY = Math.max(minY, Math.min(WORLD_HEIGHT - 48, mc1.y));
       const pushDist = Math.hypot(clampedX - preX, clampedY - preY);
       m.x = clampedX;
       m.y = clampedY;
@@ -3706,7 +4300,7 @@ export class WildHearthEngine {
         m.stateTimer = Math.max(m.stateTimer, 0.42);
         sfx.wallSlam();
         this.triggerShake(4.2, 0.14);
-        this.spawnText(m.x, m.y - 38, `VA ĐẬP! -${slamDmg}`, '#FFD166', true);
+        this.spawnText(m.x, m.y - 38, `WALL SLAM! -${slamDmg}`, '#FFD166', true);
         this.triggerEnvImpact(m.x, m.y, 44, 'crack', Math.atan2(m.vy, m.vx));
         if (m.hp <= 0) {
           this.handleMonsterDefeated(m, 0);
@@ -3754,18 +4348,29 @@ export class WildHearthEngine {
         continue;
       }
 
-      // Boss Phase 2 shockwave + summon minions below 50% HP (distinct Forest & Cavern bosses!)
+      // Boss Phase 2 shockwave + summon minions below 50% HP (Forest, Cavern & Frost bosses)
       const isCavernBoss = Boolean(m.boss && m.bossId === 'cavern');
-      const bossInP2 = isCavernBoss ? this.cavernBossPhase2 : this.bossSummonedPhase2;
+      const isFrostBoss = Boolean(m.boss && m.bossId === 'frost');
+      const isNightAlphaBoss = Boolean(m.boss && m.bossId === 'night_alpha');
+      const bossInP2 = isCavernBoss
+        ? this.cavernBossPhase2
+        : isFrostBoss
+          ? this.frostBossPhase2
+          : isNightAlphaBoss
+            ? true
+            : this.bossSummonedPhase2;
       if (m.boss && !bossInP2 && m.hp / m.maxHp <= 0.5) {
         if (isCavernBoss) this.cavernBossPhase2 = true;
+        else if (isFrostBoss) this.frostBossPhase2 = true;
         else this.bossSummonedPhase2 = true;
         sfx.bossAlert();
         this.triggerShake(7.5, 0.34);
         this.showToast(
           isCavernBoss
-            ? 'Hỏa Giáp Cự Thú bộc phát dung nham! Né vòng lửa!'
-            : 'Cổ Thụ Golem Vương nổi giận! Né sóng chấn động!',
+            ? 'Emberclaw Behemoth erupts with magma! Dodge the fire ring!'
+            : isFrostBoss
+              ? 'Glacier Warden unleashes a blizzard! Dodge the frost nova!'
+              : 'Elder Moss Golem rages! Dodge the shockwave!',
           'warn'
         );
         this.slashes.push({
@@ -3859,6 +4464,68 @@ export class WildHearthEngine {
               }
             }
             this.triggerShake(5.5, 0.22);
+          } else if (isFrostBoss) {
+            const volleyCount = this.frostBossPhase2 ? 7 : 5;
+            const spread = this.frostBossPhase2 ? 1.55 : 1.15;
+            for (let v = 0; v < volleyCount; v += 1) {
+              const offset = volleyCount > 1 ? (v / (volleyCount - 1) - 0.5) * spread : 0;
+              const va = m.attackAngle + offset;
+              this.projectiles.push({
+                id: this.entityId++,
+                fromPlayer: false,
+                x: m.x,
+                y: m.y,
+                vx: Math.cos(va) * 265,
+                vy: Math.sin(va) * 265,
+                dmg: Math.round(m.dmg * 0.85),
+                radius: 9,
+                color: v % 2 === 0 ? '#6CD4FF' : '#B8F0FF',
+                kind: 'enemy_shot',
+                life: 1.4,
+                maxLife: 1.4,
+                hitIds: new Set(),
+                pierce: false,
+              });
+            }
+            if (this.frostBossPhase2) {
+              this.slashes.push({
+                id: this.entityId++,
+                x: m.x,
+                y: m.y,
+                angle: 0,
+                radius: 112,
+                spread: Math.PI * 2,
+                color: '#7CE8FF',
+                kind: 'ring',
+                life: 0.4,
+                maxLife: 0.4,
+              });
+              if (Math.hypot(this.px - m.x, this.py - m.y) < 112) {
+                this.damagePlayer(m.dmg, m, Math.atan2(this.py - m.y, this.px - m.x));
+              }
+            }
+            this.triggerShake(5.2, 0.22);
+          } else if (isNightAlphaBoss) {
+            for (let v = -1; v <= 1; v += 1) {
+              const va = m.attackAngle + v * 0.22;
+              this.projectiles.push({
+                id: this.entityId++,
+                fromPlayer: false,
+                x: m.x,
+                y: m.y,
+                vx: Math.cos(va) * 290,
+                vy: Math.sin(va) * 290,
+                dmg: Math.round(m.dmg * 0.9),
+                radius: 9,
+                color: '#C084FC',
+                kind: 'enemy_shot',
+                life: 1.2,
+                maxLife: 1.2,
+                hitIds: new Set(),
+                pierce: false,
+              });
+            }
+            this.triggerShake(4.2, 0.16);
           } else if (m.boss && this.bossSummonedPhase2) {
             // Phase 2 shockwave stomp!
             this.slashes.push({
@@ -3918,7 +4585,12 @@ export class WildHearthEngine {
         continue;
       }
 
-      if (playerInForest && distToPlayer < 260) {
+      const monPhase = getDayPhase(this.save.timeOfDay);
+      const monWeather = WEATHER_META[this.save.weather];
+      const aggroRadius = Math.round(260 * monPhase.aggroMul * monWeather.aggroMul);
+      const slowMul = m.slowTimer && m.slowTimer > 0 ? 0.58 : 1.0;
+      const chaseSpeed = meta.speed * monPhase.speedMul * slowMul;
+      if (playerInForest && distToPlayer < aggroRadius) {
         m.state = 'chase';
         const angle = Math.atan2(this.py - m.y, this.px - m.x);
         if (distToPlayer <= m.attackRange) {
@@ -3926,10 +4598,18 @@ export class WildHearthEngine {
           m.stateTimer = m.species === 'golem' ? 0.72 : 0.58;
           m.attackAngle = angle;
         } else {
-          m.x += Math.cos(angle) * meta.speed * dt;
-          m.y += Math.sin(angle) * meta.speed * dt;
+          m.x += Math.cos(angle) * chaseSpeed * dt;
+          m.y += Math.sin(angle) * chaseSpeed * dt;
           if (Math.random() < dt * 4) {
-            this.spawnParticle(m.x + (Math.random() - 0.5) * 10, m.y + 11, (Math.random() - 0.5) * 14, -8, '#E6D6B0', 2.5, 0.24);
+            this.spawnParticle(
+              m.x + (Math.random() - 0.5) * 10,
+              m.y + 11,
+              (Math.random() - 0.5) * 14,
+              -8,
+              this.save.weather === 'snow' ? '#EBF7FF' : '#E6D6B0',
+              2.5,
+              0.24
+            );
           }
         }
       } else {
@@ -4072,23 +4752,42 @@ export class WildHearthEngine {
         sfx.pickup();
         if (d.kind === 'gold') {
           this.save.gold += d.value ?? 10;
-          this.spawnText(this.px, this.py - 18, `+${d.value} vàng`, '#FFD166');
+          this.spawnText(this.px, this.py - 18, `+${d.value}g`, '#FFD166');
         } else if (d.kind === 'dust') {
           this.save.dust += d.value ?? 5;
-          this.spawnText(this.px, this.py - 18, `+${d.value} bụi`, '#D39BFF');
+          this.spawnText(this.px, this.py - 18, `+${d.value} dust`, '#D39BFF');
         } else if (d.kind === 'seed' && d.cropId) {
           this.save.seeds[d.cropId] = (this.save.seeds[d.cropId] ?? 0) + 1;
-          this.spawnText(this.px, this.py - 18, `+1 Hạt ${CROP_META[d.cropId].name}`, '#9BF0BA');
+          this.spawnText(this.px, this.py - 18, `+1 ${CROP_META[d.cropId].name} Seed`, '#9BF0BA');
         } else if (d.kind === 'card' && d.card) {
           this.save.cards.push(d.card);
-          this.showToast(`Rớt thẻ ${CARD_ACTIONS[d.card.actionId].name} (${d.card.tier.toUpperCase()})!`, 'gold');
-          this.spawnText(this.px, this.py - 28, `+THẺ ${CARD_ACTIONS[d.card.actionId].name}`, '#FFE066', true);
+          this.showToast(`Card drop: ${CARD_ACTIONS[d.card.actionId].name} (${d.card.tier.toUpperCase()})!`, 'gold');
+          this.spawnText(this.px, this.py - 28, `+CARD ${CARD_ACTIONS[d.card.actionId].name}`, '#FFE066', true);
         } else if (d.kind === 'heart_orb') {
           this.save.heartOrbs += 1;
-          this.spawnText(this.px, this.py - 18, '+1 Tinh Thể Tim', '#FF9EC6');
+          this.spawnText(this.px, this.py - 18, '+1 Heart Orb', '#FF9EC6');
         } else if (d.kind === 'potion') {
           this.save.potions += 1;
-          this.spawnText(this.px, this.py - 18, '+1 Thuốc HP', '#84D98E');
+          this.spawnText(this.px, this.py - 18, '+1 HP Potion', '#84D98E');
+        } else if (d.kind === 'boss_material' && d.materialId) {
+          const curMats = this.save.bossMaterials ?? { ember_core: 0, frost_core: 0, moonfang_shard: 0 };
+          curMats[d.materialId] = (curMats[d.materialId] ?? 0) + 1;
+          this.save.bossMaterials = { ...curMats };
+          const bm = BOSS_MATERIAL_META[d.materialId];
+          const curLang = this.save.language ?? 'en';
+          this.showToast(`+1 ${curLang === 'vi' ? bm.nameVi : bm.name}!`, 'gold');
+          this.spawnText(this.px, this.py - 26, `+1 ${curLang === 'vi' ? bm.nameVi : bm.name}`, bm.color, true);
+        } else if (d.kind === 'relic' && d.relicId) {
+          const unlocked = new Set(this.save.unlockedRelics ?? []);
+          unlocked.add(d.relicId);
+          this.save.unlockedRelics = Array.from(unlocked);
+          const rm = RELIC_WEAPONS[d.relicId];
+          const curLang = this.save.language ?? 'en';
+          this.showToast(
+            t(curLang, `RELIC DROP: ${rm.name}!`, `RƠI THẦN BINH: ${rm.nameVi}!`),
+            'gold'
+          );
+          this.spawnText(this.px, this.py - 32, curLang === 'vi' ? rm.nameVi : rm.name, rm.color, true);
         }
         this.callbacks.onSaveChange({ ...this.save });
         return false;
@@ -4099,13 +4798,12 @@ export class WildHearthEngine {
 
   private pushHud() {
     const activePet = this.getActivePet();
-    const maxHp = getMaxHp(this.save.level, this.save.cottageLevel, activePet?.bonusHp ?? 0);
+    const maxHp = this.getEffectiveMaxHp();
     const unlocked = getUnlockedSlots(this.save.level);
     const nearbyCatchable = this.monsters.some(
       (m) => m.hp / m.maxHp <= 0.42 && Math.hypot(m.x - this.px, m.y - this.py) < 260
     );
 
-    // Check interact hint
     let hint: string | null = null;
     for (const npc of TOWN_NPCS) {
       if (Math.hypot(npc.x - this.px, npc.y - this.py) < 76) {
@@ -4119,9 +4817,9 @@ export class WildHearthEngine {
         const pos = getFarmPlotPosition(i);
         if (Math.hypot(pos.x - this.px, pos.y - this.py) < 58) {
           const plot = this.save.plots[i];
-          if (!plot.cropId) hint = 'E · Gieo hạt giống';
-          else if (plot.progress >= 1) hint = `E · Thu hoạch ${CROP_META[plot.cropId].name}`;
-          else hint = `E · Tưới nước (${Math.round(plot.progress * 100)}%)`;
+          if (!plot.cropId) hint = 'E · Plant seed';
+          else if (plot.progress >= 1) hint = `E · Harvest ${CROP_META[plot.cropId].name}`;
+          else hint = `E · Water (${Math.round(plot.progress * 100)}%)`;
           break;
         }
       }
@@ -4129,24 +4827,30 @@ export class WildHearthEngine {
     if (!hint && this.isNearPondBridge()) {
       hint =
         this.fishingState === 'bite'
-          ? 'E · KÉO CẦN NGAY!!'
+          ? 'E · REEL IN NOW!!'
           : this.fishingState === 'waiting'
-          ? 'Đang chờ cá cắn câu...'
-          : 'E · Câu cá bên cầu gỗ';
+            ? t(this.save.language ?? 'en', 'Waiting for a bite...', 'Đang chờ cá cắn câu...')
+            : this.isNearBeachPier()
+              ? t(this.save.language ?? 'en', 'E · Fish off the ocean pier', 'E · Câu cá biển ở cầu cảng')
+              : t(this.save.language ?? 'en', 'E · Fish off the bridge', 'E · Câu cá trên cầu');
     }
     if (!hint && Math.hypot(204 - this.px, 314 - this.py) < 72) {
       const readyQ = this.save.dailyQuests.filter((q) => q.progress >= q.target && !q.claimed).length;
-      hint = readyQ > 0 ? `E · Bảng Nhiệm Vụ (${readyQ} thưởng chờ!)` : 'E · Bảng Nhiệm Vụ Làng';
+      hint = readyQ > 0 ? `E · Quest Board (${readyQ} ready!)` : 'E · Village Quest Board';
     }
     if (!hint && Math.hypot(136 - this.px, 720 - this.py) < 105) {
-      hint = 'E · Nhà Gỗ (Tiệm, Nâng cấp & Ngủ)';
+      hint = 'E · Cottage (Shop, Kitchen & Sleep)';
     }
 
     const curZone = this.getZone();
+    const curLang = this.save.language ?? 'en';
     const boss =
       curZone === 'cavern'
         ? this.monsters.find((m) => m.boss && m.bossId === 'cavern')
-        : this.monsters.find((m) => m.boss && m.bossId !== 'cavern');
+        : curZone === 'frost_cavern'
+          ? this.monsters.find((m) => m.boss && m.bossId === 'frost')
+          : this.monsters.find((m) => m.boss && m.bossId === 'forest');
+    const nightMiniBossAlive = this.monsters.some((m) => m.boss && m.bossId === 'night_alpha');
     const activeSynergySlots: number[] = [];
     const preset = this.save.presets[this.save.activePreset];
     for (let i = 1; i < unlocked; i += 1) {
@@ -4203,13 +4907,18 @@ export class WildHearthEngine {
       bossAlive: Boolean(boss),
       bossHpPct: boss ? Math.max(0, Math.min(100, (boss.hp / boss.maxHp) * 100)) : 0,
       bossPhase2: Boolean(
-        boss && (boss.bossId === 'cavern' ? this.cavernBossPhase2 : this.bossSummonedPhase2)
+        boss &&
+          (boss.bossId === 'cavern'
+            ? this.cavernBossPhase2
+            : boss.bossId === 'frost'
+              ? this.frostBossPhase2
+              : this.bossSummonedPhase2)
       ),
       invulnActive: this.invulnTimer > 0.1,
       dashCooldownSec: Math.max(0, Number(this.dashCooldown.toFixed(1))),
       orbCooldownSec: Math.max(0, Number(this.orbCooldown.toFixed(1))),
       knockoutFade: this.knockoutFade,
-      heroName: this.save.heroName ?? 'Lữ Khách',
+      heroName: this.save.heroName ?? 'Wanderer',
       heroTint: this.save.heroTint ?? '#F2C864',
       activeSynergySlots,
       hitCombo: this.hitCombo,
@@ -4227,20 +4936,42 @@ export class WildHearthEngine {
       activeAura: this.getActiveAura(),
       bossName: boss
         ? boss.bossId === 'cavern'
-          ? 'Hỏa Giáp Cự Thú'
-          : 'Cổ Thụ Golem Vương'
+          ? 'Emberclaw Behemoth'
+          : boss.bossId === 'frost'
+            ? 'Glacier Warden'
+            : 'Elder Moss Golem'
         : curZone === 'cavern'
-          ? 'Hỏa Giáp Cự Thú'
-          : curZone === 'forest'
-            ? 'Cổ Thụ Golem Vương'
-            : null,
+          ? 'Emberclaw Behemoth'
+          : curZone === 'frost_cavern'
+            ? 'Glacier Warden'
+            : curZone === 'forest'
+              ? 'Elder Moss Golem'
+              : null,
       bossRespawnSec: boss
         ? 0
         : curZone === 'cavern'
           ? Math.max(0, Math.ceil(this.cavernBossRespawnTimer))
-          : curZone === 'forest'
-            ? Math.max(0, Math.ceil(this.bossRespawnTimer))
-            : 0,
+          : curZone === 'frost_cavern'
+            ? Math.max(0, Math.ceil(this.frostBossRespawnTimer))
+            : curZone === 'forest'
+              ? Math.max(0, Math.ceil(this.bossRespawnTimer))
+              : 0,
+      dayPhaseLabel: getDayPhase(this.save.timeOfDay).label,
+      nightActive: getDayPhase(this.save.timeOfDay).isNight,
+      cropGrowthRate: Math.round(
+        WEATHER_META[this.save.weather].cropMul * getDayPhase(this.save.timeOfDay).cropMul * 100
+      ),
+      spawnRatePct: Math.round(
+        WEATHER_META[this.save.weather].spawnRateMul * getDayPhase(this.save.timeOfDay).spawnRateMul * 100
+      ),
+      activeMealBuff: this.save.activeMealBuff ? { ...this.save.activeMealBuff } : null,
+      fishingReelCursor: this.fishingReelCursor,
+      fishingReelTarget: this.fishingReelTarget,
+      fishingReelWidth: this.fishingReelWidth,
+      weaponLevels: this.save.weaponLevels ?? { sword: 1, bow: 1, staff: 1 },
+      language: curLang,
+      nightMiniBossAlive,
+      equippedRelic: this.getEquippedRelicId(),
     });
   }
 
@@ -4263,7 +4994,7 @@ export class WildHearthEngine {
       x >= cullLeft && x <= cullRight && y >= cullTop && y <= cullBottom;
 
     ctx.save();
-    ctx.fillStyle = '#4B7D44';
+    ctx.fillStyle = this.camX < -40 ? '#0E5CA4' : '#4B7D44';
     ctx.fillRect(0, 0, vw, vh);
     const activeZoom = this.camZoom + this.zoomPunch;
     ctx.scale(activeZoom, activeZoom);
@@ -4274,21 +5005,25 @@ export class WildHearthEngine {
       this.bakeGround();
     }
 
-    // 1. Baked static ground layer (1 single GPU blit for the visible viewport!)
+    // 1. Baked static ground layer (1 single GPU blit for the visible viewport, including west ocean & beach!)
     if (this.groundCanvas) {
-      const gx = Math.max(0, Math.floor(this.camX - 8));
-      const gy = Math.max(0, Math.floor(this.camY - 8));
-      const gw = Math.min(WORLD_WIDTH - gx, Math.ceil(viewW + 24));
-      const gh = Math.min(WORLD_HEIGHT - gy, Math.ceil(viewH + 24));
+      const srcX = Math.max(0, Math.floor(this.camX - WORLD_MIN_X - 8));
+      const srcY = Math.max(0, Math.floor(this.camY - 8));
+      const dstX = srcX + WORLD_MIN_X;
+      const gw = Math.min(this.groundCanvas.width - srcX, Math.ceil(viewW + 24));
+      const gh = Math.min(WORLD_HEIGHT - srcY, Math.ceil(viewH + 24));
       if (gw > 0 && gh > 0) {
-        ctx.drawImage(this.groundCanvas, gx, gy, gw, gh, gx, gy, gw, gh);
+        ctx.drawImage(this.groundCanvas, srcX, srcY, gw, gh, dstX, srcY, gw, gh);
       }
     } else {
-      this.drawGround(ctx);
+      paintWorldGround(ctx);
     }
 
-    // 1b. Sculpted, high-impact & uncluttered ground decals (crisp beveled craters & tapering wedge fissures)
+    // 1a. Live animated ocean waves, rolling foam, sunset/moonlight sea shimmer, swaying palms & beach bonfire
     const eveningGlow = this.getEveningGlow();
+    if (this.camX < 180) {
+      this.drawAnimatedOceanAndBeach(ctx, eveningGlow);
+    }
     for (const d of this.decals) {
       if (!isVisible(d.x, d.y)) continue;
       const age = d.maxLife - d.life;
@@ -4625,7 +5360,7 @@ export class WildHearthEngine {
               ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
               ctx.textAlign = 'center';
               ctx.fillStyle = '#FFE082';
-              ctx.fillText(`Nhà Lv.${this.save.cottageLevel}`, cottageX, dy - 2);
+              ctx.fillText(`Home Lv.${this.save.cottageLevel}`, cottageX, dy - 2);
             }
           } else {
             drawCottagePixel(ctx, cottageX, cottageY, this.save.cottageLevel, evening);
@@ -4817,6 +5552,38 @@ export class WildHearthEngine {
           } else {
             drawTreePixel(ctx, t.x, t.y, t.kind === 'autumn' ? 'oak' : t.kind);
           }
+        },
+      });
+    }
+
+    const palmSprite = getLoadedSprite('palmTree');
+    for (let pi = 0; pi < PALM_TREES.length; pi += 1) {
+      const p = PALM_TREES[pi];
+      if (!isVisible(p.x, p.y)) continue;
+      renderList.push({
+        y: p.y,
+        draw: () => {
+          if (!palmSprite) return;
+          const targetH = Math.round(142 * p.scale);
+          const dw = Math.round((palmSprite.width / palmSprite.height) * targetH);
+          const sunOffX = (this.save.timeOfDay - 0.38) * 30;
+          // Soft sun shadow on golden beach sand
+          ctx.fillStyle = evening > 0.25 ? 'rgba(18, 24, 48, 0.28)' : 'rgba(116, 86, 42, 0.26)';
+          ctx.beginPath();
+          ctx.ellipse(p.x + 8 + sunOffX * 0.8, p.y + 8, 36 * p.scale, 11 * p.scale, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Grounded trunk base contact shadow
+          ctx.fillStyle = 'rgba(72, 46, 22, 0.38)';
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y + 8, 15 * p.scale, 5.5 * p.scale, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Gentle ocean breeze sway pivoted from base
+          const sway = Math.sin(this.elapsed * 1.55 + pi * 1.2) * 0.032;
+          ctx.save();
+          ctx.translate(Math.round(p.x), Math.round(p.y + 10));
+          ctx.transform(p.flip ? -1 : 1, 0, sway, 1, 0, 0);
+          ctx.drawImage(palmSprite, Math.round(-dw / 2), Math.round(-targetH), dw, targetH);
+          ctx.restore();
         },
       });
     }
@@ -5077,6 +5844,58 @@ export class WildHearthEngine {
           ctx.moveTo(cr.x + 5, cr.y + 1);
           ctx.lineTo(cr.x + 15, cr.y - cr.h * 0.52);
           ctx.lineTo(cr.x + 16, cr.y + 2);
+          ctx.closePath();
+          ctx.fill();
+        },
+      });
+    }
+
+    // Frost Cavern: Glowing Cyan Ice Crystal Pillars (depth-sorted!)
+    for (const cr of FROST_CRYSTALS) {
+      if (!isVisible(cr.x, cr.y)) continue;
+      renderList.push({
+        y: cr.y,
+        draw: () => {
+          const pulse = 0.72 + Math.sin(this.elapsed * 2.2 + cr.x) * 0.2;
+          ctx.fillStyle = 'rgba(8, 18, 32, 0.42)';
+          ctx.beginPath();
+          ctx.ellipse(cr.x, cr.y + 6, 22, 8, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.save();
+          ctx.globalAlpha = 0.24 * pulse;
+          ctx.fillStyle = cr.glow;
+          ctx.beginPath();
+          ctx.ellipse(cr.x, cr.y + 2, 36, 16, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          ctx.fillStyle = '#18324A';
+          ctx.beginPath();
+          ctx.moveTo(cr.x - 10, cr.y);
+          ctx.lineTo(cr.x - 4, cr.y - cr.h);
+          ctx.lineTo(cr.x + 8, cr.y - cr.h * 0.76);
+          ctx.lineTo(cr.x + 11, cr.y + 1);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = cr.color;
+          ctx.beginPath();
+          ctx.moveTo(cr.x - 7, cr.y);
+          ctx.lineTo(cr.x - 3, cr.y - cr.h + 5);
+          ctx.lineTo(cr.x + 6, cr.y - cr.h * 0.74 + 3);
+          ctx.lineTo(cr.x + 8, cr.y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = cr.glow;
+          ctx.beginPath();
+          ctx.moveTo(cr.x - 4, cr.y - 4);
+          ctx.lineTo(cr.x - 3, cr.y - cr.h + 9);
+          ctx.lineTo(cr.x + 1, cr.y - cr.h * 0.52);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = cr.color;
+          ctx.beginPath();
+          ctx.moveTo(cr.x + 5, cr.y + 1);
+          ctx.lineTo(cr.x + 14, cr.y - cr.h * 0.48);
+          ctx.lineTo(cr.x + 15, cr.y + 2);
           ctx.closePath();
           ctx.fill();
         },
@@ -5358,10 +6177,13 @@ export class WildHearthEngine {
 
     ctx.restore();
 
-    // Pond fishing rod line, floating bobber & urgent golden "!!" splash cue
+    // Pond, Frost Spring & Ocean Pier fishing rod line, floating bobber & urgent golden "!!" splash cue
     if (this.fishingState !== 'idle') {
-      const bobY = 556 + Math.sin(this.elapsed * (this.fishingState === 'bite' ? 18 : 3.5)) * (this.fishingState === 'bite' ? 4.5 : 1.5);
-      const bobX = 812;
+      const inFrostSpring = this.isNearFrostSpringBridge();
+      const atBeachPier = this.isNearBeachPier();
+      const baseBobY = atBeachPier ? 358 : inFrostSpring ? 1068 : 556;
+      const bobY = baseBobY + Math.sin(this.elapsed * (this.fishingState === 'bite' ? 18 : 3.5)) * (this.fishingState === 'bite' ? 4.5 : 1.5);
+      const bobX = atBeachPier ? -326 : inFrostSpring ? 1320 : 812;
       ctx.save();
       ctx.setTransform(this.camZoom, 0, 0, this.camZoom, Math.round(-this.camX * this.camZoom), Math.round(-this.camY * this.camZoom));
       ctx.strokeStyle = 'rgba(255,255,255,0.8)';
@@ -5395,104 +6217,45 @@ export class WildHearthEngine {
       ctx.restore();
     }
 
-    // Dynamic weather overlays: cozy rain streaks or swirling autumn maple leaves
-    if (this.save.weather === 'rain') {
-      ctx.save();
-      ctx.fillStyle = 'rgba(42, 62, 92, 0.14)';
-      ctx.fillRect(0, 0, vw, vh);
-      ctx.strokeStyle = 'rgba(206, 232, 255, 0.45)';
-      ctx.lineWidth = 1.4;
-      for (let i = 0; i < 65; i += 1) {
-        const rx = ((i * 73 - this.elapsed * 190) % (vw + 120) + (vw + 120)) % (vw + 120) - 60;
-        const ry = ((i * 97 + this.elapsed * 520) % (vh + 80)) - 40;
-        ctx.beginPath();
-        ctx.moveTo(rx, ry);
-        ctx.lineTo(rx - 8, ry + 18);
-        ctx.stroke();
-      }
-      ctx.restore();
-    } else if (this.save.weather === 'autumn') {
-      ctx.save();
-      const leafColors = ['#E86F38', '#F2A649', '#C9443A', '#FFD166'];
-      for (let i = 0; i < 24; i += 1) {
-        const lx = ((i * 83 + this.elapsed * (26 + (i % 4) * 6)) % (vw + 80)) - 40;
-        const ly = ((i * 61 + this.elapsed * (20 + (i % 3) * 5) + Math.sin(this.elapsed * 1.8 + i) * 18) % (vh + 80)) - 40;
-        ctx.save();
-        ctx.translate(lx, ly);
-        ctx.rotate(this.elapsed * 2 + i);
-        ctx.fillStyle = leafColors[i % leafColors.length];
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 5, 2.5, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-      ctx.restore();
-    }
-
-    // Soft additive diagonal golden sunlight beams gently swaying across the valley (dimmed on rainy days)
-    if (evening < 0.6 && this.save.weather !== 'rain') {
-      const sunAlpha = (1 - evening * 1.65) * 0.11;
-      ctx.save();
-      ctx.globalCompositeOperation = 'screen';
-      const rayGrad = ctx.createLinearGradient(0, 0, vw * 0.25, vh);
-      rayGrad.addColorStop(0, `rgba(255, 246, 198, ${sunAlpha * 1.25})`);
-      rayGrad.addColorStop(0.55, `rgba(255, 228, 152, ${sunAlpha * 0.72})`);
-      rayGrad.addColorStop(1, 'rgba(255, 220, 140, 0)');
-      ctx.fillStyle = rayGrad;
-      for (let i = 0; i < 4; i += 1) {
-        const sway = Math.sin(this.elapsed * 0.4 + i * 1.6) * 26;
-        const bx = vw * (0.04 + i * 0.28) + sway;
-        ctx.beginPath();
-        ctx.moveTo(bx, 0);
-        ctx.lineTo(bx + 150, 0);
-        ctx.lineTo(bx - 125, vh);
-        ctx.lineTo(bx - 275, vh);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-
-    // Floating sparkling golden sun motes / bokeh gleams drifting across the sunlit screen
-    if (evening < 0.65 && this.save.weather !== 'rain') {
-      const moteFade = 1 - evening * 1.4;
-      ctx.save();
-      ctx.globalCompositeOperation = 'screen';
-      for (let i = 0; i < 24; i += 1) {
-        const mx = ((i * 89 + this.elapsed * (8 + (i % 5) * 3)) % (vw + 60)) - 30;
-        const my = ((i * 67 + Math.sin(this.elapsed * 0.9 + i * 1.3) * 24 - this.elapsed * (5 + (i % 3) * 2)) % (vh + 60) + (vh + 60)) % (vh + 60) - 30;
-        const twinkle = 0.25 + Math.pow(Math.abs(Math.sin(this.elapsed * (1.8 + (i % 4) * 0.45) + i * 1.9)), 2) * 0.75;
-        const r = i % 5 === 0 ? 4.5 : i % 3 === 0 ? 3 : 2;
-        ctx.fillStyle = i % 4 === 0
-          ? `rgba(255, 255, 232, ${twinkle * 0.68 * moteFade})`
-          : `rgba(255, 226, 128, ${twinkle * 0.52 * moteFade})`;
-        ctx.beginPath();
-        ctx.arc(mx, my, r, 0, Math.PI * 2);
-        ctx.fill();
-        if (i % 5 === 0 && twinkle > 0.6) {
-          ctx.fillStyle = `rgba(255, 255, 255, ${twinkle * 0.58 * moteFade})`;
-          ctx.fillRect(mx - 6, my - 0.7, 12, 1.4);
-          ctx.fillRect(mx - 0.7, my - 6, 1.4, 12);
-        }
-      }
-      ctx.restore();
-    }
-
-    // Rich morning-to-golden-afternoon luminous glaze before gentle twilight
-    const tod = this.save.timeOfDay;
-    if (tod >= 0.48 && tod <= 0.76 && this.save.weather !== 'rain') {
-      const goldenPeak = Math.sin(((tod - 0.48) / 0.28) * Math.PI);
-      ctx.fillStyle = `rgba(255, 198, 120, ${goldenPeak * 0.14})`;
-      ctx.fillRect(0, 0, vw, vh);
-    } else if (evening <= 0.12 && this.save.weather !== 'rain') {
-      ctx.fillStyle = 'rgba(255, 236, 168, 0.06)';
-      ctx.fillRect(0, 0, vw, vh);
-    }
+    // Collect screen-space light sources so village lanterns, hearth & crystals carve glowing pools out of the dark moonlit night!
+    const nightLights: NightLightSource[] = [];
     if (evening > 0.08) {
-      ctx.fillStyle = `rgba(42, 46, 84, ${evening * 0.24})`;
-      ctx.fillRect(0, 0, vw, vh);
+      const pushLightSrc = (wx: number, wy: number, r: number, color: string, strength = 1) => {
+        const sx = (wx - this.camX) * this.camZoom;
+        const sy = (wy - this.camY) * this.camZoom;
+        const sr = r * this.camZoom;
+        if (sx + sr < 0 || sx - sr > vw || sy + sr < 0 || sy - sr > vh) return;
+        nightLights.push({ x: sx, y: sy, radius: sr, color, strength });
+      };
+      for (const l of LANTERNS) {
+        pushLightSrc(l.x, l.y - 12, 118, '#FFC970', 0.95);
+      }
+      pushLightSrc(136, 700, 145, '#FFAE52', 1.0); // Cottage hearth glow
+      for (const cr of CAVERN_CRYSTALS) {
+        pushLightSrc(cr.x, cr.y - cr.h * 0.4, 98, cr.color, 0.72);
+      }
+      for (const cr of FROST_CRYSTALS) {
+        pushLightSrc(cr.x, cr.y - cr.h * 0.4, 108, cr.color, 0.78);
+      }
+      pushLightSrc(1320, 1070, 128, '#5CE1C9', 0.65); // Underground spring bioluminescence
+      pushLightSrc(BEACH_BONFIRE.x, BEACH_BONFIRE.y - 8, 138, '#FF9E44', 0.96); // Cozy beach bonfire glow
     }
 
+    drawWeatherAndLightingOverlay(ctx, {
+      vw,
+      vh,
+      elapsed: this.elapsed,
+      evening,
+      timeOfDay: this.save.timeOfDay,
+      weather: this.save.weather,
+      prevWeather: this.prevWeather,
+      weatherBlend: this.weatherBlend,
+      heroScreenX: (this.px - this.camX) * this.camZoom,
+      heroScreenY: (this.py - this.camY) * this.camZoom,
+      petScreenX: (this.petX - this.camX) * this.camZoom,
+      petScreenY: (this.petY - this.camY) * this.camZoom,
+      lightSources: nightLights,
+    });
     // Dynamic screen-space combat point lights (dramatic illumination at dusk/night, subtle punch in daylight!)
     if (this.dynamicLights.length > 0) {
       const eveBoost = 1 + evening * 1.15;
@@ -5533,8 +6296,19 @@ export class WildHearthEngine {
       ctx.fillRect(0, 0, vw, vh);
     }
 
-    // Cozy wooden-framed corner minimap for instant Stardew/Dimraeth spatial orientation
-    this.drawMinimap(ctx, vw, vh);
+    // Cozy wooden-framed corner minimap (delegated to ./minimap)
+    drawWorldMinimap(ctx, {
+      vw,
+      px: this.px,
+      py: this.py,
+      camX: this.camX,
+      camY: this.camY,
+      camZoom: this.camZoom,
+      canvasWidth: this.canvas.width,
+      canvasHeight: this.canvas.height,
+      monsters: this.monsters,
+      language: this.save.language ?? 'en',
+    });
   }
 
   private updateLivingWorld(dt: number) {
@@ -5620,24 +6394,34 @@ export class WildHearthEngine {
       const period = tod < 0.44 ? 'morning' : tod < 0.64 ? 'afternoon' : 'evening';
       const lines: Record<string, Record<string, string[]>> = {
         merchant: {
-          morning: ['Sáng nay nắng ngọt quá!', 'Táo mới hái thơm lừng nè!'],
-          afternoon: ['Nghỉ chân uống trà chút nào!', 'Hôm nay chợ đông vui ghê!'],
-          evening: ['Đèn lồng lên rồi, ấm áp thật!', 'Trời tối rồi, nhớ giữ sức nhé!'],
+          morning: ['Sweet morning sunshine!', 'Fresh apples right off the cart!'],
+          afternoon: ['Take a breather with some tea!', 'Market square is lively today!'],
+          evening: ['Lanterns are lit — feels so cozy!', 'Getting late, take care out there!'],
         },
         blacksmith: {
-          morning: ['Sáng sớm rèn thép là nhất!', 'Vũ khí tốt cần chủ nhân tốt!'],
-          afternoon: ['Thẻ mới sẵn sàng ghép combo rồi!', 'Nắng chiều rọi lò rèn đỏ rực!'],
-          evening: ['Khuya rồi mà thép vẫn ấm...', 'Đừng quên rèn thẻ trước khi ngủ!'],
+          morning: ['Early hours are best for forging!', 'A fine blade needs a steady hand!'],
+          afternoon: ['Ready to upgrade your combo deck?', 'Forge fire burns bright this afternoon!'],
+          evening: ['Steel stays warm even at night...', 'Stop by to forge before you rest!'],
         },
         farmer: {
-          morning: ['Sương sớm tốt cho hoa màu lắm!', 'Đất tơi xốp rồi, gieo hạt nào!'],
-          afternoon: ['Chiều rồi, nhớ tưới cây kẻo héo!', 'Vườn nhà xanh mướt thích mắt quá!'],
-          evening: ['Đêm xuống cây cỏ cũng ngủ yên.', 'Ngắm đom đóm thật bình yên!'],
+          morning: ['Morning dew keeps the crops happy!', 'Soil is soft — great day to plant!'],
+          afternoon: ['Afternoon already — remember to water!', 'The garden is looking lush today!'],
+          evening: ['Even the sprouts rest at night.', 'Watching the fireflies is so peaceful.'],
         },
       };
-      const pool = lines[speaker.id]?.[period] ?? ['Chúc bạn một ngày vui vẻ!'];
+      const pool = lines[speaker.id]?.[period] ?? ['Hope you have a wonderful day!'];
+      const weatherLines: Partial<Record<WeatherType, string>> = {
+        rain: 'Gentle rain helps the crops grow fast!',
+        snow: 'Snow is falling — stay warm out there!',
+        fog: 'Thick fog today, watch out in the woods!',
+      };
+      const wLine = weatherLines[this.save.weather];
+      const text =
+        wLine && Math.random() < 0.45
+          ? wLine
+          : pool[Math.floor(Math.random() * pool.length)];
       this.npcSpeech[speaker.id] = {
-        text: pool[Math.floor(Math.random() * pool.length)],
+        text,
         timer: 3.8,
       };
       this.npcSpeechCooldown = nearby ? 6.5 : 8.5;
@@ -5754,566 +6538,122 @@ export class WildHearthEngine {
     ctx.stroke();
   }
 
-  private drawMinimap(ctx: CanvasRenderingContext2D, vw: number, _vh: number) {
-    const mw = 148;
-    const mh = 92;
-    const x = vw - mw - 16;
-    const y = vw < 980 ? 114 : 66;
-    const sx = mw / WORLD_WIDTH;
-    const sy = mh / WORLD_HEIGHT;
+  private drawAnimatedOceanAndBeach(ctx: CanvasRenderingContext2D, evening: number) {
+    const t = this.elapsed;
+    const tod = ((this.save.timeOfDay % 1) + 1) % 1;
+    const sunsetPeak = tod >= 0.52 && tod <= 0.78 ? Math.sin(((tod - 0.52) / 0.26) * Math.PI) : 0;
+    const dawnPeak = tod >= 0.06 && tod <= 0.28 ? Math.sin(((tod - 0.06) / 0.22) * Math.PI) : 0;
 
+    // 1. Live scrolling sunlit azure caustic wave crests across the blue sea
     ctx.save();
-    // Carved honey-oak wood outer frame matching UI skin
-    ctx.fillStyle = '#2A170C';
-    ctx.fillRect(x - 5, y - 5, mw + 10, mh + 10);
-    ctx.fillStyle = '#985E33';
-    ctx.fillRect(x - 3, y - 3, mw + 6, mh + 6);
-    ctx.fillStyle = '#E5B44C';
-    ctx.fillRect(x - 2, y - 2, mw + 4, mh + 4);
-
-    // Meadow, Forest & Cavern zones
-    ctx.fillStyle = '#6BA858';
-    ctx.fillRect(x, y, mw, mh);
-    ctx.fillStyle = '#427A40';
-    ctx.fillRect(x + 660 * sx, y, 900 * sx, mh);
-    ctx.fillStyle = '#2B2230';
-    ctx.fillRect(x + 1560 * sx, y, (WORLD_WIDTH - 1560) * sx, mh);
-    // Cavern lava accent line
-    ctx.fillStyle = '#FF6B4A';
-    ctx.fillRect(x + 1835 * sx, y + 440 * sy, 140 * sx, 2);
-
-    // Town cobble square
-    ctx.fillStyle = '#D6C8AF';
-    ctx.fillRect(x + 150 * sx, y + 200 * sy, 440 * sx, 280 * sy);
-    // Farm plot area
-    ctx.fillStyle = '#8F633B';
-    ctx.fillRect(x + 240 * sx, y + 585 * sy, 265 * sx, 200 * sy);
-    // Pond
-    ctx.fillStyle = '#53A8D8';
-    ctx.beginPath();
-    ctx.ellipse(x + 810 * sx, y + 560 * sy, 82 * sx, 54 * sy, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Roads
-    ctx.fillStyle = '#CAA26E';
-    ctx.fillRect(x + 590 * sx, y + 328 * sy, 975 * sx, 44 * sy);
-    ctx.fillRect(x + 344 * sx, y + 480 * sy, 56 * sx, 118 * sy);
-
-    // NPC dots
-    for (const npc of TOWN_NPCS) {
-      ctx.fillStyle = '#FFE082';
-      ctx.fillRect(x + npc.x * sx - 2, y + npc.y * sy - 2, 4, 4);
-    }
-
-    // Monsters & catchable pulsing hearts (+ distinct Boss diamonds)
-    for (const m of this.monsters) {
-      if (m.boss) {
-        ctx.fillStyle = m.bossId === 'cavern' ? '#FF4769' : '#FFD166';
-        ctx.fillRect(x + m.x * sx - 3, y + m.y * sy - 3, 6, 6);
-        continue;
-      }
-      const catchable = m.hp / m.maxHp <= 0.42;
-      ctx.fillStyle = catchable ? '#FF5C8D' : '#E05A47';
-      const r = catchable ? 3 : 2;
-      ctx.fillRect(x + m.x * sx - r / 2, y + m.y * sy - r / 2, r, r);
-    }
-
-    // Hero marker (bright white-outlined diamond/dot)
-    const hx = x + this.px * sx;
-    const hy = y + this.py * sy;
-    ctx.fillStyle = '#24160E';
-    ctx.fillRect(hx - 4, hy - 4, 8, 8);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(hx - 3, hy - 3, 6, 6);
-    ctx.fillStyle = '#48C97E';
-    ctx.fillRect(hx - 2, hy - 2, 4, 4);
-
-    // Viewport camera outline
-    const vRectX = x + Math.max(0, this.camX) * sx;
-    const vRectY = y + Math.max(0, this.camY) * sy;
-    const vRectW = Math.min(mw, (this.canvas.width / this.camZoom) * sx);
-    const vRectH = Math.min(mh, (this.canvas.height / this.camZoom) * sy);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(vRectX, vRectY, vRectW, vRectH);
-
-    // Subtle minimap caption
-    ctx.fillStyle = '#FFF3CE';
-    ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText('Bản đồ', x + 4, y + mh - 4);
-    ctx.restore();
-  }
-
-  private drawGround(ctx: CanvasRenderingContext2D) {
-    // 1. Lush seamless AI-generated Pixel 2D meadow floor across West + under transition band
-    const meadowImg = getLoadedTile('meadowTile');
-    const forestImg = getLoadedTile('forestTile');
-    const meadowFallback = getGrassTile('meadow');
-    const forestFallback = getGrassTile('forest');
-    const tileStep = meadowImg ? meadowImg.width : 96;
-    const fTileStep = forestImg ? forestImg.width : 96;
-
-    // Seeded pseudo-random helper for deterministic organic placement
-    const hash = (n: number) => {
-      const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
-      return s - Math.floor(s);
-    };
-
-    for (let y = 0; y < WORLD_HEIGHT; y += tileStep) {
-      for (let x = 0; x < 780; x += tileStep) {
-        ctx.drawImage(meadowImg ?? meadowFallback, x, y);
-      }
-    }
-
-    // 1b. Soft sunlit meadow dapples before blending forest edge
-    for (let i = 0; i < 48; i += 1) {
-      const dx = (i * 173) % 720;
-      const dy = (i * 257) % WORLD_HEIGHT;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(218, 244, 128, 0.18)' : 'rgba(142, 216, 98, 0.14)';
+    for (let row = 0; row < 5; row += 1) {
+      const drift = (t * (13 + row * 2.2) + row * 68) % 240;
+      ctx.strokeStyle =
+        sunsetPeak > 0.15
+          ? `rgba(255, 224, 178, ${0.18 + row * 0.045})`
+          : `rgba(218, 248, 255, ${0.22 + row * 0.045})`;
+      ctx.lineWidth = row === 4 ? 3 : 2;
       ctx.beginPath();
-      ctx.ellipse(dx, dy, 52 + (i % 3) * 18, 30 + (i % 2) * 12, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 1c. Enchanted Forest baked onto an offscreen canvas with an organic wavy alpha-feathered left edge
-    const fStartX = 560;
-    const fEndX = 1660;
-    const fLayer = document.createElement('canvas');
-    fLayer.width = fEndX - fStartX;
-    fLayer.height = WORLD_HEIGHT;
-    const fctx = fLayer.getContext('2d')!;
-    fctx.imageSmoothingEnabled = false;
-    for (let y = 0; y < WORLD_HEIGHT; y += fTileStep) {
-      for (let x = 0; x < fLayer.width; x += fTileStep) {
-        fctx.drawImage(forestImg ?? forestFallback, x, y);
+      for (let y = 0; y <= WORLD_HEIGHT; y += 22) {
+        const shore = getShorelineX(y);
+        const wx = shore - 260 + drift + Math.sin(y * 0.025 + t * 1.45 + row) * 9;
+        if (wx > shore - 8) continue;
+        if (y === 0) ctx.moveTo(wx, y);
+        else ctx.lineTo(wx, y);
       }
-    }
-    // Forest dapples right inside the masked layer so they fade cleanly too
-    for (let i = 0; i < 24; i += 1) {
-      const dx = 110 + ((i * 197) % 880);
-      const dy = (i * 223) % WORLD_HEIGHT;
-      fctx.fillStyle = i % 2 === 0 ? 'rgba(186, 232, 118, 0.12)' : 'rgba(116, 188, 92, 0.1)';
-      fctx.beginPath();
-      fctx.ellipse(dx, dy, 54 + (i % 3) * 20, 32 + (i % 2) * 14, 0, 0, Math.PI * 2);
-      fctx.fill();
-    }
-    // Soft multi-octave wavy alpha feather on left side (x in world: 575..735)
-    fctx.globalCompositeOperation = 'destination-in';
-    const maskGradCols = 1;
-    for (let y = 0; y < WORLD_HEIGHT; y += 2) {
-      const wave =
-        Math.sin(y * 0.017) * 26 +
-        Math.sin(y * 0.043 + 1.4) * 14 +
-        Math.cos(y * 0.089 + 0.7) * 6;
-      const edgeLeft = 22 + wave; // world ~582..622
-      const edgeRight = edgeLeft + 118; // generous 118px organic blend!
-      if (edgeLeft > 0) fctx.clearRect(0, y, edgeLeft, 2);
-      const g = fctx.createLinearGradient(edgeLeft, y, edgeRight, y);
-      g.addColorStop(0, 'rgba(0,0,0,0)');
-      g.addColorStop(0.35, 'rgba(0,0,0,0.45)');
-      g.addColorStop(0.7, 'rgba(0,0,0,0.85)');
-      g.addColorStop(1, 'rgba(0,0,0,1)');
-      fctx.fillStyle = g;
-      fctx.fillRect(edgeLeft, y, edgeRight - edgeLeft + maskGradCols, 2);
-      fctx.fillStyle = 'rgba(0,0,0,1)';
-      fctx.fillRect(edgeRight, y, fLayer.width - edgeRight, 2);
-    }
-    ctx.drawImage(fLayer, fStartX, 0);
-
-    // Scatter mossy tufts & wild clover along Meadow ↔ Forest transition so eye reads natural biome drift
-    for (let i = 0; i < 64; i += 1) {
-      const ty = hash(i * 3.1) * WORLD_HEIGHT;
-      const wave =
-        Math.sin(ty * 0.017) * 26 +
-        Math.sin(ty * 0.043 + 1.4) * 14 +
-        Math.cos(ty * 0.089 + 0.7) * 6;
-      const tx = 655 + wave + (hash(i * 7.3) - 0.5) * 115;
-      const r = 8 + hash(i * 11.7) * 12;
-      ctx.fillStyle =
-        i % 3 === 0
-          ? 'rgba(72, 134, 62, 0.28)'
-          : i % 3 === 1
-            ? 'rgba(136, 198, 86, 0.26)'
-            : 'rgba(182, 224, 110, 0.2)';
-      ctx.beginPath();
-      ctx.ellipse(tx, ty, r * 1.4, r * 0.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-      if (i % 2 === 0) {
-        ctx.fillStyle = '#3E7A3A';
-        ctx.fillRect(Math.round(tx), Math.round(ty), 2, 4);
-        ctx.fillRect(Math.round(tx + 3), Math.round(ty + 1), 2, 3);
-        ctx.fillStyle = '#7DC45F';
-        ctx.fillRect(Math.round(tx), Math.round(ty - 1), 2, 2);
-      }
-    }
-
-    // 1d. Hang Đá Lửa cavern dark basalt floor baked onto offscreen canvas with rocky feathered left edge
-    const cavStartX = 1465;
-    const cavLayer = document.createElement('canvas');
-    cavLayer.width = WORLD_WIDTH - cavStartX;
-    cavLayer.height = WORLD_HEIGHT;
-    const cctx = cavLayer.getContext('2d')!;
-    const cavGrad = cctx.createLinearGradient(0, 0, cavLayer.width, 0);
-    cavGrad.addColorStop(0, '#3D3540');
-    cavGrad.addColorStop(0.16, '#2D2633');
-    cavGrad.addColorStop(0.55, '#221B28');
-    cavGrad.addColorStop(1, '#1B1421');
-    cctx.fillStyle = cavGrad;
-    cctx.fillRect(0, 0, cavLayer.width, WORLD_HEIGHT);
-
-    // Soft staggered basalt flagstones (varied tones, subtle grout, no harsh grid box)
-    for (let ty = 0; ty < WORLD_HEIGHT; ty += 64) {
-      const rowOff = (Math.floor(ty / 64) % 2) * 32;
-      for (let tx = -32; tx < cavLayer.width + 32; tx += 64) {
-        const seed = hash((tx + 100) * 0.37 + ty * 0.91);
-        cctx.fillStyle = seed > 0.55 ? 'rgba(255,255,255,0.032)' : seed < 0.25 ? 'rgba(0,0,0,0.1)' : 'rgba(120,96,138,0.025)';
-        cctx.beginPath();
-        cctx.roundRect(tx + rowOff + 3, ty + 3, 58, 58, 8);
-        cctx.fill();
-      }
-    }
-
-    // Craggy feathered alpha mask transitioning Forest moss → Slate scree → Deep Basalt
-    cctx.globalCompositeOperation = 'destination-in';
-    for (let y = 0; y < WORLD_HEIGHT; y += 2) {
-      const crag =
-        Math.sin(y * 0.021 + 0.5) * 24 +
-        Math.cos(y * 0.053) * 14 +
-        Math.sin(y * 0.11 + 2.1) * 7;
-      // Widen slightly around the open archway (y = 318..418) for a natural cave mouth feel
-      const inMouth = Math.max(0, 1 - Math.abs(y - 368) / 110);
-      const leftEdge = 28 + crag - inMouth * 24;
-      const rightEdge = leftEdge + 112 + inMouth * 20;
-      if (leftEdge > 0) cctx.clearRect(0, y, leftEdge, 2);
-      const cg = cctx.createLinearGradient(leftEdge, y, rightEdge, y);
-      cg.addColorStop(0, 'rgba(0,0,0,0)');
-      cg.addColorStop(0.32, 'rgba(0,0,0,0.4)');
-      cg.addColorStop(0.68, 'rgba(0,0,0,0.88)');
-      cg.addColorStop(1, 'rgba(0,0,0,1)');
-      cctx.fillStyle = cg;
-      cctx.fillRect(leftEdge, y, rightEdge - leftEdge + 1, 2);
-      cctx.fillStyle = 'rgba(0,0,0,1)';
-      cctx.fillRect(rightEdge, y, cavLayer.width - rightEdge, 2);
-    }
-    ctx.drawImage(cavLayer, cavStartX, 0);
-
-    // Subtle earthy moss-slate dust + scattered flat boulders along Forest ↔ Hang Đá Lửa threshold
-    for (let i = 0; i < 42; i += 1) {
-      const ty = hash(i * 5.7 + 19) * WORLD_HEIGHT;
-      const crag =
-        Math.sin(ty * 0.021 + 0.5) * 24 +
-        Math.cos(ty * 0.053) * 14 +
-        Math.sin(ty * 0.11 + 2.1) * 7;
-      const tx = 1545 + crag + (hash(i * 9.3 + 4) - 0.5) * 95;
-      // Keep the archway walkway clear of big pebbles
-      if (ty > 316 && ty < 420 && i % 3 !== 0) continue;
-      const w = 10 + hash(i * 4.1) * 14;
-      const h = 6 + hash(i * 2.9) * 8;
-      ctx.fillStyle = 'rgba(20, 16, 22, 0.35)';
-      ctx.beginPath();
-      ctx.ellipse(tx + 1, ty + 2, w * 0.56, h * 0.56, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = i % 3 === 0 ? '#5C5863' : i % 3 === 1 ? '#4E4A47' : '#3E3A46';
-      ctx.beginPath();
-      ctx.ellipse(tx, ty, w * 0.5, h * 0.48, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = i % 3 === 0 ? '#8B8591' : '#736E6A';
-      ctx.beginPath();
-      ctx.ellipse(tx - w * 0.1, ty - h * 0.12, w * 0.28, h * 0.22, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Tiny moss tuft clinging to western boulders
-      if (tx < 1558 && i % 2 === 0) {
-        ctx.fillStyle = '#528A46';
-        ctx.fillRect(Math.round(tx - w * 0.35), Math.round(ty - h * 0.2), 4, 3);
-      }
-    }
-
-    // Glowing magma fissures running near the Boss II arena
-    const drawLavaFissure = (points: Array<[number, number]>, width: number) => {
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(255, 82, 48, 0.35)';
-      ctx.lineWidth = width + 10;
-      ctx.beginPath();
-      points.forEach(([px, py], idx) => (idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
       ctx.stroke();
-      ctx.strokeStyle = '#E8452C';
-      ctx.lineWidth = width;
-      ctx.stroke();
-      ctx.strokeStyle = '#FFD166';
-      ctx.lineWidth = Math.max(2, width * 0.35);
-      ctx.stroke();
-      ctx.restore();
-    };
-    drawLavaFissure([[1680, 320], [1740, 360], [1795, 345], [1845, 405]], 7);
-    drawLavaFissure([[1970, 560], [2020, 610], [2085, 595]], 6);
-    drawLavaFissure([[1780, 645], [1850, 625], [1925, 675], [2010, 660]], 7);
+    }
 
-    // Boss II circular stone battle dais
-    ctx.fillStyle = '#33263B';
+    // 2. Breathing white surf & scalloped foam licking the wet golden sand
+    const surge = Math.sin(t * 1.6) * 8 + Math.cos(t * 0.85) * 3;
+    ctx.strokeStyle = 'rgba(246, 253, 255, 0.84)';
+    ctx.lineWidth = 4.5;
     ctx.beginPath();
-    ctx.ellipse(1910, 470, 128, 86, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 118, 72, 0.45)';
-    ctx.lineWidth = 3;
+    for (let y = 0; y <= WORLD_HEIGHT; y += 10) {
+      const fx = getShorelineX(y) + surge + Math.sin(y * 0.075 + t * 2.1) * 3.5;
+      if (y === 0) ctx.moveTo(fx, y);
+      else ctx.lineTo(fx, y);
+    }
     ctx.stroke();
 
-    // Sunlit golden northern valley ridge haze matching concept art depth
-    const ridgeGrad = ctx.createLinearGradient(0, 0, 0, 118);
-    ridgeGrad.addColorStop(0, 'rgba(255, 246, 198, 0.32)');
-    ridgeGrad.addColorStop(0.55, 'rgba(168, 224, 122, 0.12)');
-    ridgeGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = ridgeGrad;
-    ctx.fillRect(0, 0, WORLD_WIDTH, 118);
-
-    // 2. Warm pebbled dirt soil pad beneath the farm zone & connecting roads
-    const drawOrganicDirtRect = (x: number, y: number, w: number, h: number, r = 18) => {
-      ctx.fillStyle = '#7C5734';
-      ctx.beginPath();
-      ctx.roundRect(x - 4, y - 4, w + 8, h + 8, r + 4);
-      ctx.fill();
-      ctx.fillStyle = '#BA8F59';
-      ctx.beginPath();
-      ctx.roundRect(x, y, w, h, r);
-      ctx.fill();
-      ctx.fillStyle = '#CFA66E';
-      ctx.beginPath();
-      ctx.roundRect(x + 4, y + 4, w - 8, h - 8, Math.max(4, r - 4));
-      ctx.fill();
-    };
-    drawOrganicDirtRect(576, 326, 224, 68, 16);
-    drawOrganicDirtRect(786, 336, 540, 50, 18);
-    drawOrganicDirtRect(338, 466, 68, 128, 14);
-    drawOrganicDirtRect(232, 574, 286, 224, 22);
-    // Walkway connecting farm plots right to greenhouse & well
-    drawOrganicDirtRect(500, 622, 102, 152, 20);
-
-    // Feathered dirt-to-slate trail continuing smoothly from the Forest road into Hang Đá Lửa archway
-    const caveRoadGrad = ctx.createLinearGradient(1270, 362, 1705, 362);
-    caveRoadGrad.addColorStop(0, 'rgba(186, 143, 89, 0.85)');
-    caveRoadGrad.addColorStop(0.45, 'rgba(130, 108, 86, 0.65)');
-    caveRoadGrad.addColorStop(0.75, 'rgba(78, 70, 82, 0.55)');
-    caveRoadGrad.addColorStop(1, 'rgba(42, 34, 48, 0)');
-    ctx.fillStyle = caveRoadGrad;
+    ctx.strokeStyle = 'rgba(138, 234, 255, 0.56)';
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.roundRect(1265, 338, 445, 48, 22);
-    ctx.fill();
-
-    // Warm sunlit stepping pebbles along dirt roads (fading to slate stones near cavern mouth)
-    for (let sx = 602; sx < 1648; sx += 34) {
-      const py = 352 + ((sx * 13) % 18);
-      const stoneBlend = sx > 1320;
-      ctx.fillStyle = stoneBlend ? '#3D3742' : '#9C7346';
-      ctx.beginPath();
-      ctx.ellipse(sx, py + 2, 9, 5.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = stoneBlend ? (sx > 1520 ? '#686070' : '#8C817A') : '#E6C896';
-      ctx.beginPath();
-      ctx.ellipse(sx, py, 8, 4.5, 0, 0, Math.PI * 2);
-      ctx.fill();
+    for (let y = 0; y <= WORLD_HEIGHT; y += 12) {
+      const fx = getShorelineX(y) + surge - 14 + Math.cos(y * 0.06 + t * 1.7) * 4;
+      if (y === 0) ctx.moveTo(fx, y);
+      else ctx.lineTo(fx, y);
     }
-    for (let sy = 488; sy < 576; sy += 24) {
-      const px = 362 + ((sy % 2) * 14);
-      ctx.fillStyle = '#8C7A65';
-      ctx.beginPath();
-      ctx.ellipse(px, sy + 2, 11, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#E4D6BE';
-      ctx.beginPath();
-      ctx.ellipse(px, sy, 10, 5, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.stroke();
 
-    // Scattered grass tufts softening dirt road borders
-    for (let i = 0; i < 32; i += 1) {
-      const gx = 590 + i * 24 + (hash(i * 4.3) - 0.5) * 10;
-      const topSide = i % 2 === 0;
-      const gy = topSide ? 333 + (hash(i * 2.1) - 0.5) * 6 : 388 + (hash(i * 2.7) - 0.5) * 6;
-      ctx.fillStyle = 'rgba(72, 128, 56, 0.55)';
-      ctx.beginPath();
-      ctx.ellipse(gx, gy, 7, 3.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#7DC45F';
-      ctx.fillRect(Math.round(gx - 2), Math.round(gy - 3), 2, 3);
-      ctx.fillRect(Math.round(gx + 1), Math.round(gy - 2), 2, 2);
-    }
-
-    // 3. Town cobblestone plaza with seamless AI flagstone texture & rounded stone curb
-    const cobbleImg = getLoadedTile('cobbleTile');
-    const cobbleFallback = getCobbleTile();
-    const cobbleStep = cobbleImg ? cobbleImg.width : 64;
-
-    ctx.fillStyle = 'rgba(28, 22, 14, 0.25)';
-    ctx.beginPath();
-    ctx.roundRect(142, 194, 456, 294, 18);
-    ctx.fill();
-    ctx.fillStyle = '#6B5844';
-    ctx.beginPath();
-    ctx.roundRect(144, 194, 452, 290, 16);
-    ctx.fill();
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(150, 200, 440, 280, 12);
-    ctx.clip();
-    for (let y = 200; y < 480; y += cobbleStep) {
-      for (let x = 150; x < 590; x += cobbleStep) {
-        ctx.drawImage(cobbleImg ?? cobbleFallback, x, y);
+    // 3. Sparkling sunlit diamond glints / sunset gold / silver moonlight across the vibrant blue sea
+    for (let i = 0; i < 36; i += 1) {
+      const sy = ((i * 37 + Math.sin(t * 0.55 + i) * 14) % (WORLD_HEIGHT - 56)) + 28;
+      const shore = getShorelineX(sy);
+      const sx = WORLD_MIN_X + 20 + ((i * 73 + t * 8) % Math.max(80, shore - WORLD_MIN_X - 36));
+      const twinkle = 0.22 + 0.78 * Math.pow(Math.max(0, Math.sin(t * (2.3 + (i % 4) * 0.45) + i * 1.7)), 2);
+      const w = 8 + (i % 4) * 6;
+      if (sunsetPeak > 0.1) {
+        ctx.fillStyle = `rgba(255, 224, 132, ${twinkle * (0.34 + sunsetPeak * 0.56)})`;
+      } else if (evening > 0.35) {
+        ctx.fillStyle = `rgba(202, 232, 255, ${twinkle * (0.32 + evening * 0.4)})`;
+      } else if (dawnPeak > 0.1) {
+        ctx.fillStyle = `rgba(255, 230, 196, ${twinkle * (0.28 + dawnPeak * 0.4)})`;
+      } else {
+        ctx.fillStyle = `rgba(255, 255, 255, ${twinkle * 0.62})`;
       }
-    }
-    ctx.restore();
-    // Soft stone bevel trim & tiny grass sprigs spilling onto plaza corners
-    ctx.strokeStyle = '#EFE3CC';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.roundRect(150, 200, 440, 280, 12);
-    ctx.stroke();
-    ctx.strokeStyle = '#4A3B2D';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.roundRect(148, 198, 444, 284, 13);
-    ctx.stroke();
-    // Tiny organic grass sprigs & moss tufts creeping softly over plaza border
-    const plazaSprigs: Array<[number, number]> = [
-      [154, 204], [192, 199], [288, 200], [420, 199], [540, 200], [584, 206],
-      [152, 472], [218, 478], [312, 479], [442, 479], [560, 476], [584, 468],
-      [149, 265], [149, 392], [589, 282], [589, 412],
-    ];
-    for (const [sx, sy] of plazaSprigs) {
-      ctx.fillStyle = 'rgba(72, 130, 58, 0.55)';
-      ctx.beginPath();
-      ctx.ellipse(sx, sy, 8, 4.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#82C863';
-      ctx.fillRect(sx - 2, sy - 3, 2, 3);
-      ctx.fillRect(sx + 1, sy - 2, 2, 2);
+      ctx.fillRect(Math.round(sx), Math.round(sy), w, 2.2);
     }
 
-    // 4. Cozy cobblestone spur leading into the cottage doorway
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(130, 718, 108, 46, 12);
-    ctx.clip();
-    for (let x = 130; x < 248; x += cobbleStep) {
-      ctx.drawImage(cobbleImg ?? cobbleFallback, x, 710);
+    // 4. Warm golden sunset reflection ribbon near the ocean horizon
+    if (sunsetPeak > 0.05) {
+      const reflGrad = ctx.createLinearGradient(WORLD_MIN_X, 355, -205, 355);
+      reflGrad.addColorStop(0, `rgba(255, 218, 122, ${sunsetPeak * 0.52})`);
+      reflGrad.addColorStop(0.6, `rgba(255, 146, 86, ${sunsetPeak * 0.26})`);
+      reflGrad.addColorStop(1, 'rgba(255, 120, 72, 0)');
+      ctx.fillStyle = reflGrad;
+      ctx.beginPath();
+      ctx.ellipse(-380, 355, 190, 96, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
-    ctx.restore();
-    ctx.strokeStyle = '#6E5A46';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(130, 718, 108, 46, 12);
-    ctx.stroke();
 
-    // 5. Sparkling forest pond with sandy bank, reeds, lily pads, lotus & timber footbridge
-    const pondX = 810;
-    const pondY = 560;
-    ctx.fillStyle = '#4E7D42';
+    // 5. Cozy crackling beach bonfire near the sandy cove
+    const bx = BEACH_BONFIRE.x;
+    const by = BEACH_BONFIRE.y;
+    const flicker = 0.85 + Math.sin(t * 11) * 0.1 + Math.cos(t * 17) * 0.05;
+    const fg = ctx.createRadialGradient(bx, by - 4, 4, bx, by - 4, 66 * flicker);
+    fg.addColorStop(0, `rgba(255, 192, 86, ${0.32 + evening * 0.36})`);
+    fg.addColorStop(0.55, `rgba(255, 118, 46, ${0.14 + evening * 0.16})`);
+    fg.addColorStop(1, 'rgba(255, 100, 30, 0)');
+    ctx.fillStyle = fg;
     ctx.beginPath();
-    ctx.ellipse(pondX, pondY, 102, 70, 0, 0, Math.PI * 2);
+    ctx.arc(bx, by - 4, 66 * flicker, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#BFA070';
-    ctx.beginPath();
-    ctx.ellipse(pondX, pondY, 92, 62, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#2A5C7F';
-    ctx.beginPath();
-    ctx.ellipse(pondX, pondY, 82, 54, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#4EA6D8';
-    ctx.beginPath();
-    ctx.ellipse(pondX, pondY + 2, 74, 46, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#85D4F7';
-    ctx.beginPath();
-    ctx.ellipse(pondX - 18, pondY - 10, 34, 16, -0.2, 0, Math.PI * 2);
-    ctx.fill();
-    const drawLily = (lx: number, ly: number, flower = false) => {
-      ctx.fillStyle = '#2A552F';
+    for (let s = 0; s < 8; s += 1) {
+      const ang = (s / 8) * Math.PI * 2;
+      ctx.fillStyle = s % 2 === 0 ? '#78716C' : '#57534E';
       ctx.beginPath();
-      ctx.ellipse(lx, ly + 1.5, 11, 7.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(bx + Math.cos(ang) * 14, by + Math.sin(ang) * 7, 4.5, 3, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#469F56';
-      ctx.beginPath();
-      ctx.ellipse(lx, ly, 10, 7, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#78DA7E';
-      ctx.fillRect(lx - 4, ly - 3, 6, 3);
-      if (flower) {
-        ctx.fillStyle = '#2A1A12';
-        ctx.beginPath();
-        ctx.arc(lx, ly - 3, 5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#FFB0CB';
-        ctx.beginPath();
-        ctx.arc(lx, ly - 3, 3.8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#FFE082';
-        ctx.fillRect(lx - 1, ly - 4, 2, 2);
-      }
-    };
-    drawLily(pondX - 42, pondY + 12, true);
-    drawLily(pondX + 38, pondY - 16, false);
-    drawLily(pondX + 22, pondY + 24, true);
-
-    // Timber plank footbridge crossing upper edge of the pond
-    ctx.fillStyle = 'rgba(20, 32, 42, 0.35)';
-    ctx.fillRect(pondX - 28, pondY - 58, 60, 48);
-    ctx.fillStyle = '#2A1A12';
-    ctx.fillRect(pondX - 30, pondY - 64, 60, 48);
-    for (let by = pondY - 62; by < pondY - 18; by += 8) {
-      ctx.fillStyle = by % 16 === 0 ? '#B57B48' : '#966135';
-      ctx.fillRect(pondX - 27, by, 54, 6);
-      ctx.fillStyle = '#D19963';
-      ctx.fillRect(pondX - 27, by, 54, 1.5);
     }
     ctx.fillStyle = '#5E381E';
-    ctx.fillRect(pondX - 30, pondY - 64, 6, 48);
-    ctx.fillRect(pondX + 24, pondY - 64, 6, 48);
+    ctx.fillRect(bx - 10, by - 3, 20, 4.5);
+    ctx.fillStyle = '#7C4B29';
+    ctx.fillRect(bx - 8, by - 6, 16, 4);
+    ctx.fillStyle = '#FF6A2B';
+    ctx.beginPath();
+    ctx.ellipse(bx, by - 10, 7 * flicker, 11 * flicker, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFC857';
+    ctx.beginPath();
+    ctx.ellipse(bx + Math.sin(t * 9) * 1.5, by - 9, 4 * flicker, 7 * flicker, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFF5C4';
+    ctx.beginPath();
+    ctx.arc(bx, by - 7, 2.4 * flicker, 0, Math.PI * 2);
+    ctx.fill();
 
-    // 6. Chunky timber rail fences framing the plaza, farm & town/forest border
-    drawFenceSegmentH(ctx, 148, 224, 194, 38);
-    drawFenceSegmentH(ctx, 514, 594, 194, 40);
-    // North & South farm enclosure with cozy wide entry gate facing town road (clear of Lv.4 cottage)
-    drawFenceSegmentH(ctx, 238, 336, 576, 35);
-    drawFenceSegmentH(ctx, 408, 520, 576, 38);
-    drawFenceSegmentH(ctx, 238, 520, 798, 36);
-    drawFenceSegmentV(ctx, 238, 576, 798, 42);
-    // Town / Forest double-rail fence border (open gateway across East road)
-    drawFenceSegmentV(ctx, 656, 152, 294, 46);
-    drawFenceSegmentV(ctx, 656, 412, 876, 46);
-
-    // 7. Delicate clustered wildflowers rendered dynamically in render() so they sway & bend on contact
-
-    // 8. Carved wooden zone signposts
-    const drawSign = (x: number, y: number, text: string) => {
-      ctx.fillStyle = 'rgba(24, 18, 10, 0.25)';
-      ctx.beginPath();
-      ctx.ellipse(x, y + 22, 14, 4.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#2A1A12';
-      ctx.fillRect(x - 4, y - 2, 8, 25);
-      ctx.fillStyle = '#7D4D28';
-      ctx.fillRect(x - 2.5, y, 5, 22);
-      ctx.fillStyle = '#2A1A12';
-      ctx.beginPath();
-      ctx.roundRect(x - 46, y - 20, 92, 24, 5);
-      ctx.fill();
-      ctx.fillStyle = '#C99660';
-      ctx.beginPath();
-      ctx.roundRect(x - 44, y - 18, 88, 20, 4);
-      ctx.fill();
-      ctx.fillStyle = '#F2DCB5';
-      ctx.beginPath();
-      ctx.roundRect(x - 43, y - 17, 86, 15, 3);
-      ctx.fill();
-      ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#2A170C';
-      ctx.fillText(text, x, y - 5);
-    };
-    drawSign(625, 310, '→ Rừng Săn');
-    drawSign(426, 524, '↓ Nông Trại');
-    drawSign(1496, 312, '→ Hang Đá · B2');
+    ctx.restore();
   }
 
   private drawFarmPlots(ctx: CanvasRenderingContext2D) {
@@ -6341,7 +6681,7 @@ export class WildHearthEngine {
         ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = 'rgba(255,248,225,0.75)';
-        ctx.fillText('Khóa', pos.x, pos.y + 3);
+        ctx.fillText('Locked', pos.x, pos.y + 3);
         continue;
       }
 
@@ -6361,6 +6701,14 @@ export class WildHearthEngine {
         ctx.fillRect(pos.x - 19, pos.y - 14, 38, 5);
         ctx.fillRect(pos.x - 19, pos.y - 2, 38, 5);
         ctx.fillRect(pos.x - 19, pos.y + 10, 38, 5);
+      }
+      // Frost sheen when snowing, subtle wet gleam when raining
+      if (this.save.weather === 'snow') {
+        ctx.fillStyle = 'rgba(232, 244, 255, 0.28)';
+        ctx.fillRect(pos.x - 24, pos.y - 24, 48, 48);
+      } else if (this.save.weather === 'rain') {
+        ctx.fillStyle = 'rgba(130, 175, 225, 0.14)';
+        ctx.fillRect(pos.x - 24, pos.y - 24, 48, 48);
       }
       ctx.restore();
 
@@ -6700,9 +7048,24 @@ export class WildHearthEngine {
     ctx.ellipse(this.petX, this.petY + 11, 13 * (1 - hop * 0.14), 5.2 * (1 - hop * 0.14), 0, 0, Math.PI * 2);
     ctx.fill();
 
+    const stage = (pet.evolutionStage ?? 0) as 0 | 1 | 2;
+    const scaleBoost = 1 + stage * 0.14;
+    if (stage >= 1) {
+      const auraColor = stage === 2 ? '#FFD166' : '#7CE8FF';
+      ctx.save();
+      ctx.strokeStyle = auraColor;
+      ctx.globalAlpha = 0.55 + Math.sin(this.elapsed * 5) * 0.2;
+      ctx.lineWidth = stage === 2 ? 2.6 : 1.8;
+      ctx.beginPath();
+      ctx.ellipse(this.petX, this.petY + 11, 17 + stage * 4, 7 + stage * 1.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     const custom = getLoadedSprite(pet.species);
+    let crownY = this.petY - 30;
     if (custom) {
-      const targetH =
+      const baseH =
         pet.species === 'golem'
           ? 50
           : pet.species === 'fox'
@@ -6712,7 +7075,9 @@ export class WildHearthEngine {
           : pet.species === 'mushroom'
           ? 38
           : 36;
+      const targetH = Math.round(baseH * scaleBoost);
       const dw = Math.round((custom.width / custom.height) * targetH);
+      crownY = Math.round(this.petY + 12 - bob - targetH - 4);
       const sqY = 0.94 + hop * 0.12;
       const sqX = 2 - sqY;
       ctx.save();
@@ -6723,8 +7088,18 @@ export class WildHearthEngine {
       ctx.drawImage(custom, Math.round(-dw / 2), Math.round(-targetH), dw, targetH);
       ctx.restore();
     } else {
-      const sp = getMonsterSprite(pet.species, true, 1.5);
+      const sp = getMonsterSprite(pet.species, true, 1.5 * scaleBoost);
+      crownY = Math.round(this.petY - sp.height / 2 - bob - 4);
       ctx.drawImage(sp, Math.round(this.petX - sp.width / 2), Math.round(this.petY - sp.height / 2 - bob));
+    }
+
+    // Small golden crown marker for evolved companion pets
+    if (stage >= 1) {
+      ctx.fillStyle = stage === 2 ? '#FFD166' : '#7CE8FF';
+      ctx.fillRect(Math.round(this.petX - 5), crownY, 10, 3);
+      ctx.fillRect(Math.round(this.petX - 5), crownY - 2, 2, 2);
+      ctx.fillRect(Math.round(this.petX - 1), crownY - 3, 2, 3);
+      ctx.fillRect(Math.round(this.petX + 3), crownY - 2, 2, 2);
     }
 
     // Floating cozy heart / music note / twilight Zzz emote bubble above companion pet
@@ -6787,16 +7162,22 @@ export class WildHearthEngine {
       const dw = Math.round((custom.width / custom.height) * targetH);
       topY = Math.round(m.y + 14 - targetH - bob);
 
-      // Majestic glowing ring beneath Forest / Cavern Boss
+      // Majestic glowing ring beneath Forest / Cavern / Frost / Night Alpha Boss
       if (m.boss) {
         const isCavBoss = m.bossId === 'cavern';
+        const isFrostBoss = m.bossId === 'frost';
+        const isNightAlpha = m.bossId === 'night_alpha';
         ctx.save();
         ctx.strokeStyle = isCavBoss
           ? `rgba(255, 71, 105, ${0.65 + Math.sin(this.elapsed * 6) * 0.25})`
-          : `rgba(255, 198, 92, ${0.55 + Math.sin(this.elapsed * 5) * 0.25})`;
-        ctx.lineWidth = isCavBoss ? 3.2 : 2.5;
+          : isFrostBoss
+            ? `rgba(108, 212, 255, ${0.68 + Math.sin(this.elapsed * 6) * 0.25})`
+            : isNightAlpha
+              ? `rgba(192, 132, 252, ${0.7 + Math.sin(this.elapsed * 7) * 0.25})`
+              : `rgba(255, 198, 92, ${0.55 + Math.sin(this.elapsed * 5) * 0.25})`;
+        ctx.lineWidth = isCavBoss || isFrostBoss || isNightAlpha ? 3.2 : 2.5;
         ctx.beginPath();
-        ctx.ellipse(m.x, m.y + 12, isCavBoss ? 40 : 34, isCavBoss ? 16 : 13, 0, 0, Math.PI * 2);
+        ctx.ellipse(m.x, m.y + 12, isCavBoss || isFrostBoss ? 40 : 34, isCavBoss || isFrostBoss ? 16 : 13, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -6841,6 +7222,43 @@ export class WildHearthEngine {
         ctx.fillStyle = '#FFC2D1';
         ctx.fillRect(-Math.round(dw * 0.28) + 2, -targetH - 10, 3, 10);
         ctx.fillRect(Math.round(dw * 0.28) - 7, -targetH - 10, 3, 10);
+      }
+      // Distinct Ice-Crystal Armor for Glacier Warden (Frost Boss)
+      if (m.boss && m.bossId === 'frost') {
+        ctx.globalAlpha = 0.34;
+        ctx.drawImage(
+          this.getTintedSilhouette(m.species, custom, '#5ED4FF'),
+          Math.round(-dw / 2),
+          Math.round(-targetH),
+          dw,
+          targetH
+        );
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#E0F9FF';
+        ctx.fillRect(-6, -Math.round(targetH * 0.48), 12, 10);
+        ctx.fillStyle = '#45B8F5';
+        ctx.fillRect(-4, -Math.round(targetH * 0.46), 8, 6);
+        ctx.fillStyle = '#6CD4FF';
+        ctx.fillRect(-Math.round(dw * 0.28), -targetH - 14, 8, 18);
+        ctx.fillRect(Math.round(dw * 0.28) - 8, -targetH - 14, 8, 18);
+      }
+      // Moonlit Shadow Aura for Moonfang Alpha (Night Mini-Boss)
+      if (m.boss && m.bossId === 'night_alpha') {
+        ctx.globalAlpha = 0.38;
+        ctx.drawImage(
+          this.getTintedSilhouette(m.species, custom, '#A78BFA'),
+          Math.round(-dw / 2),
+          Math.round(-targetH),
+          dw,
+          targetH
+        );
+        ctx.globalAlpha = 1;
+      }
+      // Eerie glowing eyes at night so enemies remain super legible in deep moonlit darkness
+      if (this.getEveningGlow() > 0.35) {
+        ctx.fillStyle = m.bossId === 'night_alpha' ? '#E9D5FF' : m.bossId === 'frost' ? '#7CE8FF' : '#FFE066';
+        ctx.fillRect(-5, -Math.round(targetH * 0.6), 3, 3);
+        ctx.fillRect(4, -Math.round(targetH * 0.6), 3, 3);
       }
       if (m.hitFlash > 0) {
         ctx.globalAlpha = 0.65;
@@ -6914,6 +7332,19 @@ export class WildHearthEngine {
       ctx.fillRect(-3.5, -3.5, 7, 7);
       ctx.restore();
     }
+
+    // Non-hue-only Elemental Weakness indicator (↑ / dot) beside HP bar for elites/bosses
+    if (m.weakElement) {
+      const wc = ELEMENT_META[m.weakElement].color;
+      const wx = Math.round(m.x - barW / 2 - 11);
+      const wy = Math.round(topY - 5);
+      ctx.fillStyle = '#261D19';
+      ctx.fillRect(wx - 5, wy - 5, 10, 10);
+      ctx.fillStyle = wc;
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('▲', wx, wy + 3);
+    }
   }
 
   private drawDrop(ctx: CanvasRenderingContext2D, d: WorldDrop) {
@@ -6949,6 +7380,32 @@ export class WildHearthEngine {
       ctx.font = 'bold 14px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('♥', x, y + 4);
+    } else if (d.kind === 'boss_material' && d.materialId) {
+      const mc = BOSS_MATERIAL_META[d.materialId].color;
+      ctx.fillStyle = `${mc}55`;
+      ctx.fillRect(x - 3, y - 52, 6, 52);
+      ctx.fillStyle = '#261D19';
+      ctx.beginPath();
+      ctx.arc(x, y, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = mc;
+      ctx.beginPath();
+      ctx.arc(x, y, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(x - 1, y - 2, 2, 2);
+    } else if (d.kind === 'relic' && d.relicId) {
+      const rc = RELIC_WEAPONS[d.relicId].color;
+      ctx.fillStyle = `${rc}66`;
+      ctx.fillRect(x - 4, y - 66, 8, 66);
+      ctx.fillStyle = '#261D19';
+      ctx.fillRect(x - 8, y - 8, 16, 16);
+      ctx.fillStyle = rc;
+      ctx.fillRect(x - 6, y - 6, 12, 12);
+      ctx.fillStyle = '#FFF8D6';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('★', x, y + 4);
     } else {
       ctx.fillStyle = '#261D19';
       ctx.fillRect(x - 5, y - 6, 10, 12);

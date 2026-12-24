@@ -1,11 +1,13 @@
 import {
   AffixType,
+  BossMaterialId,
   CardActionId,
   CardAffix,
   CardElement,
   CardRole,
   CardTier,
   ComboCard,
+  CookingRecipeId,
   CropId,
   DailyQuest,
   FarmPlot,
@@ -13,15 +15,18 @@ import {
   MonsterSpecies,
   PassiveSkillId,
   PlayerSave,
+  RelicWeaponId,
   WeatherType,
   WeaponType,
   WorldNpc,
 } from './types';
 
+export const WORLD_MIN_X = -540;
 export const WORLD_WIDTH = 2160;
-export const WORLD_HEIGHT = 960;
+export const WORLD_HEIGHT = 1240;
 export const MAX_COMBO_SLOTS = 10;
 export const MAX_CARD_LEVEL = 10;
+export const MAX_WEAPON_LEVEL = 5;
 
 export function getUnlockedSlots(level: number): number {
   return Math.min(MAX_COMBO_SLOTS, Math.max(3, 2 + level));
@@ -31,12 +36,23 @@ export function getXpForNextLevel(level: number): number {
   return Math.round(60 + (level - 1) * 45 + Math.pow(level - 1, 1.35) * 18);
 }
 
-export function getMaxHp(level: number, cottageLevel: number, petBonusHp = 0): number {
-  return 100 + (level - 1) * 14 + (cottageLevel - 1) * 28 + petBonusHp;
+export function getMaxHp(level: number, cottageLevel: number, petBonusHp = 0, mealHpBonus = 0): number {
+  return 100 + (level - 1) * 14 + (cottageLevel - 1) * 28 + petBonusHp + mealHpBonus;
 }
 
 export function getMaxStamina(level: number): number {
   return 100 + (level - 1) * 6;
+}
+
+export function getWeaponUpgradeCost(level: number): { gold: number; dust: number } {
+  return {
+    gold: Math.round(75 + (level - 1) * 95),
+    dust: Math.round(20 + (level - 1) * 24),
+  };
+}
+
+export function getWeaponDamageBonus(level: number): number {
+  return (Math.max(1, Math.min(MAX_WEAPON_LEVEL, level)) - 1) * 6;
 }
 
 export const WEAPON_META: Record<
@@ -53,34 +69,34 @@ export const WEAPON_META: Record<
   }
 > = {
   sword: {
-    name: 'Kiếm Sắt',
-    short: 'Kiếm',
-    blockName: 'Khiên Thép',
+    name: 'Iron Blade',
+    short: 'Sword',
+    blockName: 'Steel Guard',
     color: '#D4A373',
     baseDmg: 17,
     range: 70,
     speedMul: 1.0,
-    desc: 'Cận chiến chắc tay, phạm vi quét rộng, chặn đòn bền.',
+    desc: 'Balanced melee strikes with wide sweeps and sturdy blocking.',
   },
   bow: {
-    name: 'Cung Gió',
-    short: 'Cung',
-    blockName: 'Lá Chắn Gió',
+    name: 'Wind Bow',
+    short: 'Bow',
+    blockName: 'Gale Ward',
     color: '#6BBF73',
     baseDmg: 14,
     range: 240,
     speedMul: 1.15,
-    desc: 'Tầm xa cơ động, dễ rút máu quái để bắt pet.',
+    desc: 'Agile ranged shots ideal for weakening monsters to tame.',
   },
   staff: {
-    name: 'Trượng Lá',
-    short: 'Trượng',
-    blockName: 'Vòng Bảo Hộ Lá',
+    name: 'Leaf Staff',
+    short: 'Staff',
+    blockName: 'Verdant Veil',
     color: '#65AFFF',
     baseDmg: 15,
     range: 205,
     speedMul: 0.96,
-    desc: 'Sát thương phép & hỗ trợ, làm cây gần nhà lớn nhanh.',
+    desc: 'Arcane blasts and support magic that boosts nearby crops.',
   },
 };
 
@@ -88,20 +104,20 @@ export const ELEMENT_META: Record<
   CardElement,
   { name: string; color: string; bg: string; border: string; text: string }
 > = {
-  wind: { name: 'Gió', color: '#4FB098', bg: '#E3F7F2', border: '#54B8A0', text: '#175447' },
-  earth: { name: 'Đất', color: '#C98F36', bg: '#FAF0DA', border: '#D49E48', text: '#5C3B0E' },
-  nature: { name: 'Thiên Nhiên', color: '#4FA85A', bg: '#E6F7E8', border: '#5AB864', text: '#1D5726' },
-  spirit: { name: 'Linh Hồn', color: '#4D8CE8', bg: '#E5F0FF', border: '#5E9CF0', text: '#1A4380' },
-  fire: { name: 'Hỏa', color: '#E8633A', bg: '#FFEBE4', border: '#F0754D', text: '#7A250E' },
+  wind: { name: 'Wind', color: '#4FB098', bg: '#E3F7F2', border: '#54B8A0', text: '#175447' },
+  earth: { name: 'Earth', color: '#C98F36', bg: '#FAF0DA', border: '#D49E48', text: '#5C3B0E' },
+  nature: { name: 'Nature', color: '#4FA85A', bg: '#E6F7E8', border: '#5AB864', text: '#1D5726' },
+  spirit: { name: 'Spirit', color: '#4D8CE8', bg: '#E5F0FF', border: '#5E9CF0', text: '#1A4380' },
+  fire: { name: 'Fire', color: '#E8633A', bg: '#FFEBE4', border: '#F0754D', text: '#7A250E' },
 };
 
 export const ROLE_META: Record<CardRole, { name: string; desc: string }> = {
-  attack: { name: 'Tấn công', desc: 'Sát thương chính & dọn quái' },
-  control: { name: 'Khống chế', desc: 'Choáng, trói chậm & hỗ trợ bắt pet' },
-  mobility: { name: 'Cơ động', desc: 'Lướt áp sát, né đòn & đổi vị trí' },
-  support: { name: 'Hỗ trợ', desc: 'Hồi máu & thúc cây trồng lớn nhanh' },
-  aura: { name: 'Hào quang', desc: 'Thẻ bị động — tự phát vòng hào quang khi lắp vào bộ' },
-  passive: { name: 'Nội tại', desc: 'Thẻ bị động — tự cộng dồn chỉ số khi lắp vào bộ' },
+  attack: { name: 'Attack', desc: 'Core damage & crowd clearing' },
+  control: { name: 'Control', desc: 'Stun, slow & pet-taming setup' },
+  mobility: { name: 'Mobility', desc: 'Dash, reposition & dodge strikes' },
+  support: { name: 'Support', desc: 'Healing & crop growth boost' },
+  aura: { name: 'Aura', desc: 'Passive — radiates an aura while slotted' },
+  passive: { name: 'Passive', desc: 'Passive — permanent stats while slotted' },
 };
 
 export function isPassiveCardAction(actionId: CardActionId): actionId is PassiveSkillId {
@@ -130,8 +146,8 @@ export const ELEMENT_REACTIONS: ElementReactionMeta[] = [
   {
     a: 'nature',
     b: 'fire',
-    name: 'Bùng Cháy',
-    bonusText: 'BÙNG CHÁY! +35% ST',
+    name: 'Wildfire',
+    bonusText: 'WILDFIRE! +35% DMG',
     dmgMul: 1.35,
     critBonus: 15,
     color: '#FF8547',
@@ -140,8 +156,8 @@ export const ELEMENT_REACTIONS: ElementReactionMeta[] = [
   {
     a: 'wind',
     b: 'fire',
-    name: 'Lốc Lửa',
-    bonusText: 'LỐC LỬA! +25% ST',
+    name: 'Firestorm',
+    bonusText: 'FIRESTORM! +25% DMG',
     dmgMul: 1.25,
     critBonus: 12,
     color: '#FFA24C',
@@ -150,8 +166,8 @@ export const ELEMENT_REACTIONS: ElementReactionMeta[] = [
   {
     a: 'earth',
     b: 'wind',
-    name: 'Bão Đá',
-    bonusText: 'BÃO ĐÁ! +25% ST',
+    name: 'Sandstorm',
+    bonusText: 'SANDSTORM! +25% DMG',
     dmgMul: 1.25,
     critBonus: 10,
     color: '#E6BA65',
@@ -160,8 +176,8 @@ export const ELEMENT_REACTIONS: ElementReactionMeta[] = [
   {
     a: 'spirit',
     b: 'wind',
-    name: 'Xuyên Phá',
-    bonusText: 'XUYÊN PHÁ! +30% CM',
+    name: 'Pierce',
+    bonusText: 'PIERCE! +30% CRIT',
     dmgMul: 1.18,
     critBonus: 30,
     color: '#80BAFF',
@@ -170,8 +186,8 @@ export const ELEMENT_REACTIONS: ElementReactionMeta[] = [
   {
     a: 'nature',
     b: 'earth',
-    name: 'Rừng Gai',
-    bonusText: 'RỪNG GAI! +20% ST',
+    name: 'Thornbloom',
+    bonusText: 'THORNBLOOM! +20% DMG',
     dmgMul: 1.2,
     critBonus: 10,
     color: '#7CE08A',
@@ -197,7 +213,7 @@ export interface CardActionMeta {
   tag: string;
   element: CardElement;
   role: CardRole;
-  cooldown: number; // cast interval
+  cooldown: number;
   dmgMul: number;
   staminaCost: number;
   accent: string;
@@ -209,362 +225,298 @@ export interface CardActionMeta {
 export const CARD_ACTIONS: Record<CardActionId, CardActionMeta> = {
   sweep: {
     id: 'sweep',
-    name: 'Quét Ngang',
-    tag: 'Cơ bản',
+    name: 'Wide Sweep',
+    tag: 'Basic',
     element: 'wind',
     role: 'attack',
     cooldown: 0.34,
     dmgMul: 1.0,
     staminaCost: 8,
     accent: '#E9C46A',
-    weaponNames: {
-      sword: 'Chém Vòng Cung',
-      bow: 'Bắn Tản 3 Tên',
-      staff: 'Sóng Lá Quét',
-    },
+    weaponNames: { sword: 'Arc Slash', bow: 'Tri-Shot Fan', staff: 'Leaf Wave' },
     weaponEffects: {
-      sword: 'Chém ngang rộng phía trước',
-      bow: 'Bắn 3 mũi tên hình quạt',
-      staff: 'Quét làn sóng lá ma thuật',
+      sword: 'Broad horizontal swing ahead',
+      bow: 'Fires 3 fanned wind arrows',
+      staff: 'Sweeps a wave of magic leaves',
     },
   },
   thrust: {
     id: 'thrust',
-    name: 'Đâm Xuyên',
-    tag: 'Tốc độ',
+    name: 'Swift Thrust',
+    tag: 'Speed',
     element: 'wind',
     role: 'attack',
     cooldown: 0.3,
     dmgMul: 1.25,
     staminaCost: 10,
     accent: '#F4A261',
-    weaponNames: {
-      sword: 'Đâm Thẳng Xuyên',
-      bow: 'Tên Xuyên Gió',
-      staff: 'Tia Năng Lượng',
-    },
+    weaponNames: { sword: 'Piercing Lunge', bow: 'Gale Piercer', staff: 'Prism Bolt' },
     weaponEffects: {
-      sword: 'Đâm nhanh tầm xa, đẩy lùi nhẹ',
-      bow: 'Mũi tên bay xuyên mọi quái',
-      staff: 'Bắn tia xuyên thẳng hàng',
+      sword: 'Fast long thrust with light knockback',
+      bow: 'Arrow pierces through every enemy',
+      staff: 'Fires a straight piercing beam',
     },
     synergyFrom: {
       prev: 'launch',
-      bonusText: 'Liên kích +40% chí mạng',
+      bonusText: 'Chain strike +40% crit',
       dmgMul: 1.15,
       critBonus: 40,
     },
   },
   launch: {
     id: 'launch',
-    name: 'Hất Tung',
-    tag: 'Khống chế',
+    name: 'Sky Launch',
+    tag: 'Control',
     element: 'earth',
     role: 'control',
     cooldown: 0.44,
     dmgMul: 1.15,
     staminaCost: 14,
     accent: '#E76F51',
-    weaponNames: {
-      sword: 'Kiếm Hất Trời',
-      bow: 'Tên Bật Gió',
-      staff: 'Cột Nấm Nảy',
-    },
+    weaponNames: { sword: 'Rising Fang', bow: 'Gust Shot', staff: 'Spore Pillar' },
     weaponEffects: {
-      sword: 'Hất tung làm choáng ngắn',
-      bow: 'Đẩy lùi và làm choáng quái',
-      staff: 'Nổ sóng hất nhẹ diện nhỏ',
+      sword: 'Launches and briefly stuns foes',
+      bow: 'Knocks back and stuns targets',
+      staff: 'Erupts a small stun pulse',
     },
   },
   spin: {
     id: 'spin',
-    name: 'Xoay Tròn',
-    tag: 'Diện rộng',
+    name: 'Whirlwind',
+    tag: 'AoE',
     element: 'spirit',
     role: 'attack',
     cooldown: 0.48,
     dmgMul: 1.32,
     staminaCost: 16,
     accent: '#F7B267',
-    weaponNames: {
-      sword: 'Lốc Kiếm 360°',
-      bow: 'Mưa Tên Quanh Thân',
-      staff: 'Bão Cánh Hoa',
-    },
+    weaponNames: { sword: '360° Blade Spin', bow: 'Arrow Nova', staff: 'Petal Tempest' },
     weaponEffects: {
-      sword: 'Chém xoay quanh thân trúng cả bầy',
-      bow: 'Phóng 8 mũi tên tỏa tròn',
-      staff: 'Gọi vòng gió lá xoay quanh',
+      sword: 'Spins around hitting nearby packs',
+      bow: 'Fires 8 arrows in a full ring',
+      staff: 'Summons a swirling leaf vortex',
     },
     synergyFrom: {
       prev: 'dash_strike',
-      bonusText: 'Xoáy mạnh +35% sát thương',
+      bonusText: 'Vortex boost +35% dmg',
       dmgMul: 1.35,
       critBonus: 15,
     },
   },
   dash_strike: {
     id: 'dash_strike',
-    name: 'Lao Chém',
-    tag: 'Áp sát',
+    name: 'Dash Strike',
+    tag: 'Gap Closer',
     element: 'wind',
     role: 'mobility',
     cooldown: 0.36,
     dmgMul: 1.2,
     staminaCost: 12,
     accent: '#72C2A8',
-    weaponNames: {
-      sword: 'Lướt Kiếm Nhanh',
-      bow: 'Nhảy Bắn Lùi',
-      staff: 'Dịch Chuyển Mầm',
-    },
+    weaponNames: { sword: 'Flash Cut', bow: 'Vault Shot', staff: 'Seed Blink' },
     weaponEffects: {
-      sword: 'Lao lên chém mạnh xuyên kẽ',
-      bow: 'Lùi nhanh và bắn tên trả đũa',
-      staff: 'Lướt nhẹ để lại đạn phép',
+      sword: 'Lunges forward through enemies',
+      bow: 'Backsteps and fires a counter shot',
+      staff: 'Dashes while leaving arcane orbs',
     },
   },
   meteor_slam: {
     id: 'meteor_slam',
-    name: 'Bổ Hạt Giống',
-    tag: 'Trọng kích',
+    name: 'Seedbreaker',
+    tag: 'Heavy',
     element: 'earth',
     role: 'attack',
     cooldown: 0.56,
     dmgMul: 1.68,
     staminaCost: 20,
     accent: '#C97B63',
-    weaponNames: {
-      sword: 'Cú Bổ Đại Địa',
-      bow: 'Tên Sao Rơi',
-      staff: 'Thiên Thạch Rừng',
-    },
+    weaponNames: { sword: 'Earth Slam', bow: 'Starfall Arrow', staff: 'Forest Meteor' },
     weaponEffects: {
-      sword: 'Đập đất nổ lớn, +25% rớt hạt',
-      bow: 'Nổ sóng tại điểm rơi, làm choáng',
-      staff: 'Gọi quả nặng nổ lan diện rộng',
+      sword: 'Heavy slam, +25% seed drop',
+      bow: 'Explodes on impact and stuns',
+      staff: 'Calls a massive splashing burst',
     },
   },
   heal_bloom: {
     id: 'heal_bloom',
-    name: 'Hoa Hồi Sinh',
-    tag: 'Hỗ trợ',
+    name: 'Bloom Heal',
+    tag: 'Support',
     element: 'nature',
     role: 'support',
     cooldown: 0.5,
     dmgMul: 0.85,
     staminaCost: 14,
     accent: '#84D98E',
-    weaponNames: {
-      sword: 'Hơi Thở Rừng',
-      bow: 'Gió Dịu Lành',
-      staff: 'Vòng Hoa Hồi Máu',
-    },
+    weaponNames: { sword: 'Forest Breath', bow: 'Gentle Breeze', staff: 'Healing Ring' },
     weaponEffects: {
-      sword: 'Hồi máu & quét nhẹ xung quanh',
-      bow: 'Hồi máu & tăng tốc nhẹ',
-      staff: 'Hồi máu lớn + thúc cây lớn nhanh',
+      sword: 'Heals HP & sweeps nearby foes',
+      bow: 'Heals HP & refreshes stamina',
+      staff: 'Big heal + accelerates nearby crops',
     },
   },
   bind_vine: {
     id: 'bind_vine',
-    name: 'Dây Leo Trói',
-    tag: 'Bắt pet',
+    name: 'Binding Vine',
+    tag: 'Taming',
     element: 'nature',
     role: 'control',
     cooldown: 0.44,
     dmgMul: 0.95,
     staminaCost: 12,
     accent: '#56AB91',
-    weaponNames: {
-      sword: 'Trói Rễ Sát Đất',
-      bow: 'Tên Mạng Dây',
-      staff: 'Rừng Leo Khóa Chân',
-    },
+    weaponNames: { sword: 'Root Snare', bow: 'Vine Arrow', staff: 'Creeping Grip' },
     weaponEffects: {
-      sword: 'Làm chậm & dễ bắt quái hơn',
-      bow: 'Bắn dây trói quái từ xa',
-      staff: 'Khóa chân quái vùng trước mặt',
+      sword: 'Slows foes for easier pet capture',
+      bow: 'Fires tangling vines from afar',
+      staff: 'Locks enemies in front of you',
     },
   },
   spirit_burst: {
     id: 'spirit_burst',
-    name: 'Bộc Phá Tâm',
-    tag: 'Chí mạng',
+    name: 'Spirit Burst',
+    tag: 'Crit',
     element: 'spirit',
     role: 'attack',
     cooldown: 0.46,
     dmgMul: 1.5,
     staminaCost: 16,
     accent: '#76B5FF',
-    weaponNames: {
-      sword: 'Kiếm Khí Bùng Nổ',
-      bow: 'Tên Tập Trung',
-      staff: 'Cầu Linh Hồn',
-    },
+    weaponNames: { sword: 'Soul Wave', bow: 'Focus Shot', staff: 'Spirit Orb' },
     weaponEffects: {
-      sword: 'Phóng luồng kiếm khí tầm trung',
-      bow: 'Mũi tên chí mạng sát thương cao',
-      staff: 'Cầu phép nổ tung khi chạm quái',
+      sword: 'Projects a mid-range blade wave',
+      bow: 'High-crit precision arrow',
+      staff: 'Arcane orb detonates on contact',
     },
     synergyFrom: {
       prev: 'thrust',
-      bonusText: 'Bùng nổ +35% sát thương',
+      bonusText: 'Burst +35% dmg',
       dmgMul: 1.35,
       critBonus: 20,
     },
   },
   ember_nova: {
     id: 'ember_nova',
-    name: 'Hỏa Bùng Nổ',
-    tag: 'Tuyệt kỹ',
+    name: 'Ember Nova',
+    tag: 'Ultimate',
     element: 'fire',
     role: 'attack',
     cooldown: 0.58,
     dmgMul: 1.85,
     staminaCost: 22,
     accent: '#FF7D4D',
-    weaponNames: {
-      sword: 'Vòng Lửa Phán Quyết',
-      bow: 'Loạt Tên Hỏa Long',
-      staff: 'Tân Tinh Lửa Ấm',
-    },
+    weaponNames: { sword: 'Judgment Ring', bow: 'Dragon Volley', staff: 'Hearth Nova' },
     weaponEffects: {
-      sword: 'Nổ vòng lửa lớn quanh thân',
-      bow: 'Bắn 5 tên lửa xuyên phá',
-      staff: 'Cầu lửa lớn phát nổ lan rộng',
+      sword: 'Massive ring of fire around you',
+      bow: 'Fires 5 piercing flame arrows',
+      staff: 'Huge fireball explodes in area',
     },
     synergyFrom: {
       prev: 'bind_vine',
-      bonusText: 'Cháy rừng +45% sát thương',
+      bonusText: 'Wildfire +45% dmg',
       dmgMul: 1.45,
       critBonus: 25,
     },
   },
   aura_ember: {
     id: 'aura_ember',
-    name: 'Hào Quang Lửa Ấm',
-    tag: 'Hào quang',
+    name: 'Ember Aura',
+    tag: 'Aura',
     element: 'fire',
     role: 'aura',
     cooldown: 0,
     dmgMul: 0,
     staminaCost: 0,
     accent: '#FF7D3B',
-    weaponNames: {
-      sword: 'Hào Quang Lửa Ấm',
-      bow: 'Hào Quang Lửa Ấm',
-      staff: 'Hào Quang Lửa Ấm',
-    },
+    weaponNames: { sword: 'Ember Aura', bow: 'Ember Aura', staff: 'Ember Aura' },
     weaponEffects: {
-      sword: 'Lắp vào bộ: đốt cháy quái 110px mỗi 1.2s · +ST chí mạng theo cấp thẻ',
-      bow: 'Lắp vào bộ: đốt cháy quái 110px mỗi 1.2s · +ST chí mạng theo cấp thẻ',
-      staff: 'Lắp vào bộ: đốt cháy quái 110px mỗi 1.2s · +ST chí mạng theo cấp thẻ',
+      sword: 'Slotted: scorches foes within 110px every 1.2s · +crit dmg',
+      bow: 'Slotted: scorches foes within 110px every 1.2s · +crit dmg',
+      staff: 'Slotted: scorches foes within 110px every 1.2s · +crit dmg',
     },
   },
   aura_spring: {
     id: 'aura_spring',
-    name: 'Hào Quang Suối Ngọc',
-    tag: 'Hào quang',
+    name: 'Spring Aura',
+    tag: 'Aura',
     element: 'nature',
     role: 'aura',
     cooldown: 0,
     dmgMul: 0,
     staminaCost: 0,
     accent: '#6CE08A',
-    weaponNames: {
-      sword: 'Hào Quang Suối Ngọc',
-      bow: 'Hào Quang Suối Ngọc',
-      staff: 'Hào Quang Suối Ngọc',
-    },
+    weaponNames: { sword: 'Spring Aura', bow: 'Spring Aura', staff: 'Spring Aura' },
     weaponEffects: {
-      sword: 'Lắp vào bộ: tự hồi HP mỗi 4s · +hồi thể lực theo cấp thẻ',
-      bow: 'Lắp vào bộ: tự hồi HP mỗi 4s · +hồi thể lực theo cấp thẻ',
-      staff: 'Lắp vào bộ: tự hồi HP mỗi 4s · +hồi thể lực theo cấp thẻ',
+      sword: 'Slotted: regens HP every 4s · +stamina recovery',
+      bow: 'Slotted: regens HP every 4s · +stamina recovery',
+      staff: 'Slotted: regens HP every 4s · +stamina recovery',
     },
   },
   aura_wind: {
     id: 'aura_wind',
-    name: 'Hào Quang Gió Lốc',
-    tag: 'Hào quang',
+    name: 'Gale Aura',
+    tag: 'Aura',
     element: 'wind',
     role: 'aura',
     cooldown: 0,
     dmgMul: 0,
     staminaCost: 0,
     accent: '#6CE6D2',
-    weaponNames: {
-      sword: 'Hào Quang Gió Lốc',
-      bow: 'Hào Quang Gió Lốc',
-      staff: 'Hào Quang Gió Lốc',
-    },
+    weaponNames: { sword: 'Gale Aura', bow: 'Gale Aura', staff: 'Gale Aura' },
     weaponEffects: {
-      sword: 'Lắp vào bộ: +tốc chạy · -hồi lướt · hút đồ xa theo cấp thẻ',
-      bow: 'Lắp vào bộ: +tốc chạy · -hồi lướt · hút đồ xa theo cấp thẻ',
-      staff: 'Lắp vào bộ: +tốc chạy · -hồi lướt · hút đồ xa theo cấp thẻ',
+      sword: 'Slotted: +move speed · -dash CD · wider loot magnet',
+      bow: 'Slotted: +move speed · -dash CD · wider loot magnet',
+      staff: 'Slotted: +move speed · -dash CD · wider loot magnet',
     },
   },
   pas_iron_guard: {
     id: 'pas_iron_guard',
-    name: 'Ý Chí Khiên Thép',
-    tag: 'Nội tại',
+    name: 'Iron Guard',
+    tag: 'Passive',
     element: 'earth',
     role: 'passive',
     cooldown: 0,
     dmgMul: 0,
     staminaCost: 0,
     accent: '#E5B24C',
-    weaponNames: {
-      sword: 'Ý Chí Khiên Thép',
-      bow: 'Ý Chí Khiên Thép',
-      staff: 'Ý Chí Khiên Thép',
-    },
+    weaponNames: { sword: 'Iron Guard', bow: 'Iron Guard', staff: 'Iron Guard' },
     weaponEffects: {
-      sword: 'Lắp vào bộ: giảm ST nhận · rộng khung đỡ chuẩn · +TL khi đỡ chuẩn',
-      bow: 'Lắp vào bộ: giảm ST nhận · rộng khung đỡ chuẩn · +TL khi đỡ chuẩn',
-      staff: 'Lắp vào bộ: giảm ST nhận · rộng khung đỡ chuẩn · +TL khi đỡ chuẩn',
+      sword: 'Slotted: reduced damage taken · wider parry window',
+      bow: 'Slotted: reduced damage taken · wider parry window',
+      staff: 'Slotted: reduced damage taken · wider parry window',
     },
   },
   pas_combo_flow: {
     id: 'pas_combo_flow',
-    name: 'Dòng Chảy Liên Kích',
-    tag: 'Nội tại',
+    name: 'Combo Flow',
+    tag: 'Passive',
     element: 'spirit',
     role: 'passive',
     cooldown: 0,
     dmgMul: 0,
     staminaCost: 0,
     accent: '#76B5FF',
-    weaponNames: {
-      sword: 'Dòng Chảy Liên Kích',
-      bow: 'Dòng Chảy Liên Kích',
-      staff: 'Dòng Chảy Liên Kích',
-    },
+    weaponNames: { sword: 'Combo Flow', bow: 'Combo Flow', staff: 'Combo Flow' },
     weaponEffects: {
-      sword: 'Lắp vào bộ: +chí mạng theo chuỗi hit · -hồi chiêu thẻ chủ động',
-      bow: 'Lắp vào bộ: +chí mạng theo chuỗi hit · -hồi chiêu thẻ chủ động',
-      staff: 'Lắp vào bộ: +chí mạng theo chuỗi hit · -hồi chiêu thẻ chủ động',
+      sword: 'Slotted: +crit chance per hit streak · -card cooldowns',
+      bow: 'Slotted: +crit chance per hit streak · -card cooldowns',
+      staff: 'Slotted: +crit chance per hit streak · -card cooldowns',
     },
   },
   pas_lucky_harvest: {
     id: 'pas_lucky_harvest',
-    name: 'Phúc Lành Thảo Mộc',
-    tag: 'Nội tại',
+    name: 'Lucky Harvest',
+    tag: 'Passive',
     element: 'nature',
     role: 'passive',
     cooldown: 0,
     dmgMul: 0,
     staminaCost: 0,
     accent: '#FFE066',
-    weaponNames: {
-      sword: 'Phúc Lành Thảo Mộc',
-      bow: 'Phúc Lành Thảo Mộc',
-      staff: 'Phúc Lành Thảo Mộc',
-    },
+    weaponNames: { sword: 'Lucky Harvest', bow: 'Lucky Harvest', staff: 'Lucky Harvest' },
     weaponEffects: {
-      sword: 'Lắp vào bộ: +vàng/bụi rơi · +tỉ lệ bắt Pet theo cấp thẻ',
-      bow: 'Lắp vào bộ: +vàng/bụi rơi · +tỉ lệ bắt Pet theo cấp thẻ',
-      staff: 'Lắp vào bộ: +vàng/bụi rơi · +tỉ lệ bắt Pet theo cấp thẻ',
+      sword: 'Slotted: +gold & dust drops · +pet catch chance',
+      bow: 'Slotted: +gold & dust drops · +pet catch chance',
+      staff: 'Slotted: +gold & dust drops · +pet catch chance',
     },
   },
 };
@@ -606,56 +558,21 @@ export const TIER_META: Record<
   CardTier,
   { name: string; color: string; bg: string; border: string; powerMul: number; affixCount: number; salvageDust: number }
 > = {
-  common: {
-    name: 'Thường',
-    color: '#D6D3CD',
-    bg: '#3B3A36',
-    border: '#6C6961',
-    powerMul: 1.0,
-    affixCount: 1,
-    salvageDust: 10,
-  },
-  rare: {
-    name: 'Hiếm',
-    color: '#7EC4FF',
-    bg: '#1F3448',
-    border: '#4D96D8',
-    powerMul: 1.18,
-    affixCount: 2,
-    salvageDust: 24,
-  },
-  epic: {
-    name: 'Cực Phẩm',
-    color: '#D39BFF',
-    bg: '#342246',
-    border: '#9B5DE5',
-    powerMul: 1.38,
-    affixCount: 3,
-    salvageDust: 55,
-  },
-  legend: {
-    name: 'Huyền Thoại',
-    color: '#FFD166',
-    bg: '#4A3615',
-    border: '#E9B44C',
-    powerMul: 1.62,
-    affixCount: 4,
-    salvageDust: 110,
-  },
+  common: { name: 'Common', color: '#D6D3CD', bg: '#3B3A36', border: '#6C6961', powerMul: 1.0, affixCount: 1, salvageDust: 10 },
+  rare: { name: 'Rare', color: '#7EC4FF', bg: '#1F3448', border: '#4D96D8', powerMul: 1.18, affixCount: 2, salvageDust: 24 },
+  epic: { name: 'Epic', color: '#D39BFF', bg: '#342246', border: '#9B5DE5', powerMul: 1.38, affixCount: 3, salvageDust: 55 },
+  legend: { name: 'Legendary', color: '#FFD166', bg: '#4A3615', border: '#E9B44C', powerMul: 1.62, affixCount: 4, salvageDust: 110 },
 };
 
-export const AFFIX_META: Record<
-  AffixType,
-  { label: string; min: number; max: number; unit: string }
-> = {
-  dmg_pct: { label: 'Sát thương', min: 6, max: 18, unit: '%' },
-  crit_pct: { label: 'Chí mạng', min: 4, max: 14, unit: '%' },
-  speed_pct: { label: 'Tốc đánh', min: 5, max: 15, unit: '%' },
-  lifesteal: { label: 'Hút máu', min: 2, max: 6, unit: ' HP' },
-  seed_drop: { label: 'Rớt hạt', min: 8, max: 22, unit: '%' },
-  catch_bonus: { label: 'Bắt pet', min: 6, max: 18, unit: '%' },
-  stamina_gain: { label: 'Hồi thể lực', min: 3, max: 9, unit: '' },
-  area_pct: { label: 'Phạm vi', min: 8, max: 22, unit: '%' },
+export const AFFIX_META: Record<AffixType, { label: string; min: number; max: number; unit: string }> = {
+  dmg_pct: { label: 'Damage', min: 6, max: 18, unit: '%' },
+  crit_pct: { label: 'Crit Rate', min: 4, max: 14, unit: '%' },
+  speed_pct: { label: 'Attack Speed', min: 5, max: 15, unit: '%' },
+  lifesteal: { label: 'Lifesteal', min: 2, max: 6, unit: ' HP' },
+  seed_drop: { label: 'Seed Drop', min: 8, max: 22, unit: '%' },
+  catch_bonus: { label: 'Catch Rate', min: 6, max: 18, unit: '%' },
+  stamina_gain: { label: 'Stamina Regen', min: 3, max: 9, unit: '' },
+  area_pct: { label: 'Area Size', min: 8, max: 22, unit: '%' },
 };
 
 const ALL_AFFIXES = Object.keys(AFFIX_META) as AffixType[];
@@ -677,10 +594,7 @@ export function rollAffix(tier: CardTier, exclude: AffixType[] = []): CardAffix 
   return { id: createUid('af'), type, value, locked: false };
 }
 
-export function generateCard(
-  forcedAction?: CardActionId,
-  forcedTier?: CardTier
-): ComboCard {
+export function generateCard(forcedAction?: CardActionId, forcedTier?: CardTier): ComboCard {
   let tier: CardTier = forcedTier ?? 'common';
   if (!forcedTier) {
     const r = Math.random();
@@ -689,8 +603,7 @@ export function generateCard(
     else if (r < 0.45) tier = 'rare';
     else tier = 'common';
   }
-  const actionId =
-    forcedAction ?? ALL_ACTIONS[Math.floor(Math.random() * ALL_ACTIONS.length)];
+  const actionId = forcedAction ?? ALL_ACTIONS[Math.floor(Math.random() * ALL_ACTIONS.length)];
   const count = TIER_META[tier].affixCount;
   const affixes: CardAffix[] = [];
   const used: AffixType[] = [];
@@ -699,23 +612,13 @@ export function generateCard(
     used.push(af.type);
     affixes.push(af);
   }
-  return {
-    uid: createUid('card'),
-    actionId,
-    tier,
-    level: 1,
-    affixes,
-  };
+  return { uid: createUid('card'), actionId, tier, level: 1, affixes };
 }
 
-export function getCardMilestoneBonus(card: ComboCard): {
-  dmgMul: number;
-  critBonus: number;
-  label: string | null;
-} {
-  if (card.level >= 9) return { dmgMul: 1.24, critBonus: 12, label: 'Mốc +9: +24% sát thương · +12% chí mạng' };
-  if (card.level >= 6) return { dmgMul: 1.15, critBonus: 7, label: 'Mốc +6: +15% sát thương · +7% chí mạng' };
-  if (card.level >= 3) return { dmgMul: 1.08, critBonus: 4, label: 'Mốc +3: +8% sát thương · +4% chí mạng' };
+export function getCardMilestoneBonus(card: ComboCard): { dmgMul: number; critBonus: number; label: string | null } {
+  if (card.level >= 9) return { dmgMul: 1.24, critBonus: 12, label: 'Tier +9: +24% dmg · +12% crit' };
+  if (card.level >= 6) return { dmgMul: 1.15, critBonus: 7, label: 'Tier +6: +15% dmg · +7% crit' };
+  if (card.level >= 3) return { dmgMul: 1.08, critBonus: 4, label: 'Tier +3: +8% dmg · +4% crit' };
   return { dmgMul: 1.0, critBonus: 0, label: null };
 }
 
@@ -734,11 +637,7 @@ export function getNextTier(tier: CardTier): CardTier | null {
 export function findMergeCandidates(cards: ComboCard[], target: ComboCard): ComboCard[] {
   if (!getNextTier(target.tier)) return [];
   return cards.filter(
-    (c) =>
-      c.uid !== target.uid &&
-      !c.locked &&
-      c.actionId === target.actionId &&
-      c.tier === target.tier
+    (c) => c.uid !== target.uid && !c.locked && c.actionId === target.actionId && c.tier === target.tier
   );
 }
 
@@ -752,10 +651,7 @@ export function getCardUpgradeCost(card: ComboCard): { gold: number; dust: numbe
 
 export function getCardRerollCost(card: ComboCard): { gold: number; dust: number } {
   const lockedCount = card.affixes.filter((a) => a.locked).length;
-  return {
-    gold: 20 + lockedCount * 25,
-    dust: 15 + lockedCount * 18,
-  };
+  return { gold: 20 + lockedCount * 25, dust: 15 + lockedCount * 18 };
 }
 
 export const MONSTER_META: Record<
@@ -777,79 +673,39 @@ export const MONSTER_META: Record<
   }
 > = {
   slime: {
-    name: 'Slime Lá',
-    role: 'Làm vườn & hồi máu',
-    ability: 'Tự tưới nước ô đất gần nhà & hồi nhẹ HP khi đi săn.',
-    hp: 62,
-    dmg: 9,
-    speed: 62,
-    radius: 17,
-    xp: 22,
-    gold: 12,
-    seed: 'moon_berry',
-    petBonusDmg: 4,
-    petBonusHp: 18,
-    color: '#63D297',
+    name: 'Leaf Slime',
+    role: 'Gardener & Healer',
+    ability: 'Waters nearby crops and gently restores HP while hunting.',
+    hp: 62, dmg: 9, speed: 62, radius: 17, xp: 22, gold: 12,
+    seed: 'moon_berry', petBonusDmg: 4, petBonusHp: 18, color: '#63D297',
   },
   mushroom: {
-    name: 'Nấm Đốm',
-    role: 'Nhặt đồ tự động',
-    ability: 'Tự chạy gom vàng, hạt giống và thẻ rơi quanh sân.',
-    hp: 78,
-    dmg: 12,
-    speed: 68,
-    radius: 17,
-    xp: 28,
-    gold: 16,
-    seed: 'gold_shroom',
-    petBonusDmg: 6,
-    petBonusHp: 14,
-    color: '#E05A47',
+    name: 'Spore Cap',
+    role: 'Loot Collector',
+    ability: 'Automatically scoops up nearby gold, seeds, and dropped cards.',
+    hp: 78, dmg: 12, speed: 68, radius: 17, xp: 28, gold: 16,
+    seed: 'gold_shroom', petBonusDmg: 6, petBonusHp: 14, color: '#E05A47',
   },
   fox: {
-    name: 'Cáo Lửa',
-    role: 'Tấn công chính',
-    ability: 'Bắn tia lửa hỗ trợ đánh quái đang săn.',
-    hp: 94,
-    dmg: 16,
-    speed: 88,
-    radius: 18,
-    xp: 36,
-    gold: 22,
-    seed: 'ember_flower',
-    petBonusDmg: 10,
-    petBonusHp: 10,
-    color: '#F48C3B',
+    name: 'Ember Fox',
+    role: 'Ranged Striker',
+    ability: 'Fires supportive firebolts at enemies you engage.',
+    hp: 94, dmg: 16, speed: 88, radius: 18, xp: 36, gold: 22,
+    seed: 'ember_flower', petBonusDmg: 10, petBonusHp: 10, color: '#F48C3B',
   },
   sheep: {
-    name: 'Cừu Mây',
-    role: 'Phòng thủ mềm',
-    ability: 'Giảm sát thương nhận vào và tăng sức chứa thể lực.',
-    hp: 105,
-    dmg: 13,
-    speed: 58,
-    radius: 20,
-    xp: 34,
-    gold: 20,
-    seed: 'moon_berry',
-    petBonusDmg: 5,
-    petBonusHp: 30,
-    color: '#9BC8F5',
+    name: 'Cloud Sheep',
+    role: 'Soft Guardian',
+    ability: 'Reduces incoming damage and expands max HP.',
+    hp: 105, dmg: 13, speed: 58, radius: 20, xp: 34, gold: 20,
+    seed: 'moon_berry', petBonusDmg: 5, petBonusHp: 30, color: '#9BC8F5',
   },
   golem: {
-    name: 'Golem Rêu',
-    role: 'Cận vệ làm choáng',
-    ability: 'Đập đất làm choáng nhẹ quái cạnh bên khi đi săn.',
-    hp: 155,
-    dmg: 22,
-    speed: 50,
-    radius: 23,
-    xp: 60,
-    gold: 38,
-    seed: 'moss_fruit',
-    petBonusDmg: 11,
-    petBonusHp: 38,
-    color: '#9DA59A',
+    name: 'Moss Golem',
+    role: 'Stun Bruiser',
+    ability: 'Slams the ground to stun nearby monsters in battle.',
+    hp: 155, dmg: 22, speed: 50, radius: 23, xp: 60, gold: 38,
+    seed: 'moss_fruit', petBonusDmg: 11, petBonusHp: 38, color: '#9DA59A',
   },
 };
 
@@ -857,85 +713,98 @@ export const CROP_META: Record<
   CropId,
   { name: string; growSeconds: number; sellPrice: number; dustReward: number; healValue: number; color: string }
 > = {
-  moon_berry: {
-    name: 'Dâu Ánh Trăng',
-    growSeconds: 18,
-    sellPrice: 22,
-    dustReward: 6,
-    healValue: 25,
-    color: '#5B9DF9',
-  },
-  gold_shroom: {
-    name: 'Nấm Vàng',
-    growSeconds: 24,
-    sellPrice: 36,
-    dustReward: 10,
-    healValue: 35,
-    color: '#F3C95B',
-  },
-  ember_flower: {
-    name: 'Hoa Lửa',
-    growSeconds: 30,
-    sellPrice: 52,
-    dustReward: 16,
-    healValue: 45,
-    color: '#F9704F',
-  },
-  moss_fruit: {
-    name: 'Quả Hồn Đá',
-    growSeconds: 36,
-    sellPrice: 78,
-    dustReward: 24,
-    healValue: 60,
-    color: '#7DD181',
-  },
+  moon_berry: { name: 'Moon Berry', growSeconds: 18, sellPrice: 22, dustReward: 6, healValue: 25, color: '#5B9DF9' },
+  gold_shroom: { name: 'Gold Shroom', growSeconds: 24, sellPrice: 36, dustReward: 10, healValue: 35, color: '#F3C95B' },
+  ember_flower: { name: 'Ember Flower', growSeconds: 30, sellPrice: 52, dustReward: 16, healValue: 45, color: '#F9704F' },
+  moss_fruit: { name: 'Moss Fruit', growSeconds: 36, sellPrice: 78, dustReward: 24, healValue: 60, color: '#7DD181' },
 };
 
+export interface CookingRecipe {
+  id: CookingRecipeId;
+  name: string;
+  desc: string;
+  durationSec: number;
+  crops: Partial<Record<CropId, number>>;
+  fish: Partial<Record<FishId, number>>;
+  dmgPct: number;
+  hpBonus: number;
+  catchBonus: number;
+  speedPct: number;
+  color: string;
+}
+
+export const COOKING_RECIPES: CookingRecipe[] = [
+  {
+    id: 'berry_pie',
+    name: 'Moonberry Pie',
+    desc: '+15% Catch Rate & +12% Move Speed',
+    durationSec: 120,
+    crops: { moon_berry: 1 },
+    fish: {},
+    dmgPct: 0,
+    hpBonus: 12,
+    catchBonus: 15,
+    speedPct: 12,
+    color: '#73B4F5',
+  },
+  {
+    id: 'shroom_stew',
+    name: 'Golden Shroom Stew',
+    desc: '+35 Max HP & +12% Damage',
+    durationSec: 150,
+    crops: { gold_shroom: 1 },
+    fish: { golden_carp: 1 },
+    dmgPct: 12,
+    hpBonus: 35,
+    catchBonus: 0,
+    speedPct: 0,
+    color: '#F3C95B',
+  },
+  {
+    id: 'ember_skewer',
+    name: 'Ember Spice Skewer',
+    desc: '+22% Damage & +8% Move Speed',
+    durationSec: 150,
+    crops: { ember_flower: 1 },
+    fish: { koi_flower: 1 },
+    dmgPct: 22,
+    hpBonus: 0,
+    catchBonus: 0,
+    speedPct: 8,
+    color: '#FF7D4D',
+  },
+  {
+    id: 'moon_sashimi',
+    name: 'Moonlit Sashimi',
+    desc: '+45 Max HP, +18% Damage & +15% Catch',
+    durationSec: 180,
+    crops: { moon_berry: 1 },
+    fish: { moon_fish: 1 },
+    dmgPct: 18,
+    hpBonus: 45,
+    catchBonus: 15,
+    speedPct: 10,
+    color: '#9AD4FF',
+  },
+];
+
 export const COTTAGE_UPGRADES = [
-  { level: 1, name: 'Nhà Tranh Nhỏ', cost: 0, plots: 6, bonus: 'Khởi đầu ấm cúng' },
-  { level: 2, name: 'Nhà Gỗ Ấm', cost: 160, plots: 8, bonus: '+28 HP tối đa · +2 ô đất' },
-  { level: 3, name: 'Trang Viên Hoa', cost: 340, plots: 10, bonus: '+56 HP tối đa · +4 ô đất' },
-  { level: 4, name: 'Pháo Đài Thảo Mộc', cost: 620, plots: 12, bonus: '+84 HP tối đa · +6 ô đất' },
+  { level: 1, name: 'Cozy Cottage', cost: 0, plots: 6, bonus: 'Humble hearth & garden' },
+  { level: 2, name: 'Timber Lodge', cost: 160, plots: 8, bonus: '+28 Max HP · +2 farm plots' },
+  { level: 3, name: 'Blossom Manor', cost: 340, plots: 10, bonus: '+56 Max HP · +4 farm plots' },
+  { level: 4, name: 'Hearth Keep', cost: 620, plots: 12, bonus: '+84 Max HP · +6 farm plots' },
 ];
 
 export const TOWN_NPCS: WorldNpc[] = [
-  {
-    id: 'merchant',
-    name: 'Cô Mây',
-    role: 'Tiệm Thị Trấn',
-    x: 248,
-    y: 230,
-    color: '#D96B52',
-    hair: '#4A2C2A',
-  },
-  {
-    id: 'blacksmith',
-    name: 'Bác Sắt',
-    role: 'Lò Rèn Card',
-    x: 492,
-    y: 224,
-    color: '#4F6D7A',
-    hair: '#2E3138',
-  },
-  {
-    id: 'farmer',
-    name: 'Chú Rơm',
-    role: 'Hội Nông Dân',
-    x: 196,
-    y: 530,
-    color: '#6C8E53',
-    hair: '#7A5438',
-  },
+  { id: 'merchant', name: 'Mina', role: 'Town Market', x: 248, y: 230, color: '#D96B52', hair: '#4A2C2A' },
+  { id: 'blacksmith', name: 'Bram', role: 'Forge & Cards', x: 492, y: 224, color: '#4F6D7A', hair: '#2E3138' },
+  { id: 'farmer', name: 'Rowan', role: 'Farm Guild', x: 196, y: 530, color: '#6C8E53', hair: '#7A5438' },
 ];
 
-// Farm plot grid coordinates in world pixels
 export function getFarmPlotPosition(index: number): { x: number; y: number } {
   const col = index % 4;
   const row = Math.floor(index / 4);
-  return {
-    x: 280 + col * 62,
-    y: 620 + row * 60,
-  };
+  return { x: 280 + col * 62, y: 620 + row * 60 };
 }
 
 export function createInitialSave(): PlayerSave {
@@ -960,7 +829,7 @@ export function createInitialSave(): PlayerSave {
   const starterPet = {
     uid: createUid('pet'),
     species: 'slime' as MonsterSpecies,
-    nickname: 'Slime Mầm',
+    nickname: 'Sprout Slime',
     level: 1,
     bond: 20,
     bonusDmg: MONSTER_META.slime.petBonusDmg,
@@ -985,24 +854,16 @@ export function createInitialSave(): PlayerSave {
     heartOrbs: 6,
     cottageLevel: 1,
     weapon: 'sword',
+    weaponLevels: { sword: 1, bow: 1, staff: 1 },
+    activeMealBuff: null,
     controlMode: 'auto_combo',
     activePreset: 0,
     presets: [preset1, preset2],
     cards: [starter1, starter2, starter3, starter4, starter5, starterAura, starterPassive],
     pets: [starterPet],
     activePetUid: starterPet.uid,
-    seeds: {
-      moon_berry: 3,
-      gold_shroom: 2,
-      ember_flower: 1,
-      moss_fruit: 0,
-    },
-    harvested: {
-      moon_berry: 1,
-      gold_shroom: 0,
-      ember_flower: 0,
-      moss_fruit: 0,
-    },
+    seeds: { moon_berry: 3, gold_shroom: 2, ember_flower: 1, moss_fruit: 0 },
+    harvested: { moon_berry: 1, gold_shroom: 0, ember_flower: 0, moss_fruit: 0 },
     plots,
     monstersDefeated: 0,
     petsCaught: 1,
@@ -1010,90 +871,271 @@ export function createInitialSave(): PlayerSave {
     dayCount: 1,
     timeOfDay: 0.28,
     weather: 'sunny',
-    fishCaught: {
-      golden_carp: 0,
-      koi_flower: 0,
-      moon_fish: 0,
-      forest_eel: 0,
-    },
+    fishCaught: { golden_carp: 0, koi_flower: 0, moon_fish: 0, forest_eel: 0, frost_koi: 0, coral_bream: 0 },
     dailyQuests: createDailyQuests(1),
     bossDefeats: 0,
-    heroName: 'Lữ Khách',
+    heroName: 'Wayfarer',
     heroTint: '#F2C864',
-    presetNames: ['Bộ 1 · Farm', 'Bộ 2 · Bắt pet'],
+    presetNames: ['Deck 1 · Hunt', 'Deck 2 · Tame'],
     caughtSpecies: ['slime'],
     caughtFishSpecies: [],
     unlockedPassives: ['aura_ember'],
     activeAura: 'aura_ember',
     cavernBossDefeats: 0,
+    frostBossDefeats: 0,
+    nightMiniBossDefeats: 0,
+    bossMaterials: { ember_core: 0, frost_core: 0, moonfang_shard: 0 },
+    unlockedRelics: [],
+    equippedRelic: { sword: null, bow: null, staff: null },
+    language: 'en',
   };
 }
 
 export const HERO_TINTS: Array<{ id: string; label: string; color: string }> = [
-  { id: '#F2C864', label: 'Nắng vàng', color: '#F2C864' },
-  { id: '#74D176', label: 'Lá rừng', color: '#74D176' },
-  { id: '#7EC4FF', label: 'Suối xanh', color: '#7EC4FF' },
-  { id: '#FF92B7', label: 'Anh đào', color: '#FF92B7' },
-  { id: '#D39BFF', label: 'Trăng tím', color: '#D39BFF' },
-  { id: '#FF8562', label: 'Lửa ấm', color: '#FF8562' },
+  { id: '#F2C864', label: 'Sun Gold', color: '#F2C864' },
+  { id: '#74D176', label: 'Forest Leaf', color: '#74D176' },
+  { id: '#7EC4FF', label: 'River Blue', color: '#7EC4FF' },
+  { id: '#FF92B7', label: 'Blossom', color: '#FF92B7' },
+  { id: '#D39BFF', label: 'Moon Violet', color: '#D39BFF' },
+  { id: '#FF8562', label: 'Hearth Ember', color: '#FF8562' },
 ];
 
 export const MONSTER_HABITATS: Record<MonsterSpecies, string> = {
-  slime: 'Bãi cỏ ven Rừng Săn (dễ gặp)',
-  mushroom: 'Gốc cây giữa Rừng Săn',
-  fox: 'Rìa đông Rừng Săn (bắn xa)',
-  sheep: 'Đồi xanh phía Bắc Rừng Săn',
-  golem: 'Sâu phía Đông & Boss Rừng Săn',
+  slime: 'Meadow edge of Hunting Woods (common)',
+  mushroom: 'Beneath tall pines in mid-woods',
+  fox: 'Eastern ridge & dusk prowls (ranged)',
+  sheep: 'Northern hills & snowy weather',
+  golem: 'Deep woods, cavern & Boss arenas',
 };
 
-export const WEATHER_META: Record<WeatherType, { label: string }> = {
-  sunny: { label: 'Nắng ấm' },
-  rain: { label: 'Mưa phùn' },
-  autumn: { label: 'Gió lá thu' },
+export interface WeatherMetaEntry {
+  label: string;
+  cropMul: number;
+  spawnRateMul: number;
+  eliteBonus: number;
+  aggroMul: number;
+  effectHint: string;
+}
+
+export const WEATHER_META: Record<WeatherType, WeatherMetaEntry> = {
+  sunny: {
+    label: 'Sunny',
+    cropMul: 1.15,
+    spawnRateMul: 1.0,
+    eliteBonus: 0,
+    aggroMul: 1.0,
+    effectHint: 'Crops +15%',
+  },
+  autumn: {
+    label: 'Autumn Wind',
+    cropMul: 1.05,
+    spawnRateMul: 1.1,
+    eliteBonus: 0.04,
+    aggroMul: 1.04,
+    effectHint: 'Crops +5% · Spawns +10%',
+  },
+  rain: {
+    label: 'Rain',
+    cropMul: 1.35,
+    spawnRateMul: 1.2,
+    eliteBonus: 0.05,
+    aggroMul: 1.05,
+    effectHint: 'Auto-waters crops · +35% growth',
+  },
+  snow: {
+    label: 'Snow',
+    cropMul: 0.65,
+    spawnRateMul: 1.15,
+    eliteBonus: 0.08,
+    aggroMul: 1.08,
+    effectHint: 'Chills crops -35% · More Sheep & Golems',
+  },
+  fog: {
+    label: 'Fog',
+    cropMul: 0.85,
+    spawnRateMul: 1.4,
+    eliteBonus: 0.12,
+    aggroMul: 0.76,
+    effectHint: 'Crops -15% · More spawns, lower aggro',
+  },
 };
+
+export type DayPhaseId = 'dawn' | 'day' | 'sunset' | 'dusk' | 'night';
+
+export interface DayPhaseInfo {
+  id: DayPhaseId;
+  label: string;
+  cropMul: number;
+  spawnRateMul: number;
+  eliteBonus: number;
+  aggroMul: number;
+  speedMul: number;
+  isNight: boolean;
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/** Shared smooth dusk/night/dawn darkness curve (0 = full day, 0.86 = deep moonlit night). */
+export function getEveningGlowValue(timeOfDay: number): number {
+  const t = ((timeOfDay % 1) + 1) % 1;
+  // Gradual velvety sunrise (0.06 -> 0.26)
+  if (t >= 0.06 && t < 0.26) return (1 - smoothstep(0.06, 0.26, t)) * 0.86;
+  // Pure crystal-clear sunlit daylight (0.26 -> 0.56)
+  if (t >= 0.26 && t < 0.56) return 0;
+  // Luminous golden Sunset / Chiều Tà (0.56 -> 0.74 stays gently bright at max 0.26!)
+  if (t >= 0.56 && t < 0.74) return smoothstep(0.56, 0.74, t) * 0.26;
+  // Dusk deepening smoothly into dark moonlit sapphire night (0.74 -> 0.85 reaches 0.86)
+  if (t >= 0.74 && t < 0.85) return 0.26 + smoothstep(0.74, 0.85, t) * 0.6;
+  // Deep moonlit night (0.85 -> 0.06)
+  return 0.86;
+}
+
+export function getDayPhase(timeOfDay: number): DayPhaseInfo {
+  const t = ((timeOfDay % 1) + 1) % 1;
+  if (t >= 0.06 && t < 0.26) {
+    return { id: 'dawn', label: 'Dawn', cropMul: 1.12, spawnRateMul: 1.0, eliteBonus: 0.0, aggroMul: 0.95, speedMul: 0.96, isNight: false };
+  }
+  if (t >= 0.26 && t < 0.56) {
+    return { id: 'day', label: 'Day', cropMul: 1.22, spawnRateMul: 1.0, eliteBonus: 0.0, aggroMul: 1.0, speedMul: 1.0, isNight: false };
+  }
+  if (t >= 0.56 && t < 0.74) {
+    return { id: 'sunset', label: 'Sunset', cropMul: 1.05, spawnRateMul: 1.12, eliteBonus: 0.04, aggroMul: 1.06, speedMul: 1.02, isNight: false };
+  }
+  if (t >= 0.74 && t < 0.85) {
+    return { id: 'dusk', label: 'Dusk', cropMul: 0.92, spawnRateMul: 1.28, eliteBonus: 0.08, aggroMul: 1.14, speedMul: 1.05, isNight: false };
+  }
+  return { id: 'night', label: 'Night', cropMul: 0.72, spawnRateMul: 1.55, eliteBonus: 0.16, aggroMul: 1.24, speedMul: 1.1, isNight: true };
+}
 
 export const FISH_META: Record<FishId, { name: string; sellPrice: number; color: string; petXp: number }> = {
-  golden_carp: { name: 'Cá Chép Vàng', sellPrice: 24, color: '#FFD466', petXp: 15 },
-  koi_flower: { name: 'Cá Koi Hoa', sellPrice: 40, color: '#FF8562', petXp: 25 },
-  moon_fish: { name: 'Cá Ánh Trăng', sellPrice: 62, color: '#9AD4FF', petXp: 35 },
-  forest_eel: { name: 'Lươn Rừng Xanh', sellPrice: 48, color: '#7AE09B', petXp: 28 },
+  golden_carp: { name: 'Golden Carp', sellPrice: 24, color: '#FFD466', petXp: 15 },
+  koi_flower: { name: 'Blossom Koi', sellPrice: 40, color: '#FF8562', petXp: 25 },
+  moon_fish: { name: 'Moon Fish', sellPrice: 62, color: '#9AD4FF', petXp: 35 },
+  forest_eel: { name: 'Forest Eel', sellPrice: 48, color: '#7AE09B', petXp: 28 },
+  frost_koi: { name: 'Frost Koi', sellPrice: 78, color: '#7AE8FF', petXp: 45 },
+  coral_bream: { name: 'Coral Bream', sellPrice: 56, color: '#FF9078', petXp: 32 },
+};
+
+export interface PetEvolutionTier {
+  stage: 1 | 2;
+  reqLevel: number;
+  reqBond: number;
+  bonusDmg: number;
+  bonusHp: number;
+  auraColor: string;
+}
+
+export const PET_EVOLUTION_REQUIREMENTS: Record<1 | 2, PetEvolutionTier> = {
+  1: { stage: 1, reqLevel: 3, reqBond: 60, bonusDmg: 8, bonusHp: 22, auraColor: '#7CE8FF' },
+  2: { stage: 2, reqLevel: 6, reqBond: 80, bonusDmg: 16, bonusHp: 42, auraColor: '#FFD166' },
+};
+
+export const PET_EVOLVED_META: Record<
+  MonsterSpecies,
+  { titles: [string, string, string]; titlesVi: [string, string, string]; skills: [string, string, string]; skillsVi: [string, string, string] }
+> = {
+  slime: {
+    titles: ['Sprout Slime', 'Dewy Slime', 'Elder Meadow Slime'],
+    titlesVi: ['Slime Mầm', 'Slime Sương Mai', 'Slime Cổ Đại'],
+    skills: ['Waters crops & gentle heal', 'Auto-waters + double heal pulse', 'Cleansing spring wave & shield'],
+    skillsVi: ['Tưới cây & hồi máu nhẹ', 'Tưới nhanh + hồi máu gấp đôi', 'Sóng suối hồi phục & tạo khiên'],
+  },
+  mushroom: {
+    titles: ['Spore Cap', 'Lantern Shroom', 'Astral Mycelium'],
+    titlesVi: ['Nấm Bào Tử', 'Nấm Đèn Lồng', 'Nấm Tinh Vân'],
+    skills: ['Pulls nearby loot drops', 'Wider magnet + bonus gold', 'Magnetic burst + stun spores'],
+    skillsVi: ['Hút vật phẩm gần bạn', 'Hút xa hơn + thêm vàng', 'Hút toàn vùng + bào tử choáng'],
+  },
+  fox: {
+    titles: ['Ember Fox', 'Blaze Kitsune', 'Moonfire Ninetail'],
+    titlesVi: ['Cáo Lửa', 'Kitsune Rực Cháy', 'Cửu Vĩ Nguyệt Hỏa'],
+    skills: ['Fires flame bolts at foes', 'Twin burning firebolts', 'Piercing moonfire barrage'],
+    skillsVi: ['Bắn tia lửa vào quái', 'Bắn đôi tia lửa thiêu đốt', 'Loạt cầu nguyệt hỏa xuyên phá'],
+  },
+  sheep: {
+    titles: ['Cloud Sheep', 'Frost Wool', 'Aurora Ram'],
+    titlesVi: ['Cừu Mây', 'Cừu Băng Tuyết', 'Dương Cực Quang'],
+    skills: ['Restores hero stamina', 'Stamina surge + frost slow', 'Aurora barrier + area chill'],
+    skillsVi: ['Hồi thể lực cho bạn', 'Hồi thể lực mạnh + làm chậm', 'Khiên cực quang + đóng băng vùng'],
+  },
+  golem: {
+    titles: ['Moss Golem', 'Crystal Titan', 'Ancient Colossus'],
+    titlesVi: ['Golem Rêu', 'Titan Tinh Thể', 'Cự Thần Cổ Đại'],
+    skills: ['Heavy melee slam', 'Quake slam + brief stun', 'Titan shockwave + iron guard'],
+    skillsVi: ['Đập đất sát thương nặng', 'Chấn địa + làm choáng ngắn', 'Sóng xung kích + giáp thép'],
+  },
+};
+
+export const BOSS_MATERIAL_META: Record<BossMaterialId, { name: string; nameVi: string; color: string; source: string }> = {
+  ember_core: { name: 'Ember Core', nameVi: 'Lõi Hỏa Diệm', color: '#FF6B4A', source: 'Emberclaw Behemoth' },
+  frost_core: { name: 'Frost Core', nameVi: 'Lõi Băng Tâm', color: '#6CD4FF', source: 'Glacier Warden' },
+  moonfang_shard: { name: 'Moonfang Shard', nameVi: 'Mảnh Nanh Trăng', color: '#B494FF', source: 'Moonfang Alpha (Night)' },
+};
+
+export interface RelicWeaponMeta {
+  id: RelicWeaponId;
+  weapon: WeaponType;
+  name: string;
+  nameVi: string;
+  color: string;
+  dmgBonus: number;
+  critBonus: number;
+  passiveText: string;
+  passiveTextVi: string;
+  goldCost: number;
+  materials: Partial<Record<BossMaterialId, number>>;
+}
+
+export const RELIC_WEAPONS: Record<RelicWeaponId, RelicWeaponMeta> = {
+  ember_blade: {
+    id: 'ember_blade',
+    weapon: 'sword',
+    name: 'Emberfang Relic',
+    nameVi: 'Thần Kiếm Hỏa Nha',
+    color: '#FF7D4D',
+    dmgBonus: 18,
+    critBonus: 10,
+    passiveText: 'Ignites enemies on every 3rd hit',
+    passiveTextVi: 'Thiêu đốt quái mỗi 3 đòn chém',
+    goldCost: 220,
+    materials: { ember_core: 1, moonfang_shard: 1 },
+  },
+  glacier_bow: {
+    id: 'glacier_bow',
+    weapon: 'bow',
+    name: 'Glacier Gale Bow',
+    nameVi: 'Cung Hàn Băng',
+    color: '#6CD4FF',
+    dmgBonus: 15,
+    critBonus: 14,
+    passiveText: 'Chills & slows hit targets',
+    passiveTextVi: 'Gây lạnh và làm chậm mục tiêu',
+    goldCost: 220,
+    materials: { frost_core: 1, moonfang_shard: 1 },
+  },
+  storm_staff: {
+    id: 'storm_staff',
+    weapon: 'staff',
+    name: 'Astral Conduit Staff',
+    nameVi: 'Trượng Tinh Vân',
+    color: '#B494FF',
+    dmgBonus: 16,
+    critBonus: 12,
+    passiveText: '+20% Stamina regen & bonus elemental mark',
+    passiveTextVi: '+20% hồi thể lực & tăng lực phản ứng hệ',
+    goldCost: 240,
+    materials: { ember_core: 1, frost_core: 1 },
+  },
 };
 
 export function createDailyQuests(day: number): DailyQuest[] {
   return [
-    {
-      id: `q_hunt_${day}`,
-      kind: 'defeat_monsters',
-      title: 'Dọn dẹp Rừng Săn',
-      progress: 0,
-      target: 4,
-      rewardGold: 60,
-      rewardDust: 20,
-      rewardOrbs: 1,
-      claimed: false,
-    },
-    {
-      id: `q_farm_${day}`,
-      kind: 'harvest_crops',
-      title: 'Thu hoạch Nông trại',
-      progress: 0,
-      target: 2,
-      rewardGold: 45,
-      rewardDust: 15,
-      rewardOrbs: 1,
-      claimed: false,
-    },
-    {
-      id: `q_fish_${day}`,
-      kind: 'catch_fish',
-      title: 'Câu cá bên cầu gỗ',
-      progress: 0,
-      target: 2,
-      rewardGold: 55,
-      rewardDust: 18,
-      rewardOrbs: 1,
-      claimed: false,
-    },
+    { id: `q_hunt_${day}`, kind: 'defeat_monsters', title: 'Clear Hunting Woods', progress: 0, target: 4, rewardGold: 60, rewardDust: 20, rewardOrbs: 1, claimed: false },
+    { id: `q_farm_${day}`, kind: 'harvest_crops', title: 'Harvest Farm Crops', progress: 0, target: 2, rewardGold: 45, rewardDust: 15, rewardOrbs: 1, claimed: false },
+    { id: `q_fish_${day}`, kind: 'catch_fish', title: 'Fish by the Bridge', progress: 0, target: 2, rewardGold: 55, rewardDust: 18, rewardOrbs: 1, claimed: false },
   ];
 }
 
@@ -1110,71 +1152,10 @@ export interface PassiveSkillMeta {
 }
 
 export const PASSIVE_SKILLS: PassiveSkillMeta[] = [
-  {
-    id: 'aura_ember',
-    name: 'Hào Quang Lửa Ấm',
-    kind: 'aura',
-    element: 'fire',
-    color: '#FF7D3B',
-    goldCost: 0,
-    dustCost: 0,
-    shortStat: 'Đốt cháy 110px · +12% ST Chí mạng',
-    desc: 'Thiêu đốt nhẹ quái đứng trong vòng lửa mỗi 1.2 giây và tăng uy lực đòn chí mạng.',
-  },
-  {
-    id: 'aura_spring',
-    name: 'Hào Quang Suối Ngọc',
-    kind: 'aura',
-    element: 'nature',
-    color: '#6CE08A',
-    goldCost: 110,
-    dustCost: 30,
-    shortStat: 'Hồi 3% HP/4s · +18% Hồi thể lực',
-    desc: 'Vòng suối mát tự hồi máu định kỳ và giúp hồi thể lực nhanh hơn khi giao chiến.',
-  },
-  {
-    id: 'aura_wind',
-    name: 'Hào Quang Gió Lốc',
-    kind: 'aura',
-    element: 'wind',
-    color: '#6CE6D2',
-    goldCost: 100,
-    dustCost: 26,
-    shortStat: '+14% Tốc chạy · -15% Hồi lướt · Hút đồ xa',
-    desc: 'Lướt nhanh nhẹn hơn, chạy thoát đòn dễ dàng và tự hút chiến lợi phẩm ở khoảng cách rộng.',
-  },
-  {
-    id: 'pas_iron_guard',
-    name: 'Ý Chí Khiên Thép',
-    kind: 'passive',
-    element: 'earth',
-    color: '#E5B24C',
-    goldCost: 100,
-    dustCost: 28,
-    shortStat: '-18% ST nhận · +0.08s Đỡ chuẩn · +14 TL',
-    desc: 'Nội tại vĩnh viễn: giảm sát thương nhận vào, mở rộng nhịp đỡ chuẩn và hồi thể lực khi đỡ thành công.',
-  },
-  {
-    id: 'pas_combo_flow',
-    name: 'Dòng Chảy Liên Kích',
-    kind: 'passive',
-    element: 'spirit',
-    color: '#76B5FF',
-    goldCost: 140,
-    dustCost: 40,
-    shortStat: '+12% CM / 5 hit · -10% Hồi thẻ bài',
-    desc: 'Nội tại vĩnh viễn: duy trì chuỗi đòn càng cao chí mạng càng bùng nổ (tối đa +36%), rút ngắn hồi chiêu thẻ.',
-  },
-  {
-    id: 'pas_lucky_harvest',
-    name: 'Phúc Lành Thảo Mộc',
-    kind: 'passive',
-    element: 'nature',
-    color: '#FFE066',
-    goldCost: 120,
-    dustCost: 32,
-    shortStat: '+20% Vàng/Bụi · +10% Tỉ lệ bắt Pet',
-    desc: 'Nội tại vĩnh viễn: quái và Boss rơi nhiều vàng/bụi hơn, đồng thời tăng độ nhạy của Tinh Thể Tim.',
-  },
+  { id: 'aura_ember', name: 'Ember Aura', kind: 'aura', element: 'fire', color: '#FF7D3B', goldCost: 0, dustCost: 0, shortStat: 'Burn 110px · +12% Crit DMG', desc: 'Scorches monsters inside your ember ring every 1.2s and amplifies crit hits.' },
+  { id: 'aura_spring', name: 'Spring Aura', kind: 'aura', element: 'nature', color: '#6CE08A', goldCost: 110, dustCost: 30, shortStat: 'Heal 3% HP/4s · +18% Stamina', desc: 'Gently restores HP over time and speeds up stamina recovery.' },
+  { id: 'aura_wind', name: 'Gale Aura', kind: 'aura', element: 'wind', color: '#6CE6D2', goldCost: 100, dustCost: 26, shortStat: '+14% Speed · -15% Dash CD', desc: 'Move faster, dodge sooner, and pull loot from a wider radius.' },
+  { id: 'pas_iron_guard', name: 'Iron Guard', kind: 'passive', element: 'earth', color: '#E5B24C', goldCost: 100, dustCost: 28, shortStat: '-18% DMG Taken · Wider Parry', desc: 'Permanent passive: reduces damage taken and widens perfect block timing.' },
+  { id: 'pas_combo_flow', name: 'Combo Flow', kind: 'passive', element: 'spirit', color: '#76B5FF', goldCost: 140, dustCost: 40, shortStat: '+12% Crit/5 hits · -10% Card CD', desc: 'Permanent passive: builds crit chance on hit streaks up to +36%.' },
+  { id: 'pas_lucky_harvest', name: 'Lucky Harvest', kind: 'passive', element: 'nature', color: '#FFE066', goldCost: 120, dustCost: 32, shortStat: '+20% Gold/Dust · +10% Catch', desc: 'Permanent passive: richer monster drops and stronger Heart Orb taming.' },
 ];
-

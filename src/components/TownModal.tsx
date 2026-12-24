@@ -4,44 +4,56 @@ import {
   ArrowRight,
   Award,
   CheckCircle2,
+  CloudFog,
   CloudRain,
   Coins,
   Compass,
   Crown,
   Fish,
+  Flame,
   FlaskConical,
   Hammer,
   Heart,
   Home,
-  Layers,
   Leaf,
   Lock,
   Moon,
   PawPrint,
   ScrollText,
   ShoppingBag,
+  Snowflake,
   Sparkles,
   Sprout,
   Sun,
   Swords,
   Users,
+  UtensilsCrossed,
   X,
 } from 'lucide-react';
 import { sfx } from '../game/audio';
 import {
+  BOSS_MATERIAL_META,
   CARD_ACTIONS,
+  COOKING_RECIPES,
   COTTAGE_UPGRADES,
   CROP_META,
   FISH_META,
+  MAX_WEAPON_LEVEL,
+  RELIC_WEAPONS,
   TIER_META,
   TOWN_NPCS,
+  WEAPON_META,
   WEATHER_META,
   generateCard,
+  getDayPhase,
+  getWeaponDamageBonus,
+  getWeaponUpgradeCost,
 } from '../game/data';
-import { CropId, DailyQuestKind, FishId, PlayerSave } from '../game/types';
-import { PixelItemIcon } from './CardArt';
+import { t } from '../game/i18n';
+import { BossMaterialId, CookingRecipeId, CropId, DailyQuestKind, FishId, PlayerSave, RelicWeaponId, WeaponType } from '../game/types';
+import { PixelItemIcon, WeaponGlyph } from './CardArt';
 
-export type TownTab = 'village' | 'cottage' | 'buy' | 'sell' | 'quests';
+export type TownTab = 'village' | 'cottage' | 'buy' | 'sell' | 'craft' | 'quests';
 
 interface TownModalProps {
   save: PlayerSave;
@@ -52,40 +64,41 @@ interface TownModalProps {
   onOpenDeck?: () => void;
   onOpenPets?: () => void;
   onClaimQuest?: (questId: string) => void;
+  onUpgradeWeapon?: (weapon: WeaponType) => void;
+  onCookRecipe?: (recipeId: CookingRecipeId) => void;
+  onCraftRelic?: (relicId: RelicWeaponId) => void;
+  onEquipRelic?: (weapon: WeaponType, relicId: RelicWeaponId | null) => void;
 }
 
 const ROMAN_TIERS = ['I', 'II', 'III', 'IV'];
 
 function getTimeLabel(t: number): string {
-  if (t < 0.2) return 'Bình minh';
-  if (t < 0.65) return 'Ban ngày';
-  if (t < 0.84) return 'Hoàng hôn';
-  return 'Đêm khuya';
+  return getDayPhase(t).label;
 }
 
 function getQuestMeta(kind: DailyQuestKind) {
   if (kind === 'defeat_monsters') {
     return {
-      label: 'Săn bắt',
-      giver: 'Bác Sắt',
-      hint: 'Hạ quái trong Rừng Săn ở phía Đông làng.',
+      label: 'Hunt',
+      giver: 'Bram',
+      hint: 'Defeat monsters in the Hunting Woods east of town.',
       accent: 'bg-[#5E231D] text-[#FFB8A8] border-[#C95E48]',
       Icon: Swords,
     };
   }
   if (kind === 'harvest_crops') {
     return {
-      label: 'Nông trại',
-      giver: 'Chú Rơm',
-      hint: 'Tưới nước & thu hoạch các luống cây trưởng thành.',
+      label: 'Farm',
+      giver: 'Rowan',
+      hint: 'Water and harvest ripe crops from your farm plots.',
       accent: 'bg-[#1F4A2B] text-[#A8F2B2] border-[#5EB56D]',
       Icon: Sprout,
     };
   }
   return {
-    label: 'Bến cá',
-    giver: 'Cô Mây',
-    hint: 'Đứng cạnh cầu gỗ gần bờ suối và thả câu.',
+    label: 'Fishing',
+    giver: 'Mina',
+    hint: 'Stand on the wooden bridge by the stream and cast your line.',
     accent: 'bg-[#1D3E63] text-[#A6D4FF] border-[#5E9CF0]',
     Icon: Fish,
   };
@@ -100,7 +113,12 @@ export function TownModal({
   onOpenDeck,
   onOpenPets,
   onClaimQuest,
+  onUpgradeWeapon,
+  onCookRecipe,
+  onCraftRelic,
+  onEquipRelic,
 }: TownModalProps) {
+  const lang = save.language ?? 'en';
   const [tab, setTab] = useState<TownTab>(initialTab);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -112,6 +130,8 @@ export function TownModal({
   const blacksmithNpc = TOWN_NPCS.find((n) => n.id === 'blacksmith');
   const farmerNpc = TOWN_NPCS.find((n) => n.id === 'farmer');
 
+  const weaponLevels = save.weaponLevels ?? { sword: 1, bow: 1, staff: 1 };
+
   const flash = (msg: string) => {
     setNotice(msg);
     window.setTimeout(() => setNotice((cur) => (cur === msg ? null : cur)), 2600);
@@ -119,12 +139,12 @@ export function TownModal({
 
   const buyItem = (cost: number, label: string, apply: (s: PlayerSave) => PlayerSave) => {
     if (save.gold < cost) {
-      flash(`Không đủ vàng! Cần ${cost} vàng.`);
+      flash(`Not enough gold! Need ${cost}g.`);
       return;
     }
     sfx.pickup();
     onUpdate(apply({ ...save, gold: save.gold - cost }));
-    flash(`Đã mua ${label}!`);
+    flash(`Purchased ${label}!`);
   };
 
   const sellCrop = (cropId: CropId) => {
@@ -137,7 +157,7 @@ export function TownModal({
       gold: save.gold + price * qty,
       harvested: { ...save.harvested, [cropId]: 0 },
     });
-    flash(`Đã bán ${qty} ${CROP_META[cropId].name} lấy +${price * qty} vàng.`);
+    flash(`Sold ${qty} ${CROP_META[cropId].name} for +${price * qty}g.`);
   };
 
   const sellFish = (fishId: FishId) => {
@@ -150,7 +170,7 @@ export function TownModal({
       gold: save.gold + price * qty,
       fishCaught: { ...save.fishCaught, [fishId]: 0 },
     });
-    flash(`Đã bán ${qty} ${FISH_META[fishId].name} lấy +${price * qty} vàng.`);
+    flash(`Sold ${qty} ${FISH_META[fishId].name} for +${price * qty}g.`);
   };
 
   const sellAllCrops = () => {
@@ -168,7 +188,7 @@ export function TownModal({
     if (count === 0) return;
     sfx.pickup();
     onUpdate({ ...save, gold: save.gold + total, harvested: nextHarvested });
-    flash(`Đã bán hết ${count} nông sản lấy +${total} vàng!`);
+    flash(`Sold all ${count} crops for +${total}g!`);
   };
 
   const sellAllFish = () => {
@@ -186,30 +206,104 @@ export function TownModal({
     if (count === 0) return;
     sfx.pickup();
     onUpdate({ ...save, gold: save.gold + total, fishCaught: nextFish });
-    flash(`Đã bán hết ${count} cá câu được lấy +${total} vàng!`);
+    flash(`Sold all ${count} fish for +${total}g!`);
   };
 
   const buyRandomCard = () => {
     const cost = 75;
     if (save.gold < cost) {
-      flash(`Cần ${cost} vàng để mua Gói Thẻ Ngẫu Nhiên.`);
+      flash(`Need ${cost}g to buy a Random Card Pack.`);
       return;
     }
     const card = generateCard();
     sfx.upgrade();
     onUpdate({ ...save, gold: save.gold - cost, cards: [...save.cards, card] });
-    flash(`Nhận thẻ ${CARD_ACTIONS[card.actionId].name} (${TIER_META[card.tier].name})!`);
+    flash(`Got ${CARD_ACTIONS[card.actionId].name} (${TIER_META[card.tier].name})!`);
   };
 
   const upgradeCottage = () => {
     if (!nextCottage) return;
     if (save.gold < nextCottage.cost) {
-      flash(`Cần ${nextCottage.cost} vàng để nâng cấp lên ${nextCottage.name}.`);
+      flash(`Need ${nextCottage.cost}g to upgrade to ${nextCottage.name}.`);
       return;
     }
     sfx.levelUp();
     onUpdate({ ...save, gold: save.gold - nextCottage.cost, cottageLevel: nextCottage.level });
-    flash(`Đã nâng cấp nhà lên ${nextCottage.name}!`);
+    flash(`Upgraded home to ${nextCottage.name}!`);
+  };
+
+  const handleUpgradeWeapon = (weapon: WeaponType) => {
+    const curLv = weaponLevels[weapon] ?? 1;
+    if (curLv >= MAX_WEAPON_LEVEL) {
+      flash(`${WEAPON_META[weapon].name} is already max level!`);
+      return;
+    }
+    const cost = getWeaponUpgradeCost(curLv);
+    if (save.gold < cost.gold || save.dust < cost.dust) {
+      flash(`Need ${cost.gold}g and ${cost.dust} dust to upgrade.`);
+      return;
+    }
+    if (onUpgradeWeapon) {
+      onUpgradeWeapon(weapon);
+    } else {
+      sfx.levelUp();
+      onUpdate({
+        ...save,
+        gold: save.gold - cost.gold,
+        dust: save.dust - cost.dust,
+        weaponLevels: { ...weaponLevels, [weapon]: curLv + 1 },
+      });
+    }
+    flash(`Forged ${WEAPON_META[weapon].name} to Lv.${curLv + 1}!`);
+  };
+
+  const canCookRecipe = (recipeId: CookingRecipeId): boolean => {
+    const recipe = COOKING_RECIPES.find((r) => r.id === recipeId);
+    if (!recipe) return false;
+    for (const [cropId, need] of Object.entries(recipe.crops) as Array<[CropId, number]>) {
+      if ((save.harvested[cropId] ?? 0) < need) return false;
+    }
+    for (const [fishId, need] of Object.entries(recipe.fish) as Array<[FishId, number]>) {
+      if ((save.fishCaught[fishId] ?? 0) < need) return false;
+    }
+    return true;
+  };
+
+  const handleCook = (recipeId: CookingRecipeId) => {
+    const recipe = COOKING_RECIPES.find((r) => r.id === recipeId);
+    if (!recipe) return;
+    if (!canCookRecipe(recipeId)) {
+      flash(`Missing ingredients for ${recipe.name}.`);
+      return;
+    }
+    if (onCookRecipe) {
+      onCookRecipe(recipeId);
+    } else {
+      const nextHarvested = { ...save.harvested };
+      const nextFish = { ...save.fishCaught };
+      for (const [cropId, need] of Object.entries(recipe.crops) as Array<[CropId, number]>) {
+        nextHarvested[cropId] = Math.max(0, (nextHarvested[cropId] ?? 0) - need);
+      }
+      for (const [fishId, need] of Object.entries(recipe.fish) as Array<[FishId, number]>) {
+        nextFish[fishId] = Math.max(0, (nextFish[fishId] ?? 0) - need);
+      }
+      sfx.levelUp();
+      onUpdate({
+        ...save,
+        harvested: nextHarvested,
+        fishCaught: nextFish,
+        activeMealBuff: {
+          recipeId: recipe.id,
+          remainingSec: recipe.durationSec,
+          maxSec: recipe.durationSec,
+          dmgPct: recipe.dmgPct,
+          hpBonus: recipe.hpBonus,
+          catchBonus: recipe.catchBonus,
+          speedPct: recipe.speedPct,
+        },
+      });
+    }
+    flash(`Cooked ${recipe.name}! Buff active for ${Math.round(recipe.durationSec)}s.`);
   };
 
   const totalCropQty = (Object.keys(CROP_META) as CropId[]).reduce(
@@ -247,13 +341,26 @@ export function TownModal({
     .filter((q) => !q.claimed)
     .reduce((sum, q) => sum + q.rewardOrbs, 0);
 
-  const isNight = save.timeOfDay >= 0.72 || save.timeOfDay < 0.12;
+  const cookableCount = COOKING_RECIPES.filter((r) => canCookRecipe(r.id)).length;
+  const upgradableWeaponCount = (['sword', 'bow', 'staff'] as WeaponType[]).filter((w) => {
+    const lv = weaponLevels[w] ?? 1;
+    if (lv >= MAX_WEAPON_LEVEL) return false;
+    const cost = getWeaponUpgradeCost(lv);
+    return save.gold >= cost.gold && save.dust >= cost.dust;
+  }).length;
+  const craftReadyCount = cookableCount + upgradableWeaponCount;
+
+  const dayPhase = getDayPhase(save.timeOfDay);
+  const weatherMeta = WEATHER_META[save.weather];
+  const isNight = dayPhase.isNight;
   const timeLabel = getTimeLabel(save.timeOfDay);
+  const cropRatePct = Math.round(weatherMeta.cropMul * dayPhase.cropMul * 100);
+  const spawnRatePct = Math.round(weatherMeta.spawnRateMul * dayPhase.spawnRateMul * 100);
 
   const handleClaim = (questId: string, title: string) => {
     if (onClaimQuest) {
       onClaimQuest(questId);
-      flash(`Đã nhận thưởng nhiệm vụ "${title}"!`);
+      flash(`Claimed reward for "${title}"!`);
     } else {
       const target = save.dailyQuests.find((q) => q.id === questId);
       if (!target || target.claimed || target.progress < target.target) return;
@@ -265,7 +372,7 @@ export function TownModal({
         heartOrbs: save.heartOrbs + target.rewardOrbs,
         dailyQuests: save.dailyQuests.map((q) => (q.id === questId ? { ...q, claimed: true } : q)),
       });
-      flash(`Đã nhận thưởng nhiệm vụ "${title}"!`);
+      flash(`Claimed reward for "${title}"!`);
     }
   };
 
@@ -273,7 +380,7 @@ export function TownModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Làng Lửa Ấm - Quản lý thị trấn và bảng nhiệm vụ"
+      aria-label="Hearthwood Village - Town hub, forge, kitchen, and quests"
       className="rpg-modal-backdrop fixed inset-0 z-40 flex items-center justify-center bg-[#120C08]/80 p-3 md:p-5 backdrop-blur-sm"
       onClick={onClose}
     >
@@ -281,14 +388,13 @@ export function TownModal({
         className="rpg-wood-panel rpg-gold-trim rpg-modal-enter relative flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl text-[#FFF5DF] shadow-[0_24px_64px_rgba(0,0,0,0.65)]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Expansive Village Header Banner */}
+        {/* Village Header Banner */}
         <div className="relative border-b border-[#D9A74A]/40 bg-gradient-to-r from-[#3D2212] via-[#563119] to-[#3B2112] px-5 py-4 md:px-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
-              {/* Ornate Village Tier Crest */}
               <div
                 className="rpg-level-crest flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl text-[#2B180A]"
-                title={`Cấp làng ${save.cottageLevel}/4 — ${currentCottage.name}`}
+                title={`Village Tier ${save.cottageLevel}/4 — ${currentCottage.name}`}
               >
                 <Crown className="h-3.5 w-3.5 text-[#5C3105]" aria-hidden="true" />
                 <span className="font-display text-xl leading-none font-black tracking-tight">
@@ -299,7 +405,7 @@ export function TownModal({
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="font-display text-2xl font-bold tracking-tight text-[#FFE493] md:text-[26px]">
-                    Làng Lửa Ấm
+                    {t(lang, 'Hearthwood Village', 'Làng Lửa Ấm')}
                   </h2>
                   <span className="rpg-level-crest inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-black text-[#2B180A] tabular-nums">
                     Lv.{save.level}
@@ -310,9 +416,16 @@ export function TownModal({
                 </div>
 
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-[#EAD8B5]">
-                  <span className="inline-flex items-center gap-1 tabular-nums">
+                  <span
+                    className="inline-flex items-center gap-1 tabular-nums"
+                    title={`${weatherMeta.effectHint} · Crop rate: ${cropRatePct}% · Spawn rate: ${spawnRatePct}%`}
+                  >
                     {save.weather === 'rain' ? (
                       <CloudRain className="h-3.5 w-3.5 text-[#9ECBFF]" aria-hidden="true" />
+                    ) : save.weather === 'snow' ? (
+                      <Snowflake className="h-3.5 w-3.5 text-[#DCEEFF]" aria-hidden="true" />
+                    ) : save.weather === 'fog' ? (
+                      <CloudFog className="h-3.5 w-3.5 text-[#C8D8E0]" aria-hidden="true" />
                     ) : save.weather === 'autumn' ? (
                       <Leaf className="h-3.5 w-3.5 text-[#FF9B54]" aria-hidden="true" />
                     ) : isNight ? (
@@ -320,17 +433,24 @@ export function TownModal({
                     ) : (
                       <Sun className="h-3.5 w-3.5 text-[#FFD87A]" aria-hidden="true" />
                     )}
-                    Ngày {save.dayCount} · {timeLabel} · {WEATHER_META[save.weather].label}
+                    Day {save.dayCount} · {timeLabel} · {weatherMeta.label}
+                  </span>
+                  <span className="hidden text-[#D9A74A]/40 sm:inline">•</span>
+                  <span className="inline-flex items-center gap-1 text-[#B7F2BE] tabular-nums">
+                    Crops {cropRatePct}%
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[#FFB8A8] tabular-nums">
+                    Spawns {spawnRatePct}%
                   </span>
                   <span className="hidden text-[#D9A74A]/40 sm:inline">•</span>
                   <span className="inline-flex items-center gap-1 tabular-nums">
                     <Sprout className="h-3.5 w-3.5 text-[#9CF0A6]" aria-hidden="true" />
-                    {currentCottage.plots} ô đất ({plantedPlots} đang trồng)
+                    {currentCottage.plots} plots ({plantedPlots} planted)
                   </span>
                   <span className="hidden text-[#D9A74A]/40 sm:inline">•</span>
                   <span className="inline-flex items-center gap-1 tabular-nums">
                     <Users className="h-3.5 w-3.5 text-[#FFD591]" aria-hidden="true" />
-                    {TOWN_NPCS.length} cư dân
+                    {TOWN_NPCS.length} villagers
                   </span>
                 </div>
               </div>
@@ -339,19 +459,19 @@ export function TownModal({
             <div className="flex items-center gap-3">
               {/* Resource Strip */}
               <div className="hidden items-center gap-3 rounded-xl border border-[#D9A74A]/35 bg-[#2A180D]/80 px-3.5 py-2 text-xs font-bold tabular-nums sm:flex">
-                <span className="inline-flex items-center gap-1 text-[#FFE082]" title="Vàng">
+                <span className="inline-flex items-center gap-1 text-[#FFE082]" title="Gold">
                   <PixelItemIcon kind="gold" className="h-4 w-4" />
                   {save.gold}
                 </span>
-                <span className="inline-flex items-center gap-1 text-[#DFB8FF]" title="Bụi cường hóa">
+                <span className="inline-flex items-center gap-1 text-[#DFB8FF]" title="Enhancement Dust">
                   <PixelItemIcon kind="dust" className="h-4 w-4" />
                   {save.dust}
                 </span>
-                <span className="inline-flex items-center gap-1 text-[#FFB0CB]" title="Tinh Thể Tim">
+                <span className="inline-flex items-center gap-1 text-[#FFB0CB]" title="Heart Orbs">
                   <PixelItemIcon kind="heart_orb" className="h-4 w-4" />
                   {save.heartOrbs}
                 </span>
-                <span className="inline-flex items-center gap-1 text-[#9CF0A6]" title="Thuốc hồi máu">
+                <span className="inline-flex items-center gap-1 text-[#9CF0A6]" title="Potions">
                   <PixelItemIcon kind="potion" className="h-4 w-4" />
                   {save.potions}
                 </span>
@@ -361,7 +481,7 @@ export function TownModal({
                 type="button"
                 onClick={onClose}
                 className="rpg-btn-wood inline-flex h-10 w-10 items-center justify-center rounded-xl"
-                aria-label="Đóng"
+                aria-label="Close"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -389,25 +509,32 @@ export function TownModal({
         <div className="flex items-center gap-1.5 overflow-x-auto border-b border-[#D9A74A]/25 bg-[#331D10]/90 px-4 py-2.5 md:px-6">
           {(
             [
-              { id: 'village', label: 'Quảng trường', Icon: Compass, badge: null },
+              { id: 'village', label: t(lang, 'Town Square', 'Quảng trường'), Icon: Compass, badge: null },
               {
                 id: 'cottage',
-                label: 'Nhà & Nghỉ',
+                label: t(lang, 'Home & Rest', 'Nhà & Nghỉ'),
                 Icon: Home,
-                badge: nextCottage && save.gold >= nextCottage.cost ? 'Nâng cấp' : null,
+                badge: nextCottage && save.gold >= nextCottage.cost ? t(lang, 'Upgrade', 'Nâng cấp') : null,
                 badgeTone: 'gold',
               },
-              { id: 'buy', label: 'Chợ Cô Mây', Icon: ShoppingBag, badge: null },
+              {
+                id: 'craft',
+                label: t(lang, 'Forge & Kitchen', 'Rèn & Bếp'),
+                Icon: UtensilsCrossed,
+                badge: craftReadyCount > 0 ? `${craftReadyCount}` : null,
+                badgeTone: 'gold',
+              },
+              { id: 'buy', label: t(lang, "Mina's Market", 'Chợ Mina'), Icon: ShoppingBag, badge: null },
               {
                 id: 'sell',
-                label: 'Kho bán',
+                label: t(lang, 'Sell Goods', 'Bán hàng'),
                 Icon: Coins,
-                badge: totalSellValue > 0 ? `+${totalSellValue}v` : null,
+                badge: totalSellValue > 0 ? `+${totalSellValue}g` : null,
                 badgeTone: 'green',
               },
               {
                 id: 'quests',
-                label: 'Bảng Nhiệm Vụ',
+                label: t(lang, 'Notice Board', 'Bảng NV'),
                 Icon: ScrollText,
                 badge: readyQuestsCount > 0 ? `${readyQuestsCount}` : `${claimedQuestsCount}/${totalQuestsCount}`,
                 badgeTone: readyQuestsCount > 0 ? 'seal' : 'muted',
@@ -456,17 +583,16 @@ export function TownModal({
 
         {/* Body Content */}
         <div className="flex-1 overflow-y-auto px-4 py-4 md:px-6 md:py-5">
-          {/* TAB 1: VILLAGE SQUARE OVERVIEW */}
+          {/* TAB 1: VILLAGE SQUARE */}
           {tab === 'village' && (
             <div key="village" className="rpg-tab-panel space-y-4">
-              {/* Courtyard Intro Bar */}
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D9A74A]/30 bg-[#2C190E]/75 px-4 py-3">
                 <div>
                   <p className="font-display text-base font-bold text-[#FFE493]">
-                    Quảng trường trung tâm · 6 khu vực hoạt động
+                    Central Square · 6 village districts
                   </p>
                   <p className="text-xs text-[#DFCBA4]">
-                    Chọn một công trình trong làng để giao thương, nâng cấp nhà, rèn thẻ bài hoặc nhận thưởng nhiệm vụ ngày.
+                    Visit a district to trade goods, upgrade weapons, cook meal buffs, refine cards, or claim daily quests.
                   </p>
                 </div>
                 <button
@@ -478,11 +604,45 @@ export function TownModal({
                   className="rpg-btn-wood inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-[#FFE082] hover:brightness-110"
                 >
                   <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-                  Nghỉ tới sáng
+                  Rest until dawn
                 </button>
               </div>
 
-              {/* Interactive Village District Grid (Courtyard Layout) */}
+              {/* Quick Forge & Kitchen Banner */}
+              <button
+                type="button"
+                onClick={() => setTab('craft')}
+                className="rpg-parchment group flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border-[#D99B29] px-4 py-3 text-left transition-all hover:-translate-y-0.5"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-[#D9822B] bg-gradient-to-br from-[#6B3312] to-[#3B1908] text-[#FFD88A]">
+                    <Flame className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-display text-base font-bold text-[#2B180A]">
+                      Hearth Kitchen & Weapon Forge
+                    </h3>
+                    <p className="text-xs text-[#5B3A1E]">
+                      Upgrade Sword, Bow & Staff up to Lv.{MAX_WEAPON_LEVEL} and cook crop & fish buffs for combat and taming.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 text-xs font-bold text-[#7A3516]">
+                  {save.activeMealBuff && (
+                    <span className="rounded-md bg-[#1F5A2E] px-2 py-0.5 text-[10px] font-bold text-[#C8FFD0] tabular-nums">
+                      Buff · {Math.ceil(save.activeMealBuff.remainingSec)}s
+                    </span>
+                  )}
+                  {craftReadyCount > 0 && (
+                    <span className="rounded-md bg-[#7A3516] px-2 py-0.5 text-[10px] font-bold text-[#FFE89E] tabular-nums">
+                      {craftReadyCount} ready
+                    </span>
+                  )}
+                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                </div>
+              </button>
+
+              {/* 6-District Grid */}
               <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
                 {/* 1. Cottage & Hearth */}
                 <button
@@ -495,30 +655,30 @@ export function TownModal({
                       <Home className="h-6 w-6" />
                     </div>
                     <span className="rpg-level-crest rounded-md px-2 py-0.5 text-[10px] font-black text-[#2B180A] tabular-nums">
-                      Cấp {save.cottageLevel}/4
+                      Tier {save.cottageLevel}/4
                     </span>
                   </div>
                   <div>
                     <h3 className="font-display text-lg font-bold text-[#2B180A]">
-                      Nhà Gỗ & Lò Sưởi
+                      Cottage & Hearth
                     </h3>
                     <p className="mt-0.5 text-xs text-[#5B3A1E]">
-                      {currentCottage.name} · {currentCottage.plots} ô đất · Ngủ hồi đầy máu & làm mới ngày.
+                      {currentCottage.name} · {currentCottage.plots} farm plots · Rest to restore HP and advance the day.
                     </p>
                   </div>
                   <div className="flex items-center justify-between border-t border-[#9C6C3A]/30 pt-2.5 text-[11px] font-bold">
                     <span className={nextCottage && save.gold >= nextCottage.cost ? 'text-[#216E2F]' : 'text-[#6B4423]'}>
                       {nextCottage
                         ? save.gold >= nextCottage.cost
-                          ? `Sẵn sàng nâng cấp (${nextCottage.cost}v)`
-                          : `Kế tiếp: ${nextCottage.cost} vàng`
-                        : 'Đã nâng cấp tối đa'}
+                          ? `Ready to upgrade (${nextCottage.cost}g)`
+                          : `Next: ${nextCottage.cost}g`
+                        : 'Max tier reached'}
                     </span>
                     <ArrowRight className="h-4 w-4 text-[#7A4E24] transition-transform group-hover:translate-x-1" />
                   </div>
                 </button>
 
-                {/* 2. Market - Cô Mây */}
+                {/* 2. Mina's Market */}
                 <button
                   type="button"
                   onClick={() => setTab('buy')}
@@ -533,27 +693,27 @@ export function TownModal({
                         className="h-2 w-2 rounded-full"
                         style={{ backgroundColor: merchantNpc?.color ?? '#D96B52' }}
                       />
-                      {merchantNpc?.name ?? 'Cô Mây'}
+                      {merchantNpc?.name ?? 'Mina'}
                     </span>
                   </div>
                   <div>
                     <h3 className="font-display text-lg font-bold text-[#2B180A]">
-                      Chợ Cô Mây
+                      Mina&apos;s Market
                     </h3>
                     <p className="mt-0.5 text-xs text-[#5B3A1E]">
-                      Mua Tinh Thể Tim, thuốc hồi máu, hạt giống quý và gói thẻ bài ngẫu nhiên.
+                      Buy Heart Orbs, healing potions, rare Moonberry seeds, and random card packs.
                     </p>
                   </div>
                   <div className="flex items-center justify-between border-t border-[#9C6C3A]/30 pt-2.5 text-[11px] font-bold text-[#6B4423]">
-                    <span className="tabular-nums">Hiện có: {save.gold} vàng</span>
+                    <span className="tabular-nums">Balance: {save.gold}g</span>
                     <ArrowRight className="h-4 w-4 text-[#7A4E24] transition-transform group-hover:translate-x-1" />
                   </div>
                 </button>
 
-                {/* 3. Blacksmith & Combo Deck */}
+                {/* 3. Bram's Forge & Deck */}
                 <button
                   type="button"
-                  onClick={() => (onOpenDeck ? onOpenDeck() : setTab('buy'))}
+                  onClick={() => (onOpenDeck ? onOpenDeck() : setTab('craft'))}
                   className="rpg-parchment group relative flex flex-col justify-between gap-3 rounded-2xl p-4 text-left transition-all duration-200 hover:-translate-y-1 hover:shadow-[0_12px_28px_rgba(0,0,0,0.35)]"
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -565,24 +725,24 @@ export function TownModal({
                         className="h-2 w-2 rounded-full"
                         style={{ backgroundColor: blacksmithNpc?.color ?? '#4F6D7A' }}
                       />
-                      {blacksmithNpc?.name ?? 'Bác Sắt'}
+                      {blacksmithNpc?.name ?? 'Bram'}
                     </span>
                   </div>
                   <div>
                     <h3 className="font-display text-lg font-bold text-[#2B180A]">
-                      Lò Rèn & Bộ Thẻ
+                      Card Forge & Deck
                     </h3>
                     <p className="mt-0.5 text-xs text-[#5B3A1E]">
-                      Rèn cấp, đổi dòng thuộc tính và sắp xếp chuỗi kỹ năng combo chiến đấu.
+                      Enhance cards, reroll affixes, fuse 3-to-1 upgrades, and arrange combo chains.
                     </p>
                   </div>
                   <div className="flex items-center justify-between border-t border-[#9C6C3A]/30 pt-2.5 text-[11px] font-bold text-[#25404D]">
-                    <span className="tabular-nums">{save.cards.length} thẻ · {save.dust} bụi</span>
+                    <span className="tabular-nums">{save.cards.length} cards · {save.dust} dust</span>
                     <ArrowRight className="h-4 w-4 text-[#25404D] transition-transform group-hover:translate-x-1" />
                   </div>
                 </button>
 
-                {/* 4. Harvest & Fish Ledger */}
+                {/* 4. Rowan's Farm & Ledger */}
                 <button
                   type="button"
                   onClick={() => setTab('sell')}
@@ -597,28 +757,28 @@ export function TownModal({
                         className="h-2 w-2 rounded-full"
                         style={{ backgroundColor: farmerNpc?.color ?? '#6C8E53' }}
                       />
-                      {farmerNpc?.name ?? 'Chú Rơm'}
+                      {farmerNpc?.name ?? 'Rowan'}
                     </span>
                   </div>
                   <div>
                     <h3 className="font-display text-lg font-bold text-[#2B180A]">
-                      Kho Nông Sản & Bến Cá
+                      Rowan&apos;s Farm & Dock
                     </h3>
                     <p className="mt-0.5 text-xs text-[#5B3A1E]">
-                      Theo dõi thu hoạch từ {currentCottage.plots} luống đất và mẻ cá bên cầu gỗ.
+                      Track harvests from {currentCottage.plots} plots and sell extra crops or fish for gold.
                     </p>
                   </div>
                   <div className="flex items-center justify-between border-t border-[#9C6C3A]/30 pt-2.5 text-[11px] font-bold">
                     <span className={totalSellValue > 0 ? 'text-[#216E2F] tabular-nums' : 'text-[#6B4423] tabular-nums'}>
                       {totalSellValue > 0
-                        ? `Có thể bán +${totalSellValue} vàng`
-                        : `${totalCropQty} nông sản · ${totalFishQty} cá`}
+                        ? `Ready to sell +${totalSellValue}g`
+                        : `${totalCropQty} crops · ${totalFishQty} fish`}
                     </span>
                     <ArrowRight className="h-4 w-4 text-[#3A5A2B] transition-transform group-hover:translate-x-1" />
                   </div>
                 </button>
 
-                {/* 5. Pets & Sanctuary */}
+                {/* 5. Pet Sanctuary */}
                 <button
                   type="button"
                   onClick={() => (onOpenPets ? onOpenPets() : setTab('village'))}
@@ -629,24 +789,24 @@ export function TownModal({
                       <PawPrint className="h-6 w-6" />
                     </div>
                     <span className="rounded-md border border-[#C7658A]/45 bg-[#FCEBF2] px-2 py-0.5 text-[10px] font-bold text-[#7A2146] tabular-nums">
-                      {save.pets.length} thú cưng
+                      {save.pets.length} pets
                     </span>
                   </div>
                   <div>
                     <h3 className="font-display text-lg font-bold text-[#2B180A]">
-                      Chuồng Pet & Săn Bắt
+                      Pet Sanctuary
                     </h3>
                     <p className="mt-0.5 text-xs text-[#5B3A1E]">
-                      Chăm sóc thú cưng, cho ăn cá tăng độ thân thiết và chọn bạn đồng hành.
+                      Feed fish to raise bond, manage companions, and press Tab anytime to quick-swap pets.
                     </p>
                   </div>
                   <div className="flex items-center justify-between border-t border-[#9C6C3A]/30 pt-2.5 text-[11px] font-bold text-[#7A2146]">
-                    <span className="tabular-nums">Đã bắt: {save.petsCaught} · Hạ: {save.monstersDefeated}</span>
+                    <span className="tabular-nums">Tamed: {save.petsCaught} · Slain: {save.monstersDefeated}</span>
                     <ArrowRight className="h-4 w-4 text-[#7A2146] transition-transform group-hover:translate-x-1" />
                   </div>
                 </button>
 
-                {/* 6. Village Noticeboard */}
+                {/* 6. Notice Board */}
                 <button
                   type="button"
                   onClick={() => setTab('quests')}
@@ -660,69 +820,68 @@ export function TownModal({
                     </div>
                     {readyQuestsCount > 0 ? (
                       <span className="rpg-wax-seal animate-pulse rounded-full px-2.5 py-0.5 text-[10px] font-black text-[#FFF5E2] tabular-nums">
-                        {readyQuestsCount} thưởng chờ!
+                        {readyQuestsCount} ready!
                       </span>
                     ) : (
                       <span className="rounded-md border border-[#9C6C3A]/40 bg-[#F4E6C9] px-2 py-0.5 text-[10px] font-bold text-[#5C3B1E] tabular-nums">
-                        {claimedQuestsCount}/{totalQuestsCount} hoàn tất
+                        {claimedQuestsCount}/{totalQuestsCount} done
                       </span>
                     )}
                   </div>
                   <div>
                     <h3 className="font-display text-lg font-bold text-[#2B180A]">
-                      Bảng Nhiệm Vụ Làng
+                      Notice Board
                     </h3>
                     <p className="mt-0.5 text-xs text-[#5B3A1E]">
-                      Ủy thác hàng ngày của dân làng — hoàn thành nhận vàng, bụi và Tinh Thể Tim.
+                      Daily village commissions — earn gold, enhancement dust, and Heart Orbs.
                     </p>
                   </div>
                   <div className="flex items-center justify-between border-t border-[#9C6C3A]/30 pt-2.5 text-[11px] font-bold text-[#7A3516]">
                     <span className="tabular-nums">
                       {remainingGoldReward > 0
-                        ? `Còn lại: +${remainingGoldReward}v · +${remainingDustReward} bụi`
-                        : 'Đã nhận hết thưởng hôm nay!'}
+                        ? `Left: +${remainingGoldReward}g · +${remainingDustReward} dust`
+                        : 'All rewards claimed today!'}
                     </span>
                     <ArrowRight className="h-4 w-4 text-[#7A3516] transition-transform group-hover:translate-x-1" />
                   </div>
                 </button>
               </div>
 
-              {/* Cozy Village Status Footer Strip */}
+              {/* Status Footer Strip */}
               <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#D9A74A]/30 bg-[#2C190E]/75 p-3 text-xs sm:grid-cols-4">
                 <div className="rounded-lg bg-[#3B2314]/80 px-3 py-2">
-                  <p className="text-[10px] font-semibold text-[#D5BFA0]">Nông trại</p>
+                  <p className="text-[10px] font-semibold text-[#D5BFA0]">Farm Plots</p>
                   <p className="mt-0.5 font-bold text-[#A8F2B2] tabular-nums">
-                    {readyCropsCount > 0 ? `${readyCropsCount} cây chín sẵn` : `${plantedPlots}/${currentCottage.plots} đang trồng`}
+                    {readyCropsCount > 0 ? `${readyCropsCount} ready to pick` : `${plantedPlots}/${currentCottage.plots} planted`}
                   </p>
                 </div>
                 <div className="rounded-lg bg-[#3B2314]/80 px-3 py-2">
-                  <p className="text-[10px] font-semibold text-[#D5BFA0]">Kho chờ bán</p>
+                  <p className="text-[10px] font-semibold text-[#D5BFA0]">Goods Value</p>
                   <p className="mt-0.5 font-bold text-[#FFE082] tabular-nums">
-                    {totalSellValue > 0 ? `+${totalSellValue} vàng` : 'Trống'}
+                    {totalSellValue > 0 ? `+${totalSellValue}g` : 'Empty'}
                   </p>
                 </div>
                 <div className="rounded-lg bg-[#3B2314]/80 px-3 py-2">
-                  <p className="text-[10px] font-semibold text-[#D5BFA0]">Nhiệm vụ ngày</p>
+                  <p className="text-[10px] font-semibold text-[#D5BFA0]">Daily Quests</p>
                   <p className="mt-0.5 font-bold text-[#FFD0C4] tabular-nums">
                     {readyQuestsCount > 0
-                      ? `${readyQuestsCount} có thể nhận`
-                      : `${claimedQuestsCount}/${totalQuestsCount} xong`}
+                      ? `${readyQuestsCount} ready to claim`
+                      : `${claimedQuestsCount}/${totalQuestsCount} done`}
                   </p>
                 </div>
                 <div className="rounded-lg bg-[#3B2314]/80 px-3 py-2">
-                  <p className="text-[10px] font-semibold text-[#D5BFA0]">Hạ Boss (Rừng · Hang)</p>
+                  <p className="text-[10px] font-semibold text-[#D5BFA0]">{t(lang, 'Bosses (W · F · I · N)', 'Boss (Rừng·Lửa·Băng·Đêm)')}</p>
                   <p className="mt-0.5 font-bold text-[#C8DEFF] tabular-nums">
-                    {save.bossDefeats} · {save.cavernBossDefeats ?? 0} lần
+                    {save.bossDefeats} · {save.cavernBossDefeats ?? 0} · {save.frostBossDefeats ?? 0} · {save.nightMiniBossDefeats ?? 0}
                   </p>
                 </div>
               </div>
             </div>
           )}
 
-          {/* TAB 2: COTTAGE & 4-TIER ROADMAP */}
+          {/* TAB 2: HOME & REST */}
           {tab === 'cottage' && (
             <div key="cottage" className="rpg-tab-panel space-y-4">
-              {/* Current Highlight + Sleep */}
               <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-3">
                 <div className="rpg-parchment flex flex-col justify-between gap-4 rounded-2xl p-5 lg:col-span-2 sm:flex-row sm:items-center">
                   <div className="flex items-start gap-4">
@@ -732,15 +891,15 @@ export function TownModal({
                     </div>
                     <div>
                       <p className="text-xs font-bold text-[#7A4E24] tabular-nums">
-                        Dinh cơ hiện tại · Cấp {currentCottage.level}/4 · {currentCottage.plots} ô đất trồng
+                        Current Home · Tier {currentCottage.level}/4 · {currentCottage.plots} farm plots
                       </p>
                       <h3 className="font-display text-2xl font-bold text-[#2B180A]">
                         {currentCottage.name}
                       </h3>
                       <p className="mt-0.5 text-xs text-[#4C2F18]">
                         {nextCottage
-                          ? `Mục tiêu kế tiếp: ${nextCottage.name} (${nextCottage.bonus})`
-                          : 'Ngôi làng đã đạt cấp độ phồn vinh tối đa!'}
+                          ? `Next upgrade: ${nextCottage.name} (${nextCottage.bonus})`
+                          : 'Your homestead has reached maximum prosperity!'}
                       </p>
                     </div>
                   </div>
@@ -752,7 +911,7 @@ export function TownModal({
                       className="rpg-btn-gold inline-flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-3 text-xs font-bold tabular-nums disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Hammer className="h-4 w-4" aria-hidden="true" />
-                      Nâng cấp ({nextCottage.cost}v)
+                      Upgrade ({nextCottage.cost}g)
                     </button>
                   )}
                 </div>
@@ -763,9 +922,9 @@ export function TownModal({
                       <Moon className="h-5 w-5" />
                     </div>
                     <div>
-                      <h3 className="font-display text-lg font-bold text-[#2B180A]">Ngủ tới sáng</h3>
+                      <h3 className="font-display text-lg font-bold text-[#2B180A]">Sleep till Dawn</h3>
                       <p className="text-[11px] leading-snug text-[#4C2F18]">
-                        Hồi đầy HP/thể lực, cây lớn +45%, nhận +25 vàng, +1 Tim & làm mới nhiệm vụ.
+                        Restore HP & stamina, grow crops +45%, gain +25g & +1 Heart Orb, and refresh quests.
                       </p>
                     </div>
                   </div>
@@ -778,16 +937,16 @@ export function TownModal({
                     className="rpg-btn-wood inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold text-[#FFE082]"
                   >
                     <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-                    Nghỉ ngơi bên lò sưởi
+                    Rest by the hearth
                   </button>
                 </div>
               </div>
 
-              {/* 4-Tier Visual Village Upgrade Roadmap */}
+              {/* 4-Tier Upgrade Roadmap */}
               <div>
                 <h3 className="mb-2.5 inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#FFE082]">
                   <Crown className="h-3.5 w-3.5" aria-hidden="true" />
-                  Lộ trình phát triển làng (4 cấp)
+                  Homestead Upgrade Roadmap (4 Tiers)
                 </h3>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   {COTTAGE_UPGRADES.map((tier, idx) => {
@@ -823,17 +982,17 @@ export function TownModal({
                             </span>
                             {isBuilt && (
                               <span className="inline-flex items-center gap-1 rounded-md bg-[#1F5A2E] px-2 py-0.5 text-[10px] font-bold text-[#C8FFD0]">
-                                <CheckCircle2 className="h-3 w-3" /> Đã qua
+                                <CheckCircle2 className="h-3 w-3" /> Built
                               </span>
                             )}
                             {isCurrent && (
                               <span className="rounded-md bg-[#5C3408] px-2 py-0.5 text-[10px] font-bold text-[#FFE89E]">
-                                Hiện tại
+                                Current
                               </span>
                             )}
                             {isNext && (
                               <span className="rounded-md bg-[#7A3516] px-2 py-0.5 text-[10px] font-bold text-[#FFE0B5]">
-                                Kế tiếp
+                                Next
                               </span>
                             )}
                             {!isBuilt && !isCurrent && !isNext && (
@@ -853,7 +1012,7 @@ export function TownModal({
                               isBuilt || isCurrent || isNext ? 'text-[#6B4423]' : 'text-[#B5A082]'
                             }`}
                           >
-                            {tier.plots} ô đất nông trại
+                            {tier.plots} farm plots
                           </p>
                           <p
                             className={`mt-0.5 text-[11px] ${
@@ -872,7 +1031,7 @@ export function TownModal({
                               onClick={upgradeCottage}
                               className="rpg-btn-gold w-full rounded-lg px-3 py-2 text-xs font-bold tabular-nums disabled:cursor-not-allowed disabled:opacity-50"
                             >
-                              {canAfford ? `Xây dựng (${tier.cost}v)` : `Cần ${tier.cost} vàng`}
+                              {canAfford ? `Build (${tier.cost}g)` : `Need ${tier.cost}g`}
                             </button>
                           ) : (
                             <span
@@ -884,7 +1043,7 @@ export function TownModal({
                                     : 'text-[#A08A6C]'
                               }`}
                             >
-                              {tier.cost === 0 ? 'Khởi đầu' : `${tier.cost} vàng`}
+                              {tier.cost === 0 ? 'Starter' : `${tier.cost}g`}
                             </span>
                           )}
                         </div>
@@ -896,7 +1055,384 @@ export function TownModal({
             </div>
           )}
 
-          {/* TAB 3: MARKET (Chợ Cô Mây) */}
+          {/* TAB 3: WEAPON FORGE & HEARTH KITCHEN */}
+          {tab === 'craft' && (
+            <div key="craft" className="rpg-tab-panel space-y-5">
+              {/* Active Meal Buff Banner */}
+              {save.activeMealBuff && (() => {
+                const activeRecipe = COOKING_RECIPES.find((r) => r.id === save.activeMealBuff?.recipeId);
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#5EB56D]/70 bg-gradient-to-r from-[#1D4025] via-[#265432] to-[#1D4025] px-4 py-3 text-xs text-[#E8FFEC]">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#8CF09E]/60 bg-[#142D1A] text-[#9CF0A6]">
+                        <UtensilsCrossed className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <p className="font-display text-sm font-bold text-[#C8FFD0]">
+                          Active Meal: {activeRecipe?.name ?? 'Hearty Meal'}
+                        </p>
+                        <p className="text-[11px] text-[#A8E8B5]">
+                          {activeRecipe?.desc}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="rounded-lg border border-[#8CF09E]/45 bg-[#122617] px-3 py-1.5 text-xs font-black text-[#FFE082] tabular-nums">
+                      {Math.ceil(save.activeMealBuff.remainingSec)}s left
+                    </span>
+                  </div>
+                );
+              })()}
+
+              {/* Weapon Forge Section */}
+              <section className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="inline-flex items-center gap-1.5 font-display text-lg font-bold text-[#FFE493]">
+                      <Anvil className="h-5 w-5 text-[#9ECBFF]" aria-hidden="true" />
+                      Bram&apos;s Weapon Forge
+                    </h3>
+                    <p className="text-xs text-[#DFCBA4]">
+                      Temper your Sword, Bow, and Staff up to Lv.{MAX_WEAPON_LEVEL} for permanent base damage bonuses.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3 rounded-xl border border-[#D9A74A]/35 bg-[#2A180D]/80 px-3 py-1.5 text-xs font-bold tabular-nums">
+                    <span className="inline-flex items-center gap-1 text-[#FFE082]">
+                      <PixelItemIcon kind="gold" className="h-4 w-4" /> {save.gold}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[#DFB8FF]">
+                      <PixelItemIcon kind="dust" className="h-4 w-4" /> {save.dust}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                  {(['sword', 'bow', 'staff'] as WeaponType[]).map((w) => {
+                    const meta = WEAPON_META[w];
+                    const lv = weaponLevels[w] ?? 1;
+                    const isMax = lv >= MAX_WEAPON_LEVEL;
+                    const curBonus = getWeaponDamageBonus(lv);
+                    const nextBonus = isMax ? curBonus : getWeaponDamageBonus(lv + 1);
+                    const cost = getWeaponUpgradeCost(lv);
+                    const canAfford = save.gold >= cost.gold && save.dust >= cost.dust;
+                    const isEquipped = save.weapon === w;
+                    return (
+                      <div
+                        key={w}
+                        className={`rpg-parchment flex flex-col justify-between gap-3 rounded-2xl p-4 ${
+                          isEquipped ? 'ring-2 ring-[#E89B3C]' : ''
+                        }`}
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 bg-[#2B1B10]"
+                              style={{ borderColor: meta.color, color: meta.color }}
+                            >
+                              <WeaponGlyph weapon={w} className="h-6 w-6" />
+                            </div>
+                            <div className="flex flex-col items-end gap-1">
+                              <span className="rpg-level-crest rounded-md px-2 py-0.5 text-[10px] font-black text-[#2B180A] tabular-nums">
+                                Lv.{lv}/{MAX_WEAPON_LEVEL}
+                              </span>
+                              {isEquipped && (
+                                <span className="rounded bg-[#1F5A2E] px-1.5 py-0.5 text-[9px] font-bold text-[#C8FFD0]">
+                                  Equipped
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div>
+                            <h4 className="font-display text-base font-bold text-[#2B180A]">
+                              {meta.name}
+                            </h4>
+                            <p className="mt-0.5 text-[11px] leading-snug text-[#5B3A1E]">
+                              {meta.desc}
+                            </p>
+                          </div>
+
+                          <div className="rounded-lg border border-[#8B6037]/25 bg-white/55 px-2.5 py-1.5 text-xs font-bold text-[#4A2C12] tabular-nums">
+                            Base DMG: {meta.baseDmg + curBonus}
+                            {!isMax && (
+                              <span className="text-[#1F6A2E]"> → {meta.baseDmg + nextBonus} (+{nextBonus - curBonus})</span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5 border-t border-[#9C6C3A]/30 pt-2.5">
+                          <button
+                            type="button"
+                            disabled={isMax || !canAfford}
+                            onClick={() => handleUpgradeWeapon(w)}
+                            className="rpg-btn-gold inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold tabular-nums disabled:cursor-not-allowed disabled:opacity-45"
+                          >
+                            <Hammer className="h-3.5 w-3.5" aria-hidden="true" />
+                            {isMax ? (
+                              <span>Max Tier Reached</span>
+                            ) : (
+                              <>
+                                <span>Upgrade</span>
+                                <span>({cost.gold}g · {cost.dust} dust)</span>
+                              </>
+                            )}
+                          </button>
+                          {!isEquipped && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                sfx.pickup();
+                                onUpdate({ ...save, weapon: w });
+                                flash(`Equipped ${meta.name}.`);
+                              }}
+                              className="rpg-btn-wood w-full rounded-lg px-3 py-1 text-[11px] font-bold text-[#F5DFB0]"
+                            >
+                              Equip {meta.short}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Relic Forge Section (Boss Materials & Rare Relic Weapons) */}
+              <section className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="inline-flex items-center gap-1.5 font-display text-lg font-bold text-[#FFE493]">
+                      <Sparkles className="h-5 w-5 text-[#B494FF]" aria-hidden="true" />
+                      {t(lang, 'Relic Forge', 'Lò Rèn Thần Binh')}
+                    </h3>
+                    <p className="text-xs text-[#DFCBA4]">
+                      {t(
+                        lang,
+                        'Forge or equip legendary relics using cores dropped by Cavern, Frost, and Night bosses.',
+                        'Rèn hoặc trang bị thần binh hiếm từ nguyên liệu rơi ra khi hạ Boss Hang Lửa, Hang Băng và Đêm.'
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#D9A74A]/35 bg-[#2A180D]/80 px-3 py-1.5 text-[11px] font-bold tabular-nums">
+                    {(['ember_core', 'frost_core', 'moonfang_shard'] as BossMaterialId[]).map((mId) => {
+                      const bm = BOSS_MATERIAL_META[mId];
+                      const qty = save.bossMaterials?.[mId] ?? 0;
+                      return (
+                        <span
+                          key={mId}
+                          className="inline-flex items-center gap-1"
+                          style={{ color: bm.color }}
+                          title={bm.source}
+                        >
+                          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: bm.color }} />
+                          {lang === 'vi' ? bm.nameVi : bm.name}: {qty}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                  {(['ember_blade', 'glacier_bow', 'storm_staff'] as RelicWeaponId[]).map((rId) => {
+                    const relic = RELIC_WEAPONS[rId];
+                    const unlocked = (save.unlockedRelics ?? []).includes(rId);
+                    const equipped = save.equippedRelic?.[relic.weapon] === rId;
+                    const mats = save.bossMaterials ?? { ember_core: 0, frost_core: 0, moonfang_shard: 0 };
+                    const hasMats = (Object.entries(relic.materials) as Array<[BossMaterialId, number]>).every(
+                      ([k, need]) => (mats[k] ?? 0) >= need
+                    );
+                    const canCraft = !unlocked && save.gold >= relic.goldCost && hasMats;
+                    return (
+                      <div
+                        key={rId}
+                        className={`rpg-parchment flex flex-col justify-between gap-2.5 rounded-2xl p-4 ${
+                          equipped ? 'ring-2 ring-[#B494FF]' : unlocked ? 'ring-1 ring-[#D9A74A]' : ''
+                        }`}
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 bg-[#231710]"
+                              style={{ borderColor: relic.color, color: relic.color }}
+                            >
+                              <WeaponGlyph weapon={relic.weapon} className="h-5 w-5" />
+                            </div>
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[9px] font-black ${
+                                equipped
+                                  ? 'bg-[#3B215D] text-[#E9D5FF]'
+                                  : unlocked
+                                    ? 'bg-[#1F5A2E] text-[#C8FFD0]'
+                                    : 'bg-[#3B2518] text-[#FFE082]'
+                              }`}
+                            >
+                              {equipped
+                                ? t(lang, 'Equipped', 'Đang dùng')
+                                : unlocked
+                                  ? t(lang, 'Owned', 'Đã sở hữu')
+                                  : `${relic.goldCost}g`}
+                            </span>
+                          </div>
+                          <h4 className="font-display text-base font-bold text-[#2B180A]">
+                            {lang === 'vi' ? relic.nameVi : relic.name}
+                          </h4>
+                          <p className="text-[11px] font-bold text-[#5B3A1E] tabular-nums">
+                            +{relic.dmgBonus} DMG · +{relic.critBonus}% Crit
+                          </p>
+                          <p className="text-[11px] leading-snug text-[#4C2F18]">
+                            {lang === 'vi' ? relic.passiveTextVi : relic.passiveText}
+                          </p>
+                          {!unlocked && (
+                            <div className="flex flex-wrap gap-1 pt-1">
+                              {(Object.entries(relic.materials) as Array<[BossMaterialId, number]>).map(([mKey, need]) => {
+                                const bm = BOSS_MATERIAL_META[mKey];
+                                const have = mats[mKey] ?? 0;
+                                return (
+                                  <span
+                                    key={mKey}
+                                    className={`rounded border px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                                      have >= need
+                                        ? 'border-[#5EB56D]/60 bg-[#E6F7E8] text-[#1D5726]'
+                                        : 'border-[#B8523A]/45 bg-[#FFEBE6] text-[#7A2518]'
+                                    }`}
+                                  >
+                                    {lang === 'vi' ? bm.nameVi : bm.name} {have}/{need}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={equipped || (!unlocked && !canCraft)}
+                          onClick={() => {
+                            if (unlocked && onEquipRelic) {
+                              onEquipRelic(relic.weapon, rId);
+                              flash(t(lang, `Equipped ${relic.name}`, `Đã trang bị ${relic.nameVi}`));
+                            } else if (!unlocked && onCraftRelic) {
+                              onCraftRelic(rId);
+                              flash(t(lang, `Forged ${relic.name}!`, `Đã rèn ${relic.nameVi}!`));
+                            }
+                          }}
+                          className={`${unlocked ? 'rpg-btn-green' : 'rpg-btn-gold'} inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-45`}
+                        >
+                          {equipped
+                            ? t(lang, 'Equipped', 'Đang dùng')
+                            : unlocked
+                              ? t(lang, 'Equip Relic', 'Trang bị')
+                              : t(lang, 'Forge Relic', 'Rèn Thần Binh')}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Hearth Kitchen Section */}
+              <section className="space-y-2.5">
+                <div>
+                  <h3 className="inline-flex items-center gap-1.5 font-display text-lg font-bold text-[#FFE493]">
+                    <UtensilsCrossed className="h-5 w-5 text-[#FF9B6A]" aria-hidden="true" />
+                    Hearth Kitchen
+                  </h3>
+                  <p className="text-xs text-[#DFCBA4]">
+                    Cook fresh crops and river fish into timed meal buffs. Only one meal buff is active at a time.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {COOKING_RECIPES.map((recipe) => {
+                    const ready = canCookRecipe(recipe.id);
+                    const isActive = save.activeMealBuff?.recipeId === recipe.id;
+                    return (
+                      <div
+                        key={recipe.id}
+                        className={`rpg-parchment flex flex-col justify-between gap-3 rounded-2xl p-4 ${
+                          isActive ? 'ring-2 ring-[#5EB56D]' : ''
+                        }`}
+                      >
+                        <div className="space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2.5">
+                              <div
+                                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 bg-[#3B2112]"
+                                style={{ borderColor: recipe.color, color: recipe.color }}
+                              >
+                                <Flame className="h-5 w-5" />
+                              </div>
+                              <div>
+                                <h4 className="font-display text-base font-bold text-[#2B180A]">
+                                  {recipe.name}
+                                </h4>
+                                <p className="text-[11px] font-bold text-[#7A3516] tabular-nums">
+                                  {recipe.desc} · {recipe.durationSec}s
+                                </p>
+                              </div>
+                            </div>
+                            {isActive && (
+                              <span className="rounded-md bg-[#1F5A2E] px-2 py-0.5 text-[10px] font-bold text-[#C8FFD0]">
+                                Active
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Ingredients */}
+                          <div className="flex flex-wrap gap-1.5">
+                            {(Object.entries(recipe.crops) as Array<[CropId, number]>).map(([cropId, need]) => {
+                              const have = save.harvested[cropId] ?? 0;
+                              const ok = have >= need;
+                              return (
+                                <span
+                                  key={cropId}
+                                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-bold tabular-nums ${
+                                    ok
+                                      ? 'border-[#5EB56D]/60 bg-[#E6F7E8] text-[#1D5726]'
+                                      : 'border-[#B8523A]/45 bg-[#FFEBE6] text-[#7A2518]'
+                                  }`}
+                                >
+                                  <PixelItemIcon kind={cropId} className="h-4 w-4" />
+                                  {CROP_META[cropId].name} {have}/{need}
+                                </span>
+                              );
+                            })}
+                            {(Object.entries(recipe.fish) as Array<[FishId, number]>).map(([fishId, need]) => {
+                              const have = save.fishCaught[fishId] ?? 0;
+                              const ok = have >= need;
+                              return (
+                                <span
+                                  key={fishId}
+                                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-bold tabular-nums ${
+                                    ok
+                                      ? 'border-[#5E9CF0]/60 bg-[#E5F2FF] text-[#1A4380]'
+                                      : 'border-[#B8523A]/45 bg-[#FFEBE6] text-[#7A2518]'
+                                  }`}
+                                >
+                                  <PixelItemIcon kind={fishId} className="h-4 w-4" />
+                                  {FISH_META[fishId].name} {have}/{need}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={!ready}
+                          onClick={() => handleCook(recipe.id)}
+                          className={`${ready ? 'rpg-btn-green' : 'rpg-btn-wood'} inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-45`}
+                        >
+                          <UtensilsCrossed className="h-3.5 w-3.5" aria-hidden="true" />
+                          {ready ? (isActive ? 'Refresh Meal Buff' : `Cook ${recipe.name}`) : 'Need More Ingredients'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* TAB 4: MARKET */}
           {tab === 'buy' && (
             <div key="buy" className="rpg-tab-panel space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D96B52]/40 bg-[#3B2114]/85 px-4 py-3">
@@ -906,27 +1442,27 @@ export function TownModal({
                   </div>
                   <div>
                     <p className="font-display text-sm font-bold text-[#FFE493]">
-                      Sạp hàng {merchantNpc?.name ?? 'Cô Mây'}
+                      {merchantNpc?.name ?? 'Mina'}&apos;s Stall
                     </p>
                     <p className="text-xs text-[#E5D4B2]">
-                      &ldquo;Đồ đi săn tươi mới mỗi ngày — cần chuẩn bị gì cứ chọn nhé!&rdquo;
+                      &ldquo;Fresh supplies every morning — stock up before heading east!&rdquo;
                     </p>
                   </div>
                 </div>
                 <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#D9A74A]/40 bg-[#2A180D] px-3 py-1.5 text-xs font-bold text-[#FFE082] tabular-nums">
-                  <Coins className="h-3.5 w-3.5" /> {save.gold} vàng khả dụng
+                  <Coins className="h-3.5 w-3.5" /> {save.gold}g available
                 </span>
               </div>
 
               <div>
                 <h3 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-[#FFE082]">
-                  Vật tư đi săn & nông trại
+                  Hunting & Farm Supplies
                 </h3>
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   <button
                     type="button"
                     disabled={save.gold < 30}
-                    onClick={() => buyItem(30, '3 Tinh Thể Tim', (s) => ({ ...s, heartOrbs: s.heartOrbs + 3 }))}
+                    onClick={() => buyItem(30, '3 Heart Orbs', (s) => ({ ...s, heartOrbs: s.heartOrbs + 3 }))}
                     className="rpg-parchment flex items-center justify-between gap-3 rounded-2xl px-4 py-4 text-left transition-all hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:translate-y-0"
                   >
                     <div className="flex items-center gap-3.5">
@@ -934,10 +1470,10 @@ export function TownModal({
                         <PixelItemIcon kind="heart_orb" className="h-7 w-7" />
                       </div>
                       <div>
-                        <p className="text-sm font-bold text-[#2B180A]">3 Tinh Thể Tim</p>
-                        <p className="text-xs text-[#6B4423]">Ném bắt quái yếu máu thành pet đồng hành</p>
+                        <p className="text-sm font-bold text-[#2B180A]">3 Heart Orbs</p>
+                        <p className="text-xs text-[#6B4423]">Throw at weakened monsters to tame companions</p>
                         <p className="mt-0.5 text-[11px] font-bold text-[#8A2C4D] tabular-nums">
-                          Đang có: {save.heartOrbs} viên
+                          Owned: {save.heartOrbs}
                         </p>
                       </div>
                     </div>
@@ -946,14 +1482,14 @@ export function TownModal({
                         save.gold < 30 ? 'bg-[#6E231D] text-[#FFD5CE]' : 'bg-[#3B2518] text-[#FFE082]'
                       }`}
                     >
-                      30 vàng
+                      30g
                     </span>
                   </button>
 
                   <button
                     type="button"
                     disabled={save.gold < 25}
-                    onClick={() => buyItem(25, '2 Thuốc Hồi Máu', (s) => ({ ...s, potions: s.potions + 2 }))}
+                    onClick={() => buyItem(25, '2 Healing Potions', (s) => ({ ...s, potions: s.potions + 2 }))}
                     className="rpg-parchment flex items-center justify-between gap-3 rounded-2xl px-4 py-4 text-left transition-all hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:translate-y-0"
                   >
                     <div className="flex items-center gap-3.5">
@@ -961,10 +1497,10 @@ export function TownModal({
                         <PixelItemIcon kind="potion" className="h-7 w-7" />
                       </div>
                       <div>
-                        <p className="text-sm font-bold text-[#2B180A]">2 Thuốc Hồi Máu</p>
-                        <p className="text-xs text-[#6B4423]">Hồi 45% HP tức thì trong trận (phím R)</p>
+                        <p className="text-sm font-bold text-[#2B180A]">2 Healing Potions</p>
+                        <p className="text-xs text-[#6B4423]">Restore 45% HP instantly in battle (R key)</p>
                         <p className="mt-0.5 text-[11px] font-bold text-[#1F5A2E] tabular-nums">
-                          Đang có: {save.potions} bình
+                          Owned: {save.potions}
                         </p>
                       </div>
                     </div>
@@ -973,7 +1509,7 @@ export function TownModal({
                         save.gold < 25 ? 'bg-[#6E231D] text-[#FFD5CE]' : 'bg-[#3B2518] text-[#FFE082]'
                       }`}
                     >
-                      25 vàng
+                      25g
                     </span>
                   </button>
 
@@ -981,7 +1517,7 @@ export function TownModal({
                     type="button"
                     disabled={save.gold < 18}
                     onClick={() =>
-                      buyItem(18, '2 Hạt Dâu Ánh Trăng', (s) => ({
+                      buyItem(18, '2 Moonberry Seeds', (s) => ({
                         ...s,
                         seeds: { ...s.seeds, moon_berry: (s.seeds.moon_berry ?? 0) + 2 },
                       }))
@@ -993,10 +1529,10 @@ export function TownModal({
                         <PixelItemIcon kind="moon_berry" className="h-7 w-7" />
                       </div>
                       <div>
-                        <p className="text-sm font-bold text-[#2B180A]">2 Hạt Dâu Ánh Trăng</p>
-                        <p className="text-xs text-[#6B4423]">Lớn nhanh, bán được giá và cho pet ăn ngon</p>
+                        <p className="text-sm font-bold text-[#2B180A]">2 Moonberry Seeds</p>
+                        <p className="text-xs text-[#6B4423]">Fast-growing crop used for selling & cooking</p>
                         <p className="mt-0.5 text-[11px] font-bold text-[#234A78] tabular-nums">
-                          Hạt hiện có: {save.seeds.moon_berry ?? 0}
+                          Seeds owned: {save.seeds.moon_berry ?? 0}
                         </p>
                       </div>
                     </div>
@@ -1005,7 +1541,7 @@ export function TownModal({
                         save.gold < 18 ? 'bg-[#6E231D] text-[#FFD5CE]' : 'bg-[#3B2518] text-[#FFE082]'
                       }`}
                     >
-                      18 vàng
+                      18g
                     </span>
                   </button>
 
@@ -1020,10 +1556,10 @@ export function TownModal({
                         <PixelItemIcon kind="card_pack" className="h-7 w-7" />
                       </div>
                       <div>
-                        <p className="text-sm font-bold text-[#4B1D7A]">Gói Thẻ Ngẫu Nhiên</p>
-                        <p className="text-xs text-[#6B4423]">Cơ hội mở ra thẻ Cực Phẩm hoặc Huyền Thoại</p>
+                        <p className="text-sm font-bold text-[#4B1D7A]">Random Card Pack</p>
+                        <p className="text-xs text-[#6B4423]">Chance to pull Epic or Legendary combo cards</p>
                         <p className="mt-0.5 text-[11px] font-bold text-[#5A298D] tabular-nums">
-                          Kho thẻ: {save.cards.length} lá
+                          Deck size: {save.cards.length} cards
                         </p>
                       </div>
                     </div>
@@ -1032,7 +1568,7 @@ export function TownModal({
                         save.gold < 75 ? 'bg-[#6E231D] text-[#FFD5CE]' : 'bg-[#3B2518] text-[#FFE082]'
                       }`}
                     >
-                      75 vàng
+                      75g
                     </span>
                   </button>
                 </div>
@@ -1042,14 +1578,14 @@ export function TownModal({
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#4F6D7A]/45 bg-[#20333D]/80 px-4 py-3">
                   <div className="flex items-center gap-2.5 text-xs text-[#DCECF5]">
                     <Anvil className="h-4 w-4 text-[#9ECBFF]" />
-                    <span>Muốn cường hóa hoặc xoay dòng thuộc tính thẻ bài mới mua? Ghé Lò Rèn {blacksmithNpc?.name ?? 'Bác Sắt'}.</span>
+                    <span>Want to upgrade or reroll new cards? Stop by {blacksmithNpc?.name ?? 'Bram'}&apos;s Card Forge.</span>
                   </div>
                   <button
                     type="button"
                     onClick={onOpenDeck}
                     className="rpg-btn-wood inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-[#BDE6FF]"
                   >
-                    Tới Lò Rèn
+                    Open Card Forge
                     <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -1057,27 +1593,26 @@ export function TownModal({
             </div>
           )}
 
-          {/* TAB 4: HARVEST & FISH LEDGER (Kho bán) */}
+          {/* TAB 5: SELL GOODS */}
           {tab === 'sell' && (
             <div key="sell" className="rpg-tab-panel space-y-5">
-              {/* Ledger Summary Bar */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="rounded-xl border border-[#D9A74A]/30 bg-[#2C190E]/80 px-4 py-3">
-                  <p className="text-[11px] font-semibold text-[#D5BFA0]">Tổng nông sản</p>
+                  <p className="text-[11px] font-semibold text-[#D5BFA0]">Harvested Crops</p>
                   <p className="mt-0.5 font-display text-lg font-bold text-[#A8F2B2] tabular-nums">
-                    {totalCropQty} quả · +{totalCropValue}v
+                    {totalCropQty} pcs · +{totalCropValue}g
                   </p>
                 </div>
                 <div className="rounded-xl border border-[#D9A74A]/30 bg-[#2C190E]/80 px-4 py-3">
-                  <p className="text-[11px] font-semibold text-[#D5BFA0]">Tổng cá câu được</p>
+                  <p className="text-[11px] font-semibold text-[#D5BFA0]">Fresh Fish</p>
                   <p className="mt-0.5 font-display text-lg font-bold text-[#A6D4FF] tabular-nums">
-                    {totalFishQty} con · +{totalFishValue}v
+                    {totalFishQty} fish · +{totalFishValue}g
                   </p>
                 </div>
                 <div className="rounded-xl border border-[#D9A74A]/45 bg-[#3D2512]/85 px-4 py-3">
-                  <p className="text-[11px] font-semibold text-[#F5DFB0]">Giá trị ước tính</p>
+                  <p className="text-[11px] font-semibold text-[#F5DFB0]">Estimated Value</p>
                   <p className="mt-0.5 font-display text-lg font-bold text-[#FFE082] tabular-nums">
-                    +{totalSellValue} vàng
+                    +{totalSellValue}g
                   </p>
                 </div>
               </div>
@@ -1086,7 +1621,7 @@ export function TownModal({
               <div>
                 <div className="mb-2.5 flex items-center justify-between gap-2">
                   <h3 className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#FFE082]">
-                    <Sprout className="h-4 w-4 text-[#9CF0A6]" /> Kho nông sản thu hoạch
+                    <Sprout className="h-4 w-4 text-[#9CF0A6]" /> Crop Storage
                   </h3>
                   <button
                     type="button"
@@ -1094,7 +1629,7 @@ export function TownModal({
                     onClick={sellAllCrops}
                     className="rpg-btn-gold rounded-lg px-3.5 py-1.5 text-xs font-bold tabular-nums disabled:opacity-40"
                   >
-                    Bán hết nông sản (+{totalCropValue}v)
+                    Sell All Crops (+{totalCropValue}g)
                   </button>
                 </div>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -1115,7 +1650,7 @@ export function TownModal({
                               {meta.name} <span className="text-[#6B4423] tabular-nums">×{qty}</span>
                             </p>
                             <p className="text-[11px] text-[#6B4423] tabular-nums">
-                              {meta.sellPrice}v / quả · Hạt giống: {save.seeds[id] ?? 0}
+                              {meta.sellPrice}g each · Seeds: {save.seeds[id] ?? 0}
                             </p>
                           </div>
                         </div>
@@ -1125,7 +1660,7 @@ export function TownModal({
                           onClick={() => sellCrop(id)}
                           className="rpg-btn-green shrink-0 rounded-lg px-3.5 py-1.5 text-xs font-bold tabular-nums disabled:opacity-40"
                         >
-                          Bán (+{qty * meta.sellPrice})
+                          Sell (+{qty * meta.sellPrice})
                         </button>
                       </div>
                     );
@@ -1137,7 +1672,7 @@ export function TownModal({
               <div>
                 <div className="mb-2.5 flex items-center justify-between gap-2">
                   <h3 className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#FFE082]">
-                    <Fish className="h-4 w-4 text-[#9ECBFF]" /> Bến cá bên cầu gỗ
+                    <Fish className="h-4 w-4 text-[#9ECBFF]" /> River Fish Basket
                   </h3>
                   <button
                     type="button"
@@ -1145,7 +1680,7 @@ export function TownModal({
                     onClick={sellAllFish}
                     className="rpg-btn-gold rounded-lg px-3.5 py-1.5 text-xs font-bold tabular-nums disabled:opacity-40"
                   >
-                    Bán hết cá (+{totalFishValue}v)
+                    Sell All Fish (+{totalFishValue}g)
                   </button>
                 </div>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -1166,7 +1701,7 @@ export function TownModal({
                               {meta.name} <span className="text-[#6B4423] tabular-nums">×{qty}</span>
                             </p>
                             <p className="text-[11px] text-[#6B4423] tabular-nums">
-                              {meta.sellPrice}v / con · Pet +{meta.petXp} thân thiết
+                              {meta.sellPrice}g each · Pet +{meta.petXp} bond
                             </p>
                           </div>
                         </div>
@@ -1176,7 +1711,7 @@ export function TownModal({
                           onClick={() => sellFish(id)}
                           className="rpg-btn-green shrink-0 rounded-lg px-3.5 py-1.5 text-xs font-bold tabular-nums disabled:opacity-40"
                         >
-                          Bán (+{qty * meta.sellPrice})
+                          Sell (+{qty * meta.sellPrice})
                         </button>
                       </div>
                     );
@@ -1186,10 +1721,9 @@ export function TownModal({
             </div>
           )}
 
-          {/* TAB 5: SPACIOUS VILLAGE NOTICEBOARD (Bảng Nhiệm Vụ) */}
+          {/* TAB 6: NOTICE BOARD */}
           {tab === 'quests' && (
             <div key="quests" className="rpg-tab-panel space-y-4">
-              {/* Noticeboard Summary Header */}
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 border-[#8C5B32] bg-gradient-to-r from-[#402413] via-[#543018] to-[#3B2112] p-4 shadow-inner">
                 <div className="flex items-center gap-3.5">
                   <div className="rpg-level-crest flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-[#2B180A]">
@@ -1197,10 +1731,10 @@ export function TownModal({
                   </div>
                   <div>
                     <h3 className="font-display text-xl font-bold text-[#FFE493]">
-                      Bảng Ủy Thác Ngày {save.dayCount}
+                      Day {save.dayCount} Notice Board
                     </h3>
                     <p className="text-xs text-[#E5D4B2] tabular-nums">
-                      Đã nhận {claimedQuestsCount}/{totalQuestsCount} nhiệm vụ · Làm mới mỗi khi ngủ tới sáng
+                      Claimed {claimedQuestsCount}/{totalQuestsCount} quests · Refreshes each morning after resting
                     </p>
                   </div>
                 </div>
@@ -1209,10 +1743,10 @@ export function TownModal({
                   {remainingGoldReward > 0 || remainingDustReward > 0 || remainingOrbsReward > 0 ? (
                     <>
                       <span className="inline-flex items-center gap-1 rounded-lg border border-[#D9A74A]/40 bg-[#2A180D]/80 px-2.5 py-1 text-[#FFE082]">
-                        <PixelItemIcon kind="gold" className="h-3.5 w-3.5" /> +{remainingGoldReward}v
+                        <PixelItemIcon kind="gold" className="h-3.5 w-3.5" /> +{remainingGoldReward}g
                       </span>
                       <span className="inline-flex items-center gap-1 rounded-lg border border-[#A87CE0]/40 bg-[#2A180D]/80 px-2.5 py-1 text-[#DFB8FF]">
-                        <PixelItemIcon kind="dust" className="h-3.5 w-3.5" /> +{remainingDustReward} bụi
+                        <PixelItemIcon kind="dust" className="h-3.5 w-3.5" /> +{remainingDustReward} dust
                       </span>
                       <span className="inline-flex items-center gap-1 rounded-lg border border-[#E07DA0]/40 bg-[#2A180D]/80 px-2.5 py-1 text-[#FFB0CB]">
                         <PixelItemIcon kind="heart_orb" className="h-3.5 w-3.5" /> +{remainingOrbsReward}
@@ -1220,13 +1754,12 @@ export function TownModal({
                     </>
                   ) : (
                     <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#5EB56D]/50 bg-[#1F4A2B]/85 px-3 py-1.5 text-[#C8FFD0]">
-                      <CheckCircle2 className="h-4 w-4" /> Hoàn thành trọn vẹn ngày!
+                      <CheckCircle2 className="h-4 w-4" /> Daily board cleared!
                     </span>
                   )}
                 </div>
               </div>
 
-              {/* Pinned Parchment Quest Contracts */}
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 {save.dailyQuests.map((q) => {
                   const meta = getQuestMeta(q.kind);
@@ -1245,7 +1778,6 @@ export function TownModal({
                             : ''
                       }`}
                     >
-                      {/* Wooden Noticeboard Pin */}
                       <span
                         aria-hidden="true"
                         className="absolute -top-2 left-1/2 h-4 w-4 -translate-x-1/2 rounded-full border-2 border-[#3B180E] bg-gradient-to-br from-[#D96B52] to-[#7F2414] shadow"
@@ -1260,7 +1792,7 @@ export function TownModal({
                             {meta.label}
                           </span>
                           <span className="text-[11px] font-semibold text-[#7A4E24]">
-                            Từ {meta.giver}
+                            From {meta.giver}
                           </span>
                         </div>
 
@@ -1277,10 +1809,9 @@ export function TownModal({
                           </p>
                         </div>
 
-                        {/* Progress Track */}
                         <div>
                           <div className="mb-1 flex items-center justify-between text-[11px] font-bold text-[#4C2F18] tabular-nums">
-                            <span>Tiến độ</span>
+                            <span>Progress</span>
                             <span>
                               {Math.min(q.progress, q.target)} / {q.target} ({pct}%)
                             </span>
@@ -1299,13 +1830,12 @@ export function TownModal({
                           </div>
                         </div>
 
-                        {/* Ornate Reward Chips */}
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold tabular-nums">
                           <span className="inline-flex items-center gap-1 rounded-md border border-[#C99A3B]/45 bg-[#FFF3CF] px-2 py-0.5 text-[#6E4409]">
-                            <PixelItemIcon kind="gold" className="h-3.5 w-3.5" /> +{q.rewardGold}v
+                            <PixelItemIcon kind="gold" className="h-3.5 w-3.5" /> +{q.rewardGold}g
                           </span>
                           <span className="inline-flex items-center gap-1 rounded-md border border-[#9B6BD1]/40 bg-[#F2E8FF] px-2 py-0.5 text-[#522485]">
-                            <PixelItemIcon kind="dust" className="h-3.5 w-3.5" /> +{q.rewardDust} bụi
+                            <PixelItemIcon kind="dust" className="h-3.5 w-3.5" /> +{q.rewardDust} dust
                           </span>
                           <span className="inline-flex items-center gap-1 rounded-md border border-[#D46F92]/40 bg-[#FFEBF2] px-2 py-0.5 text-[#852144]">
                             <PixelItemIcon kind="heart_orb" className="h-3.5 w-3.5" /> +{q.rewardOrbs}
@@ -1313,12 +1843,11 @@ export function TownModal({
                         </div>
                       </div>
 
-                      {/* Claim Wax Seal / Status */}
                       <div className="border-t border-[#9C6C3A]/30 pt-3">
                         {q.claimed ? (
                           <div className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#5EB56D]/50 bg-[#E6F7E8] px-3 py-2 text-xs font-bold text-[#1D5726]">
                             <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                            Đã đóng dấu nhận thưởng
+                            Reward Claimed
                           </div>
                         ) : done ? (
                           <button
@@ -1327,11 +1856,11 @@ export function TownModal({
                             className="rpg-wax-seal inline-flex w-full animate-pulse items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-black tracking-wide text-[#FFF5E2] transition-transform hover:scale-[1.02] active:scale-95"
                           >
                             <Award className="h-4 w-4" aria-hidden="true" />
-                            Nhận thưởng ngay
+                            Claim Reward
                           </button>
                         ) : (
                           <div className="rounded-xl bg-[#EADBC0] px-3 py-2 text-center text-xs font-bold text-[#6B4423] tabular-nums">
-                            Còn thiếu {Math.max(0, q.target - q.progress)} lượt nữa
+                            {Math.max(0, q.target - q.progress)} more to go
                           </div>
                         )}
                       </div>
@@ -1340,10 +1869,9 @@ export function TownModal({
                 })}
               </div>
 
-              {/* Refresh Notice Tip */}
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D9A74A]/30 bg-[#2C190E]/75 px-4 py-3 text-xs text-[#DFCBA4]">
                 <span>
-                  Mẹo: Hoàn thành xong bảng ủy thác hôm nay, bạn có thể về Nhà Gỗ nghỉ tới sáng để nhận bộ nhiệm vụ mới và quà bình minh.
+                  Tip: Once today&apos;s board is cleared, rest at your cottage to get fresh quests and a dawn bonus.
                 </span>
                 <button
                   type="button"
@@ -1351,14 +1879,14 @@ export function TownModal({
                   className="rpg-btn-wood inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-[#FFE082]"
                 >
                   <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-                  Tới Nhà Gỗ
+                  Go to Cottage
                 </button>
               </div>
             </div>
           )}
         </div>
 
-        {/* Always-visible floating feedback toast inside modal */}
+        {/* Floating Feedback Toast */}
         {notice && (
           <div className="pointer-events-none absolute right-0 bottom-4 left-0 flex justify-center px-4">
             <div className="rpg-drawer-in rounded-xl border-2 border-[#D9A74A] bg-[#FFF4D2] px-4 py-2 text-xs font-bold text-[#4A2C12] shadow-xl">

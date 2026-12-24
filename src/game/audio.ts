@@ -13,6 +13,7 @@ class SoundFX {
   private noteStep = 0;
   private eveningLevel = 0;
   private nearWater = false;
+  private weather: 'sunny' | 'rain' | 'autumn' | 'snow' | 'fog' = 'sunny';
   private lastFootstepAt = 0;
   private lastFlutterAt = 0;
   private lastHitAt = 0;
@@ -126,7 +127,11 @@ class SoundFX {
       }
 
       // Living nature ambience cues
-      if (!isEve && Math.random() < 0.14) {
+      if (this.weather === 'rain') {
+        this.rainPatter();
+      } else if (this.weather === 'snow' || this.weather === 'fog') {
+        if (Math.random() < 0.35) this.breezeSigh(this.weather === 'snow' ? 980 : 540);
+      } else if (!isEve && Math.random() < 0.14) {
         this.birdChirp();
       } else if (isEve && Math.random() < 0.26) {
         this.cricketTrill();
@@ -139,9 +144,57 @@ class SoundFX {
     }, 520);
   }
 
-  public updateAmbience(eveningLevel: number, nearWater: boolean) {
+  public updateAmbience(
+    eveningLevel: number,
+    nearWater: boolean,
+    weather: 'sunny' | 'rain' | 'autumn' | 'snow' | 'fog' = 'sunny'
+  ) {
     this.eveningLevel = eveningLevel;
     this.nearWater = nearWater;
+    this.weather = weather;
+  }
+
+  private rainPatter() {
+    const ctx = this.ctx;
+    if (!ctx || !this.bgmGain || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1600 + Math.random() * 900, now);
+    filter.Q.value = 0.7;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.045, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.56);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.bgmGain);
+    src.start(now, Math.random() * 0.3, 0.58);
+    src.stop(now + 0.6);
+  }
+
+  private breezeSigh(baseFreq: number) {
+    const ctx = this.ctx;
+    if (!ctx || !this.bgmGain || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(baseFreq * 0.85, now);
+    filter.frequency.exponentialRampToValueAtTime(baseFreq * 1.25, now + 0.45);
+    filter.Q.value = 1.6;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.028, now + 0.2);
+    gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.92);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.bgmGain);
+    src.start(now, Math.random() * 0.1, 0.94);
+    src.stop(now + 0.96);
   }
 
   public stopAmbience() {

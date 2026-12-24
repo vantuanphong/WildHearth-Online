@@ -1,6 +1,6 @@
 {
   "name": "WildHearth Online",
-  "description": "Concept art showcase for WildHearth Online: a cozy multiplayer RPG about monster hunting, taming pets, farming, and building your town.",
+  "description": "Cozy 2D pixel RPG about hunting monsters, building combo card decks, taming pets, farming, cooking, and fishing.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

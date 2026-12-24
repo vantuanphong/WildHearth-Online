@@ -11,6 +11,7 @@ export type LoadedSpriteKey =
   | 'pineTree'
   | 'oakTree'
   | 'autumnTree'
+  | 'palmTree'
   | 'lanternPost'
   | 'slime'
   | 'fox'
@@ -37,7 +38,9 @@ export type LoadedTileKey =
   | 'meadowTile'
   | 'cobbleTile'
   | 'forestTile'
-  | 'soilTile';
+  | 'soilTile'
+  | 'sandTile'
+  | 'oceanTile';
 
 const ASSET_CONFIG: Record<LoadedSpriteKey, { url: string; maxDim: number }> = {
   hero: { url: '/src/assets/images/sprite_hero_rpg_1797710119280.jpg', maxDim: 84 },
@@ -48,6 +51,7 @@ const ASSET_CONFIG: Record<LoadedSpriteKey, { url: string; maxDim: number }> = {
   pineTree: { url: '/src/assets/images/sprite_pine_tree_1797710119112.jpg', maxDim: 168 },
   oakTree: { url: '/src/assets/images/sprite_oak_tree_1797777575077.jpg', maxDim: 164 },
   autumnTree: { url: '/src/assets/images/sprite_autumn_tree_1797777899083.jpg', maxDim: 164 },
+  palmTree: { url: '/src/assets/images/sprite_palm_tree_1798018399894.jpg', maxDim: 172 },
   lanternPost: { url: '/src/assets/images/sprite_lantern_post_1797777898138.jpg', maxDim: 92 },
   slime: { url: '/src/assets/images/sprite_slime_pet_1797710122113.jpg', maxDim: 60 },
   fox: { url: '/src/assets/images/sprite_fox_pet_1797710121373.jpg', maxDim: 72 },
@@ -76,6 +80,8 @@ const TILE_CONFIG: Record<LoadedTileKey, { url: string; size: number; filter: st
   cobbleTile: { url: '/src/assets/images/tile_cobble_plaza_1797777897768.jpg', size: 128, filter: 'brightness(1.07) saturate(1.06)' },
   forestTile: { url: '/src/assets/images/tile_forest_grass_1797777897834.jpg', size: 192, filter: 'brightness(1.26) saturate(1.2)' },
   soilTile: { url: '/src/assets/images/tile_farm_soil_1797777897276.jpg', size: 96, filter: 'brightness(1.06) saturate(1.08)' },
+  sandTile: { url: '/src/assets/images/tile_beach_sand_1798018400715.jpg', size: 192, filter: 'brightness(1.05) saturate(1.12)' },
+  oceanTile: { url: '/src/assets/images/tile_ocean_water_1798018402479.jpg', size: 192, filter: 'brightness(1.04) saturate(1.18)' },
 };
 
 const cache = new Map<LoadedSpriteKey, HTMLCanvasElement>();

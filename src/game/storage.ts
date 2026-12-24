@@ -30,7 +30,10 @@ export function loadSave(): PlayerSave {
       }
       return next;
     };
-    const pets = Array.isArray(parsed.pets) && parsed.pets.length > 0 ? parsed.pets : base.pets;
+    const pets = (Array.isArray(parsed.pets) && parsed.pets.length > 0 ? parsed.pets : base.pets).map((p) => ({
+      ...p,
+      evolutionStage: (p.evolutionStage === 2 ? 2 : p.evolutionStage === 1 ? 1 : 0) as 0 | 1 | 2,
+    }));
     const cards = Array.isArray(parsed.cards) && parsed.cards.length > 0 ? parsed.cards : base.cards;
     const level = Number.isFinite(parsed.level) ? Math.max(1, Math.floor(parsed.level as number)) : base.level;
     const cottageLevel = Number.isFinite(parsed.cottageLevel)
@@ -42,6 +45,51 @@ export function loadSave(): PlayerSave {
         ? parsed.activePetUid
         : pets[0]?.uid ?? null;
     const activePreset: 0 | 1 = parsed.activePreset === 1 ? 1 : 0;
+
+    const validPassives = new Set([
+      'aura_ember',
+      'aura_spring',
+      'aura_wind',
+      'pas_iron_guard',
+      'pas_combo_flow',
+      'pas_lucky_harvest',
+    ]);
+    const unlockedPassives = Array.isArray(parsed.unlockedPassives)
+      ? Array.from(new Set(parsed.unlockedPassives.filter((id): id is NonNullable<PlayerSave['activeAura']> => typeof id === 'string' && validPassives.has(id))))
+      : base.unlockedPassives;
+    const activeAura =
+      typeof parsed.activeAura === 'string' && validPassives.has(parsed.activeAura)
+        ? parsed.activeAura
+        : parsed.activeAura === null
+          ? null
+          : base.activeAura;
+    const cavernBossDefeats = Number.isFinite(parsed.cavernBossDefeats)
+      ? Math.max(0, Math.floor(parsed.cavernBossDefeats as number))
+      : 0;
+    const clampWeaponLvl = (v: unknown) =>
+      Number.isFinite(v) ? Math.max(1, Math.min(5, Math.floor(v as number))) : 1;
+    const weaponLevels = {
+      sword: clampWeaponLvl(parsed.weaponLevels?.sword),
+      bow: clampWeaponLvl(parsed.weaponLevels?.bow),
+      staff: clampWeaponLvl(parsed.weaponLevels?.staff),
+    };
+    const rawBuff = parsed.activeMealBuff;
+    const activeMealBuff =
+      rawBuff &&
+      typeof rawBuff === 'object' &&
+      typeof rawBuff.recipeId === 'string' &&
+      Number.isFinite(rawBuff.remainingSec) &&
+      rawBuff.remainingSec > 0
+        ? {
+            recipeId: rawBuff.recipeId,
+            remainingSec: Math.max(0, rawBuff.remainingSec),
+            maxSec: Number.isFinite(rawBuff.maxSec) && rawBuff.maxSec > 0 ? rawBuff.maxSec : 120,
+            dmgPct: Number.isFinite(rawBuff.dmgPct) ? rawBuff.dmgPct : 0,
+            hpBonus: Number.isFinite(rawBuff.hpBonus) ? rawBuff.hpBonus : 0,
+            catchBonus: Number.isFinite(rawBuff.catchBonus) ? rawBuff.catchBonus : 0,
+            speedPct: Number.isFinite(rawBuff.speedPct) ? rawBuff.speedPct : 0,
+          }
+        : null;
 
     return {
       ...base,
@@ -58,15 +106,54 @@ export function loadSave(): PlayerSave {
       seeds: { ...base.seeds, ...(parsed.seeds ?? {}) },
       harvested: { ...base.harvested, ...(parsed.harvested ?? {}) },
       plots: Array.isArray(parsed.plots) && parsed.plots.length === 12 ? parsed.plots : base.plots,
-      weather: parsed.weather === 'rain' || parsed.weather === 'autumn' || parsed.weather === 'sunny' ? parsed.weather : base.weather,
+      weather:
+        parsed.weather === 'rain' ||
+        parsed.weather === 'autumn' ||
+        parsed.weather === 'sunny' ||
+        parsed.weather === 'snow' ||
+        parsed.weather === 'fog'
+          ? parsed.weather
+          : base.weather,
       fishCaught: { ...base.fishCaught, ...(parsed.fishCaught ?? {}) },
       dailyQuests: Array.isArray(parsed.dailyQuests) && parsed.dailyQuests.length > 0 ? parsed.dailyQuests : base.dailyQuests,
       bossDefeats: Number.isFinite(parsed.bossDefeats) ? Math.max(0, Math.floor(parsed.bossDefeats as number)) : 0,
+      cavernBossDefeats,
+      frostBossDefeats: Number.isFinite(parsed.frostBossDefeats)
+        ? Math.max(0, Math.floor(parsed.frostBossDefeats as number))
+        : 0,
+      nightMiniBossDefeats: Number.isFinite(parsed.nightMiniBossDefeats)
+        ? Math.max(0, Math.floor(parsed.nightMiniBossDefeats as number))
+        : 0,
+      unlockedPassives,
+      activeAura,
+      weaponLevels,
+      activeMealBuff,
+      bossMaterials: {
+        ember_core: Number.isFinite(parsed.bossMaterials?.ember_core) ? Math.max(0, Math.floor(parsed.bossMaterials!.ember_core)) : 0,
+        frost_core: Number.isFinite(parsed.bossMaterials?.frost_core) ? Math.max(0, Math.floor(parsed.bossMaterials!.frost_core)) : 0,
+        moonfang_shard: Number.isFinite(parsed.bossMaterials?.moonfang_shard) ? Math.max(0, Math.floor(parsed.bossMaterials!.moonfang_shard)) : 0,
+      },
+      unlockedRelics: Array.isArray(parsed.unlockedRelics)
+        ? Array.from(
+            new Set(
+              parsed.unlockedRelics.filter(
+                (r): r is 'ember_blade' | 'glacier_bow' | 'storm_staff' =>
+                  r === 'ember_blade' || r === 'glacier_bow' || r === 'storm_staff'
+              )
+            )
+          )
+        : [],
+      equippedRelic: {
+        sword: parsed.equippedRelic?.sword === 'ember_blade' ? 'ember_blade' : null,
+        bow: parsed.equippedRelic?.bow === 'glacier_bow' ? 'glacier_bow' : null,
+        staff: parsed.equippedRelic?.staff === 'storm_staff' ? 'storm_staff' : null,
+      },
+      language: parsed.language === 'vi' ? 'vi' : 'en',
       heroName: typeof parsed.heroName === 'string' && parsed.heroName.trim() ? parsed.heroName.trim().slice(0, 18) : base.heroName,
       heroTint: typeof parsed.heroTint === 'string' ? parsed.heroTint : base.heroTint,
       presetNames:
         Array.isArray(parsed.presetNames) && parsed.presetNames.length === 2
-          ? [String(parsed.presetNames[0] || 'Bộ 1'), String(parsed.presetNames[1] || 'Bộ 2')]
+          ? [String(parsed.presetNames[0] || 'Deck 1'), String(parsed.presetNames[1] || 'Deck 2')]
           : base.presetNames,
       caughtSpecies: Array.isArray(parsed.caughtSpecies)
         ? Array.from(new Set([...parsed.caughtSpecies, ...pets.map((p) => p.species)]))

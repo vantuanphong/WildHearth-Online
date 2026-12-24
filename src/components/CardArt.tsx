@@ -13,6 +13,8 @@ export type PixelItemKind =
   | 'koi_flower'
   | 'moon_fish'
   | 'forest_eel'
+  | 'frost_koi'
+  | 'coral_bream'
   | 'card_pack';
 
 const O = '#2B180A';
@@ -570,6 +572,32 @@ export function PixelItemIcon({
           <Px x={9} y={5} w={4} h={2} fill="#9CF5BA" />
           <Px x={12} y={5} w={1} h={1} fill={O} />
           <Px x={5} y={6} w={2} h={1} fill="#FFE082" />
+        </svg>
+      );
+    case 'frost_koi':
+      return (
+        <svg viewBox="0 0 16 16" className={className} shapeRendering="crispEdges" aria-hidden="true">
+          <Px x={3} y={4} w={10} h={8} fill={O} />
+          <Px x={1} y={5} w={3} h={6} fill={O} />
+          <Px x={2} y={6} w={2} h={4} fill="#5CE1C9" />
+          <Px x={4} y={5} w={8} h={6} fill="#5ED4FF" />
+          <Px x={5} y={6} w={6} h={2} fill="#E0FAFF" />
+          <Px x={7} y={5} w={2} h={6} fill="#3FA2E8" />
+          <Px x={11} y={6} w={1} h={1} fill={O} />
+          <Px x={6} y={3} w={3} h={2} fill="#B8F0FF" />
+        </svg>
+      );
+    case 'coral_bream':
+      return (
+        <svg viewBox="0 0 16 16" className={className} shapeRendering="crispEdges" aria-hidden="true">
+          <Px x={3} y={4} w={10} h={8} fill={O} />
+          <Px x={1} y={5} w={3} h={6} fill={O} />
+          <Px x={2} y={6} w={2} h={4} fill="#FFD166" />
+          <Px x={4} y={5} w={8} h={6} fill="#FF8562" />
+          <Px x={5} y={6} w={6} h={2} fill="#FFD6BA" />
+          <Px x={8} y={5} w={1} h={6} fill="#E84A5F" />
+          <Px x={11} y={6} w={1} h={1} fill={O} />
+          <Px x={6} y={3} w={4} h={2} fill="#FFB085" />
         </svg>
       );
     case 'card_pack':

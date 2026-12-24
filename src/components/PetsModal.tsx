@@ -1,13 +1,22 @@
 import { useState } from 'react';
-import { BookOpen, Check, Edit3, Fish, Heart, PawPrint, Sprout, X } from 'lucide-react';
+import { BookOpen, Check, Edit3, Fish, Heart, PawPrint, Sparkles, Sprout, X } from 'lucide-react';
 import { sfx } from '../game/audio';
-import { CROP_META, FISH_META, MONSTER_HABITATS, MONSTER_META } from '../game/data';
+import {
+  CROP_META,
+  FISH_META,
+  MONSTER_HABITATS,
+  MONSTER_META,
+  PET_EVOLVED_META,
+  PET_EVOLUTION_REQUIREMENTS,
+} from '../game/data';
+import { t } from '../game/i18n';
 import { CaughtPet, CropId, FishId, MonsterSpecies, PlayerSave } from '../game/types';
 import { PixelPortrait } from './PixelPortrait';
 
 interface PetsModalProps {
   save: PlayerSave;
   onUpdate: (next: PlayerSave) => void;
+  onEvolvePet?: (petUid: string) => void;
   onClose: () => void;
 }
 
@@ -21,7 +30,8 @@ const CROP_BOND: Record<CropId, number> = {
   moss_fruit: 60,
 };
 
-export function PetsModal({ save, onUpdate, onClose }: PetsModalProps) {
+export function PetsModal({ save, onUpdate, onEvolvePet, onClose }: PetsModalProps) {
+  const lang = save.language ?? 'en';
   const [tab, setTab] = useState<PetTab>('roster');
   const [notice, setNotice] = useState<string | null>(null);
   const [feedingUid, setFeedingUid] = useState<string | null>(null);
@@ -36,7 +46,7 @@ export function PetsModal({ save, onUpdate, onClose }: PetsModalProps) {
   const selectPet = (uid: string) => {
     sfx.pickup();
     onUpdate({ ...save, activePetUid: uid });
-    flash('Đã đổi pet đồng hành!');
+    flash('Active pet switched!');
   };
 
   const commitRename = (pet: CaughtPet) => {
@@ -47,7 +57,7 @@ export function PetsModal({ save, onUpdate, onClose }: PetsModalProps) {
     });
     setEditingUid(null);
     sfx.pickup();
-    flash(`Đã đổi tên thành "${clean}"!`);
+    flash(`Renamed to "${clean}"!`);
   };
 
   const feedPetWith = (pet: CaughtPet, choice: FoodChoice) => {
@@ -89,8 +99,8 @@ export function PetsModal({ save, onUpdate, onClose }: PetsModalProps) {
     });
     flash(
       leveledUp
-        ? `${pet.nickname} thích ${itemName}! Lên Lv.${nextLevel}!`
-        : `Đã cho ${pet.nickname} ăn ${itemName} (+${gainBond} thân thiết).`
+        ? `${pet.nickname} loved ${itemName}! Reached Lv.${nextLevel}!`
+        : `Fed ${pet.nickname} ${itemName} (+${gainBond} bond).`
     );
   };
 
@@ -103,7 +113,7 @@ export function PetsModal({ save, onUpdate, onClose }: PetsModalProps) {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Danh sách Pet"
+      aria-label="Pet Roster"
       className="fixed inset-0 z-40 flex items-center justify-center bg-[#140E0A]/75 p-3 md:p-6 backdrop-blur-sm"
       onClick={onClose}
     >
@@ -114,17 +124,21 @@ export function PetsModal({ save, onUpdate, onClose }: PetsModalProps) {
         <div className="flex items-center justify-between gap-4 border-b border-[#D9A74A]/35 px-5 py-3.5">
           <div>
             <h2 className="font-display text-2xl font-bold text-[#FFD0E0]">
-              Đàn Pet Thuần Hóa ({save.pets.length})
+              {t(lang, `Tamed Pets (${save.pets.length})`, `Thú Cưng (${save.pets.length})`)}
             </h2>
             <p className="text-xs text-[#E5D4B2] tabular-nums">
-              Thức ăn: {totalCrops} nông sản · {totalFish} cá câu · Quái yếu máu bấm F để bắt
+              {t(
+                lang,
+                `Food: ${totalCrops} crops · ${totalFish} fish · Press F near weakened monsters to tame · Tab to quick-swap`,
+                `Thức ăn: ${totalCrops} nông sản · ${totalFish} cá · Nhấn F gần quái yếu máu để thu phục · Tab để đổi nhanh`
+              )}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="rpg-btn-wood inline-flex h-9 w-9 items-center justify-center rounded-lg"
-            aria-label="Đóng"
+            aria-label="Close"
           >
             <X className="h-5 w-5" />
           </button>
@@ -140,7 +154,7 @@ export function PetsModal({ save, onUpdate, onClose }: PetsModalProps) {
             }`}
           >
             <PawPrint className="h-3.5 w-3.5" />
-            Đàn Pet ({save.pets.length})
+            {t(lang, 'Roster', 'Đội hình')} ({save.pets.length})
           </button>
           <button
             type="button"
@@ -150,7 +164,7 @@ export function PetsModal({ save, onUpdate, onClose }: PetsModalProps) {
             }`}
           >
             <BookOpen className="h-3.5 w-3.5" />
-            Bộ sưu tập ({caughtSpecies.size}/{allSpecies.length})
+            {t(lang, 'Bestiary', 'Sổ tay')} ({caughtSpecies.size}/{allSpecies.length})
           </button>
         </div>
 
@@ -159,18 +173,37 @@ export function PetsModal({ save, onUpdate, onClose }: PetsModalProps) {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {save.pets.map((pet) => {
                 const meta = MONSTER_META[pet.species];
+                const evoMeta = PET_EVOLVED_META[pet.species];
+                const stage = (pet.evolutionStage ?? 0) as 0 | 1 | 2;
+                const nextStage = stage < 2 ? ((stage + 1) as 1 | 2) : null;
+                const req = nextStage ? PET_EVOLUTION_REQUIREMENTS[nextStage] : null;
+                const canEvolve = Boolean(req && pet.level >= req.reqLevel && pet.bond >= req.reqBond);
                 const isActive = save.activePetUid === pet.uid;
                 const isFeeding = feedingUid === pet.uid;
+                const stageStars = '★'.repeat(stage + 1);
+                const skillText = lang === 'vi' ? evoMeta.skillsVi[stage] : evoMeta.skills[stage];
+                const evoTitle = lang === 'vi' ? evoMeta.titlesVi[stage] : evoMeta.titles[stage];
                 return (
                   <div
                     key={pet.uid}
                     className={`rpg-parchment flex flex-col justify-between gap-2.5 rounded-xl p-3.5 ${
-                      isActive ? 'ring-2 ring-[#FFD166]' : ''
+                      isActive ? 'ring-2 ring-[#FFD166]' : canEvolve ? 'ring-2 ring-[#7CE8FF]' : ''
                     }`}
                   >
                     <div className="flex items-start gap-3">
-                      <div className="rpg-parchment-inset flex h-15 w-15 shrink-0 items-center justify-center rounded-xl">
+                      <div className="rpg-parchment-inset relative flex h-15 w-15 shrink-0 items-center justify-center rounded-xl">
                         <PixelPortrait species={pet.species} tamed size={46} />
+                        <span
+                          className={`absolute -bottom-1.5 rounded px-1 text-[9px] font-black shadow ${
+                            stage === 2
+                              ? 'bg-[#FFD166] text-[#2B180A]'
+                              : stage === 1
+                                ? 'bg-[#7CE8FF] text-[#102E3D]'
+                                : 'bg-[#3B2518] text-[#FFE082]'
+                          }`}
+                        >
+                          {stageStars}
+                        </span>
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-1.5">
@@ -195,7 +228,7 @@ export function PetsModal({ save, onUpdate, onClose }: PetsModalProps) {
                                 setNameDraft(pet.nickname);
                               }}
                               className="inline-flex min-w-0 items-center gap-1 text-left hover:underline"
-                              title="Bấm để đổi tên pet"
+                              title={t(lang, 'Click to rename pet', 'Nhấn để đổi tên pet')}
                             >
                               <h3 className="font-display truncate text-base font-bold text-[#2B180A]">{pet.nickname}</h3>
                               <Edit3 className="h-3 w-3 shrink-0 text-[#7A4E24]" />
@@ -205,19 +238,47 @@ export function PetsModal({ save, onUpdate, onClose }: PetsModalProps) {
                             Lv.{pet.level}
                           </span>
                         </div>
-                        <p className="text-[11px] font-bold text-[#7A4E24]">{meta.role}</p>
-                        <p className="mt-0.5 text-[11px] leading-snug text-[#4C2F18]">{meta.ability}</p>
+                        <p className="text-[11px] font-bold text-[#7A4E24]">{evoTitle} · {meta.role}</p>
+                        <p className="mt-0.5 text-[11px] leading-snug text-[#4C2F18]">{skillText}</p>
                       </div>
                     </div>
 
                     <div>
                       <div className="mb-1 flex justify-between text-[10px] font-bold text-[#6B4423] tabular-nums">
-                        <span>Thân thiết {pet.bond}/100</span>
-                        <span>+{pet.bonusDmg} Công · +{pet.bonusHp} HP</span>
+                        <span>{t(lang, 'Bond', 'Thân thiết')} {pet.bond}/100</span>
+                        <span>+{pet.bonusDmg} ATK · +{pet.bonusHp} HP</span>
                       </div>
                       <div className="rpg-bar-track h-2.5 w-full overflow-hidden rounded-md">
                         <div className="h-full bg-gradient-to-r from-[#E04F7E] to-[#FF92B7]" style={{ width: `${pet.bond}%` }} />
                       </div>
+                      {req && nextStage !== null ? (
+                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] font-bold tabular-nums">
+                          <span className="text-[#5B3A1E]">
+                            {t(
+                              lang,
+                              `Evo ${nextStage + 1}: Lv.${pet.level}/${req.reqLevel} · Bond ${pet.bond}/${req.reqBond}`,
+                              `Tiến hóa ${nextStage + 1}: Lv.${pet.level}/${req.reqLevel} · Thân thiết ${pet.bond}/${req.reqBond}`
+                            )}
+                          </span>
+                          {canEvolve && onEvolvePet && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onEvolvePet(pet.uid);
+                                flash(t(lang, `${pet.nickname} evolved!`, `${pet.nickname} đã tiến hóa!`));
+                              }}
+                              className="inline-flex shrink-0 animate-pulse items-center gap-1 rounded-lg bg-gradient-to-r from-[#38BDF8] to-[#FFD166] px-2.5 py-0.5 text-[10px] font-black text-[#1E140B] shadow hover:brightness-110"
+                            >
+                              <Sparkles className="h-3 w-3" />
+                              {t(lang, 'Evolve!', 'Tiến hóa!')}
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="mt-1.5 text-[10px] font-black text-[#9A6300]">
+                          {t(lang, 'MAX EVOLUTION ACHIEVED', 'ĐẠT TIẾN HÓA TỐI ĐA')}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex gap-2">
@@ -230,7 +291,7 @@ export function PetsModal({ save, onUpdate, onClose }: PetsModalProps) {
                         }`}
                       >
                         {isActive && <Check className="h-3.5 w-3.5" />}
-                        {isActive ? 'Đang đi cùng' : 'Dẫn đi theo'}
+                        {isActive ? t(lang, 'Active', 'Đang đi cùng') : t(lang, 'Set Active', 'Chọn đi cùng')}
                       </button>
                       <button
                         type="button"
@@ -240,7 +301,7 @@ export function PetsModal({ save, onUpdate, onClose }: PetsModalProps) {
                         }`}
                       >
                         <Heart className="h-3.5 w-3.5 fill-current" />
-                        {isFeeding ? 'Đóng' : 'Cho ăn'}
+                        {isFeeding ? t(lang, 'Close', 'Đóng') : t(lang, 'Feed', 'Cho ăn')}
                       </button>
                     </div>
 
@@ -249,12 +310,12 @@ export function PetsModal({ save, onUpdate, onClose }: PetsModalProps) {
                       <div className="space-y-1.5 rounded-lg border border-[#8B6037]/35 bg-[#FFF9EB] p-2">
                         {totalCrops === 0 && totalFish === 0 ? (
                           <p className="text-center text-[11px] font-semibold text-[#6B4423]">
-                            Chưa có nông sản hay cá. Hãy thu hoạch hoặc câu cá bên cầu gỗ!
+                            No crops or fish yet. Harvest your garden or fish off the pond bridge!
                           </p>
                         ) : (
                           <>
                             <p className="flex items-center gap-1 text-[10px] font-extrabold text-[#4A2C12]">
-                              <Sprout className="h-3 w-3 text-[#2D753A]" /> Nông sản · <Fish className="h-3 w-3 text-[#2E6EA6]" /> Cá câu được
+                              <Sprout className="h-3 w-3 text-[#2D753A]" /> Crops · <Fish className="h-3 w-3 text-[#2E6EA6]" /> Fish
                             </p>
                             <div className="flex flex-wrap gap-1.5">
                               {(Object.keys(CROP_META) as CropId[]).map((id) => {
@@ -312,10 +373,10 @@ export function PetsModal({ save, onUpdate, onClose }: PetsModalProps) {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="font-display text-base font-bold text-[#2B180A]">
-                          {caught ? meta.name : 'Chưa thu phục'}
+                          {caught ? meta.name : 'Undiscovered'}
                         </h3>
                         <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${caught ? 'bg-[#2D753A] text-white' : 'bg-[#6E4926] text-[#F0E2C4]'}`}>
-                          {caught ? 'Đã có' : 'Chưa gặp'}
+                          {caught ? 'Tamed' : 'Unseen'}
                         </span>
                       </div>
                       <p className="text-[11px] font-bold text-[#7A4E24]">{meta.role}</p>

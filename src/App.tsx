@@ -15,7 +15,7 @@ import {
   resetSave,
   saveAudioPrefs,
 } from './game/storage';
-import { LiveHudSnapshot, PlayerSave, WeaponType, ZoneId } from './game/types';
+import { LanguageCode, LiveHudSnapshot, PlayerSave, WeaponType, ZoneId } from './game/types';
 
 type ActiveModal = null | 'deck' | 'pets' | 'shop' | 'blacksmith' | 'farm' | 'profile' | 'settings' | 'quests';
 
@@ -113,12 +113,25 @@ export default function App() {
     handleAudioChange({ ...audioPrefs, muted: !audioPrefs.muted });
   };
 
+  const handleToggleLanguage = () => {
+    const nextLang: LanguageCode = (save.language ?? 'en') === 'en' ? 'vi' : 'en';
+    const next: PlayerSave = { ...save, language: nextLang };
+    setSave(next);
+    if (engineRef.current) {
+      engineRef.current.setLanguage(nextLang);
+    } else {
+      handleSaveUpdate(next);
+    }
+  };
+
   if (screen === 'title') {
     return (
       <TitleScreen
         hasSave={hasSave}
         level={save.level}
         petsCount={save.pets.length}
+        language={save.language ?? 'en'}
+        onToggleLanguage={handleToggleLanguage}
         onStart={handleStart}
         onReset={handleReset}
       />
@@ -153,6 +166,8 @@ export default function App() {
           onZoomIn={() => engineRef.current?.adjustZoom(0.18)}
           onZoomOut={() => engineRef.current?.adjustZoom(-0.18)}
           onClaimQuest={(id) => engineRef.current?.claimQuest(id)}
+          onCyclePet={() => engineRef.current?.cyclePet()}
+          onToggleLanguage={handleToggleLanguage}
           onJoystick={(x, y) => engineRef.current?.setJoystick(x, y)}
         />
       )}
@@ -169,6 +184,7 @@ export default function App() {
         <PetsModal
           save={save}
           onUpdate={handleSaveUpdate}
+          onEvolvePet={(uid) => engineRef.current?.evolvePet(uid)}
           onClose={() => setActiveModal(null)}
         />
       )}
@@ -184,6 +200,10 @@ export default function App() {
           onOpenDeck={() => setActiveModal('deck')}
           onOpenPets={() => setActiveModal('pets')}
           onClaimQuest={(id) => engineRef.current?.claimQuest(id)}
+          onUpgradeWeapon={(w) => engineRef.current?.upgradeWeapon(w)}
+          onCookRecipe={(r) => engineRef.current?.cookRecipe(r)}
+          onCraftRelic={(r) => engineRef.current?.craftRelic(r)}
+          onEquipRelic={(w, r) => engineRef.current?.equipRelic(w, r)}
         />
       )}
 

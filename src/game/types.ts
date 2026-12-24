@@ -70,13 +70,20 @@ export interface CaughtPet {
   bond: number; // 0..100
   bonusDmg: number;
   bonusHp: number;
+  evolutionStage?: 0 | 1 | 2;
 }
 
 export type CropId = 'moon_berry' | 'gold_shroom' | 'ember_flower' | 'moss_fruit';
 
-export type WeatherType = 'sunny' | 'rain' | 'autumn';
+export type WeatherType = 'sunny' | 'rain' | 'autumn' | 'snow' | 'fog';
 
-export type FishId = 'golden_carp' | 'koi_flower' | 'moon_fish' | 'forest_eel';
+export type FishId = 'golden_carp' | 'koi_flower' | 'moon_fish' | 'forest_eel' | 'frost_koi' | 'coral_bream';
+
+export type BossMaterialId = 'ember_core' | 'frost_core' | 'moonfang_shard';
+
+export type RelicWeaponId = 'ember_blade' | 'glacier_bow' | 'storm_staff';
+
+export type LanguageCode = 'en' | 'vi';
 
 export type DailyQuestKind = 'defeat_monsters' | 'harvest_crops' | 'catch_fish';
 
@@ -90,6 +97,18 @@ export interface DailyQuest {
   rewardDust: number;
   rewardOrbs: number;
   claimed: boolean;
+}
+
+export type CookingRecipeId = 'berry_pie' | 'shroom_stew' | 'ember_skewer' | 'moon_sashimi';
+
+export interface ActiveMealBuff {
+  recipeId: CookingRecipeId;
+  remainingSec: number;
+  maxSec: number;
+  dmgPct: number;
+  hpBonus: number;
+  catchBonus: number;
+  speedPct: number;
 }
 
 export interface FarmPlot {
@@ -136,9 +155,17 @@ export interface PlayerSave {
   unlockedPassives?: PassiveSkillId[];
   activeAura?: PassiveSkillId | null;
   cavernBossDefeats?: number;
+  frostBossDefeats?: number;
+  nightMiniBossDefeats?: number;
+  weaponLevels?: Record<WeaponType, number>;
+  activeMealBuff?: ActiveMealBuff | null;
+  bossMaterials?: Record<BossMaterialId, number>;
+  unlockedRelics?: RelicWeaponId[];
+  equippedRelic?: Record<WeaponType, RelicWeaponId | null>;
+  language?: LanguageCode;
 }
 
-export type ZoneId = 'town' | 'farm' | 'forest' | 'cavern';
+export type ZoneId = 'beach' | 'town' | 'farm' | 'forest' | 'cavern' | 'frost_cavern';
 
 export interface LiveHudSnapshot {
   hp: number;
@@ -194,6 +221,18 @@ export interface LiveHudSnapshot {
   activeAura: PassiveSkillId | null;
   bossName: string | null;
   bossRespawnSec: number;
+  dayPhaseLabel: string;
+  nightActive: boolean;
+  cropGrowthRate: number;
+  spawnRatePct: number;
+  activeMealBuff: ActiveMealBuff | null;
+  fishingReelCursor: number;
+  fishingReelTarget: number;
+  fishingReelWidth: number;
+  weaponLevels: Record<WeaponType, number>;
+  language: LanguageCode;
+  nightMiniBossAlive: boolean;
+  equippedRelic: RelicWeaponId | null;
 }
 
 export interface WorldNpc {
@@ -227,13 +266,16 @@ export interface ActiveMonster {
   bobPhase: number;
   elite: boolean;
   boss?: boolean;
-  bossId?: 'forest' | 'cavern';
+  bossId?: 'forest' | 'cavern' | 'frost' | 'night_alpha';
   burnTimer?: number;
   burnTick?: number;
   wallSlamCd?: number;
   bowlingCd?: number;
   elementMark?: CardElement | null;
   elementMarkTimer?: number;
+  weakElement?: CardElement;
+  resistElement?: CardElement;
+  slowTimer?: number;
 }
 
 export interface WorldDrop {
@@ -242,9 +284,11 @@ export interface WorldDrop {
   y: number;
   vx: number;
   vy: number;
-  kind: 'gold' | 'dust' | 'seed' | 'card' | 'heart_orb' | 'potion';
+  kind: 'gold' | 'dust' | 'seed' | 'card' | 'heart_orb' | 'potion' | 'boss_material' | 'relic';
   value?: number;
   cropId?: CropId;
+  materialId?: BossMaterialId;
+  relicId?: RelicWeaponId;
   card?: ComboCard;
   age: number;
 }
