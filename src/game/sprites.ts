@@ -31,7 +31,8 @@ function paintGrid(
 
 const OUT = '#261D19';
 
-const SPRITE_GRIDS: Record<MonsterSpecies, { rows: string[]; palette: Record<string, string> }> = {
+// Stand-ins for the drawings while they load; bats and wisps are always drawn in monsterArt
+const SPRITE_GRIDS: Record<Exclude<MonsterSpecies, 'bat' | 'wisp'>, { rows: string[]; palette: Record<string, string> }> = {
   slime: {
     rows: [
       '......OO..OO....',
@@ -182,15 +183,6 @@ const SPRITE_GRIDS: Record<MonsterSpecies, { rows: string[]; palette: Record<str
   },
 };
 
-const BANDANA_GRIDS: Record<MonsterSpecies, string[] | null> = {
-  slime: null,
-  mushroom: null,
-  fox: null,
-  sheep: null,
-  golem: null,
-};
-void BANDANA_GRIDS;
-
 const cache = new Map<string, HTMLCanvasElement>();
 
 export function getMonsterSprite(species: MonsterSpecies, tamed = false, scale = 2): HTMLCanvasElement {
@@ -198,7 +190,7 @@ export function getMonsterSprite(species: MonsterSpecies, tamed = false, scale =
   const existing = cache.get(key);
   if (existing) return existing;
 
-  const def = SPRITE_GRIDS[species];
+  const def = SPRITE_GRIDS[species === 'bat' || species === 'wisp' ? 'slime' : species];
   const base = paintGrid(def.rows, def.palette, scale);
   if (tamed) {
     const ctx = base.getContext('2d')!;

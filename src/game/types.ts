@@ -1,3 +1,4 @@
+import type { BossId, MoveId, Variant } from './bestiary';
 import type { VfxKind } from './vfx';
 
 export type WeaponType = 'sword' | 'bow' | 'staff';
@@ -62,7 +63,7 @@ export interface ComboCard {
   locked?: boolean;
 }
 
-export type MonsterSpecies = 'slime' | 'mushroom' | 'fox' | 'sheep' | 'golem';
+export type MonsterSpecies = 'slime' | 'mushroom' | 'fox' | 'sheep' | 'golem' | 'bat' | 'wisp';
 
 export interface CaughtPet {
   uid: string;
@@ -73,6 +74,8 @@ export interface CaughtPet {
   bonusDmg: number;
   bonusHp: number;
   evolutionStage?: 0 | 1 | 2;
+  /** Set when it was caught in a cave, so it keeps those colours. */
+  variant?: Variant;
 }
 
 export type CropId = 'moon_berry' | 'gold_shroom' | 'ember_flower' | 'moss_fruit';
@@ -165,6 +168,8 @@ export interface PlayerSave {
   unlockedRelics?: RelicWeaponId[];
   equippedRelic?: Record<WeaponType, RelicWeaponId | null>;
   language?: LanguageCode;
+  /** Points spent on each stat; the free ones follow from the level. */
+  stats?: { str: number; vit: number; agi: number; spi: number };
 }
 
 export type ZoneId = 'beach' | 'town' | 'farm' | 'lakeside' | 'forest' | 'cavern' | 'frost_cavern';
@@ -175,6 +180,8 @@ export interface LiveHudSnapshot {
   stamina: number;
   maxStamina: number;
   level: number;
+  /** Stat points waiting to be spent. */
+  freePoints: number;
   xp: number;
   xpNext: number;
   gold: number;
@@ -254,11 +261,20 @@ export interface ActiveMonster {
   stateTimer: number;
   hitFlash: number;
   attackAngle: number;
-  attackRange: number;
   bobPhase: number;
   elite: boolean;
   boss?: boolean;
-  bossId?: 'forest' | 'cavern' | 'frost' | 'night_alpha';
+  bossId?: BossId;
+  level: number;
+  variant?: Variant;
+  /** The attack being wound up or carried out. */
+  move?: MoveId;
+  /** Seconds left of a rush, and whether it already struck. */
+  rush?: number;
+  rushHit?: boolean;
+  /** Seconds before it can be stunned or rooted again. */
+  steady?: number;
+  phase2?: boolean;
   burnTimer?: number;
   burnTick?: number;
   wallSlamCd?: number;

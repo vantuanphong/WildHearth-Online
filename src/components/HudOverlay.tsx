@@ -322,9 +322,17 @@ export function HudOverlay({
             onClick={() => onOpenModal('profile')}
             title={t(lang, 'Hero', 'Nhân vật')}
             aria-label={t(lang, 'Hero', 'Nhân vật')}
-            className={`pointer-events-auto shrink-0 border-2 border-[#2A170C] bg-[#E9D3A4] ${touch ? 'h-11 w-11' : 'h-14 w-14'}`}
+            className={`pointer-events-auto relative shrink-0 border-2 border-[#2A170C] bg-[#E9D3A4] ${touch ? 'h-11 w-11' : 'h-14 w-14'}`}
           >
             <HeroPortrait />
+            {hud.freePoints > 0 && (
+              <span
+                className="absolute -right-2 -bottom-2 border-2 border-[#2A170C] bg-[#E89A3C] px-1 text-xs leading-4 font-bold text-[#2A170C]"
+                title={t(lang, 'Stat points to spend', 'Điểm chưa cộng')}
+              >
+                +{hud.freePoints}
+              </span>
+            )}
           </button>
           <div className={touch ? 'w-[112px]' : 'w-[184px]'}>
             <div className="flex items-baseline justify-between gap-2 text-sm leading-tight font-bold">
@@ -417,7 +425,7 @@ export function HudOverlay({
             <PixelItemIcon kind="card_pack" className="hud-glyph" />
           </Slot>
           <Slot label={t(lang, 'Pets', 'Thú cưng')} hotkey={key('P')} onClick={() => onOpenModal('pets')}>
-            <PixelPortrait species={hud.activePet?.species ?? 'slime'} size={30} />
+            <PixelPortrait species={hud.activePet?.species ?? 'slime'} variant={hud.activePet?.variant} size={30} />
           </Slot>
           <Slot label={t(lang, 'Village', 'Làng')} hotkey={key('B')} onClick={() => onOpenModal('shop')}>
             <HudIcon name="house" className="hud-glyph" />

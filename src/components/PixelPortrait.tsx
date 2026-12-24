@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { ensureSpritesLoaded, getLoadedSprite, subscribeSpritesLoaded } from '../game/assetLoader';
+import { ensureSpritesLoaded, subscribeSpritesLoaded } from '../game/assetLoader';
+import { Variant } from '../game/bestiary';
+import { getMonsterImage } from '../game/monsterArt';
 import { getMonsterSprite } from '../game/sprites';
 import { MonsterSpecies } from '../game/types';
 
 export function PixelPortrait({
   species,
+  variant,
   tamed = true,
   size = 44,
 }: {
   species: MonsterSpecies;
+  variant?: Variant;
   tamed?: boolean;
   size?: number;
 }) {
@@ -28,7 +32,7 @@ export function PixelPortrait({
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    const loaded = getLoadedSprite(species);
+    const loaded = getMonsterImage(species, { variant });
 
     if (loaded) {
       const ratio = Math.min(canvas.width / loaded.width, canvas.height / loaded.height);
@@ -46,7 +50,7 @@ export function PixelPortrait({
 
     const sprite = getMonsterSprite(species, tamed, 2);
     ctx.drawImage(sprite, 0, 0, sprite.width, sprite.height, 0, 0, canvas.width, canvas.height);
-  }, [species, tamed, tick]);
+  }, [species, variant, tamed, tick]);
 
   return (
     <canvas

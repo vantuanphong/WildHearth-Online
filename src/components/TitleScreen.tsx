@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import titleHeroArt from '../assets/images/pixel_town_farm_1797708852771.jpg';
+import titleHeroArt from '../assets/title.webp';
 import { t } from '../game/i18n';
 import { LanguageCode } from '../game/types';
 

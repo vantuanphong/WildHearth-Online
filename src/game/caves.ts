@@ -110,7 +110,7 @@ function getSolid(): Uint8Array {
   for (let cy = 0; cy < solidH; cy += 1) {
     for (let cx = 0; cx < solidW; cx += 1) {
       const kind = classify(CAVE_X + (cx + 0.5) * CELL, (cy + 0.5) * CELL);
-      if (kind === WALL || kind === LAVA) solid[cy * solidW + cx] = 1;
+      if (kind === WALL || kind === LAVA) solid[cy * solidW + cx] = kind === WALL ? 1 : 2;
     }
   }
   return solid;
@@ -313,4 +313,10 @@ export function escapeRock(x: number, y: number): { x: number; y: number } {
     }
   }
   return best;
+}
+
+/** Rock stops flying shots; lava does not. */
+export function isRock(x: number, y: number): boolean {
+  if (x < CAVE_X || y < 0) return false;
+  return getSolid()[Math.floor(y / CELL) * solidW + Math.floor((x - CAVE_X) / CELL)] === 1;
 }

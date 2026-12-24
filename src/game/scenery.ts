@@ -6,7 +6,7 @@ type Shader = (x: number, y: number) => string | null;
 
 const cache = new Map<string, HTMLCanvasElement>();
 
-function bake(key: string, w: number, h: number, outline: string, shade: Shader): HTMLCanvasElement {
+export function bake(key: string, w: number, h: number, outline: string, shade: Shader): HTMLCanvasElement {
   const known = cache.get(key);
   if (known) return known;
   const canvas = document.createElement('canvas');
@@ -26,7 +26,7 @@ function bake(key: string, w: number, h: number, outline: string, shade: Shader)
   return canvas;
 }
 
-const step = (tones: string[], v: number) => tones[Math.max(0, Math.min(tones.length - 1, Math.floor(v * tones.length)))];
+export const step = (tones: string[], v: number) => tones[Math.max(0, Math.min(tones.length - 1, Math.floor(v * tones.length)))];
 
 function mixHex(a: string, b: string, t: number): string {
   const p = (s: string, i: number) => parseInt(s.slice(i, i + 2), 16);

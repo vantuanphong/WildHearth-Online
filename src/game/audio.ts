@@ -1,19 +1,48 @@
-// Cozy Web Audio synthesizer: crisp combat/farm SFX, gentle acoustic melody BGM,
-// time-of-day birdsong & evening crickets, surface-aware footsteps, and pet/bird cues.
+// Everything you hear is made here: effects, the band that plays music.ts, and the weather around you.
 
-export type SurfaceType = 'grass' | 'cobble' | 'wood';
+import type { HazardKind } from './bestiary';
+import { SONGS, SongId, Voice, midiToHz, readBar, readChord } from './music';
+import type { MonsterSpecies, WeatherType } from './types';
+
+export type SurfaceType = 'grass' | 'cobble' | 'wood' | 'sand' | 'snow' | 'stone';
+
+export interface Soundscape {
+  song: SongId;
+  /** 0 calm, 1 in a fight: brings in the drums. */
+  fight: number;
+  evening: number;
+  weather: WeatherType;
+  /** How close each of these is, 0..1. */
+  sea: number;
+  pond: number;
+  lava: number;
+  /** How deep in a cave. */
+  cave: number;
+}
+
+type LoopId = 'rain' | 'wind' | 'sea' | 'lava' | 'cave';
+
+/** Everything is mixed quietly and lifted here, in front of the limiter. */
+const LOUDNESS = 2.2;
 
 class SoundFX {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private bgmGain: GainNode | null = null;
+  private echo: GainNode | null = null;
+  private songGain: GainNode | null = null;
+  private loops: Partial<Record<LoopId, GainNode>> = {};
+  /** Where effects go: normally sfxGain, or a panner while a placed sound is being made. */
+  private out: AudioNode | null = null;
   private ambTimer: number | null = null;
-  private ambienceActive = false;
-  private noteStep = 0;
-  private eveningLevel = 0;
-  private nearWater = false;
-  private weather: 'sunny' | 'rain' | 'autumn' | 'snow' | 'fog' = 'sunny';
+  private scape: Soundscape = { song: 'village', fight: 0, evening: 0, weather: 'sunny', sea: 0, pond: 0, lava: 0, cave: 0 };
+  private song: SongId = 'village';
+  private step = 0;
+  private nextStepAt = 0;
+  private nextCueAt = 0;
+  private lastVoiceAt = 0;
+  private lastBurstAt = 0;
   private lastFootstepAt = 0;
   private lastFlutterAt = 0;
   private lastHitAt = 0;
@@ -32,8 +61,13 @@ class SoundFX {
       if (AudioCtor) {
         this.ctx = new AudioCtor();
         this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.value = 0.9;
-        this.masterGain.connect(this.ctx.destination);
+        this.masterGain.gain.value = LOUDNESS;
+        // Keeps a crowded fight from clipping
+        const limiter = this.ctx.createDynamicsCompressor();
+        limiter.threshold.value = -14;
+        limiter.ratio.value = 6;
+        this.masterGain.connect(limiter);
+        limiter.connect(this.ctx.destination);
 
         this.sfxGain = this.ctx.createGain();
         this.sfxGain.gain.value = this.sfxVolume;
@@ -51,9 +85,15 @@ class SoundFX {
           data[i] = Math.random() * 2 - 1;
         }
         this.noiseBuffer = buf;
+        this.buildRoom(this.ctx);
+        const ctx = this.ctx;
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) ctx.suspend().catch(() => {});
+          else if (!this.muted) ctx.resume().catch(() => {});
+        });
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
+    if (this.ctx && this.ctx.state === 'suspended' && !document.hidden) {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
@@ -62,7 +102,7 @@ class SoundFX {
   public setMuted(m: boolean) {
     this.muted = m;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.05);
+      this.masterGain.gain.setTargetAtTime(m ? 0 : LOUDNESS, this.ctx.currentTime, 0.05);
     }
   }
 
@@ -80,152 +120,300 @@ class SoundFX {
     }
   }
 
+  /** The echo, the music bus and the endless weather loops. */
+  private buildRoom(ctx: AudioContext) {
+    const length = Math.floor(ctx.sampleRate * 1.9);
+    const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch += 1) {
+      const data = impulse.getChannelData(ch);
+      let last = 0;
+      for (let i = 0; i < length; i += 1) {
+        // Highs die first, like in a real room
+        const damp = 0.25 + 0.6 * (i / length);
+        last = last * damp + (Math.random() * 2 - 1) * (1 - damp);
+        data[i] = last * Math.pow(1 - i / length, 2.6);
+      }
+    }
+    const room = ctx.createConvolver();
+    room.buffer = impulse;
+    this.echo = ctx.createGain();
+    this.echo.gain.value = 0.2;
+    this.echo.connect(room);
+    room.connect(this.masterGain!);
+
+    this.songGain = ctx.createGain();
+    this.songGain.connect(this.bgmGain!);
+    this.bgmGain!.connect(this.echo);
+    this.sfxGain!.connect(this.echo);
+
+    const rumble = ctx.createBuffer(1, ctx.sampleRate * 4, ctx.sampleRate);
+    const data = rumble.getChannelData(0);
+    for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
+    // Blend the end into the start so the loop has no click
+    const seam = Math.floor(ctx.sampleRate * 0.2);
+    for (let i = 0; i < seam; i += 1) {
+      const w = i / seam;
+      const at = data.length - seam + i;
+      data[at] = data[at] * Math.sqrt(1 - w) + data[i] * Math.sqrt(w);
+    }
+    const loop = (id: LoopId, type: BiquadFilterType, freq: number, q: number, sway: number, rate: number) => {
+      const src = ctx.createBufferSource();
+      src.buffer = rumble;
+      src.loop = true;
+      src.loopStart = 0.2;
+      const filter = ctx.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = freq;
+      filter.Q.value = q;
+      const swell = ctx.createGain();
+      swell.gain.value = 1 - sway;
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = rate;
+      const depth = ctx.createGain();
+      depth.gain.value = sway;
+      lfo.connect(depth);
+      depth.connect(swell.gain);
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(filter);
+      filter.connect(swell);
+      swell.connect(gain);
+      gain.connect(this.sfxGain!);
+      src.start(0, Math.random() * 3);
+      lfo.start();
+      this.loops[id] = gain;
+    };
+    loop('rain', 'highpass', 1500, 0.4, 0.08, 0.13);
+    loop('wind', 'bandpass', 420, 0.9, 0.45, 0.11);
+    loop('sea', 'lowpass', 620, 0.3, 0.48, 0.14);
+    loop('lava', 'lowpass', 130, 1.2, 0.3, 0.4);
+    loop('cave', 'bandpass', 210, 3, 0.4, 0.07);
+  }
+
+  public setScene(scape: Soundscape) {
+    this.scape = scape;
+    const ctx = this.ctx;
+    if (!ctx || !this.echo) return;
+    const { weather, sea, lava, cave, evening } = scape;
+    const outside = 1 - cave * 0.9;
+    const levels: Record<LoopId, number> = {
+      rain: weather === 'rain' ? 0.05 * outside : 0,
+      wind: (weather === 'snow' ? 0.12 : weather === 'autumn' ? 0.07 : weather === 'fog' ? 0.05 : 0.022 + evening * 0.015) * outside,
+      sea: sea * 0.13,
+      lava: lava * 0.3,
+      cave: cave * 0.13,
+    };
+    for (const id of Object.keys(levels) as LoopId[]) this.loops[id]?.gain.setTargetAtTime(levels[id], ctx.currentTime, 0.8);
+    this.echo.gain.setTargetAtTime(0.16 + cave * 0.5, ctx.currentTime, 0.6);
+  }
+
   public startAmbience() {
-    if (this.ambienceActive || typeof window === 'undefined') return;
+    if (this.ambTimer !== null || typeof window === 'undefined') return;
     this.ensureCtx();
-    this.ambienceActive = true;
-
-    // Gentle sunlit F-major pentatonic music-box / lute progression (cozy village vibe)
-    const dayMelody = [
-      349.23, 0, 440.0, 523.25, 0, 440.0, 392.0, 0,
-      329.63, 0, 392.0, 523.25, 0, 587.33, 523.25, 0,
-      349.23, 0, 440.0, 659.25, 0, 587.33, 523.25, 0,
-      392.0, 0, 440.0, 349.23, 0, 0, 293.66, 0,
-    ];
-    const dayBass = [174.61, 164.81, 146.83, 130.81];
-
-    // Softer twilight lullaby progression (D-minor / F-major nostalgic warmth)
-    const nightMelody = [
-      293.66, 0, 0, 440.0, 0, 392.0, 0, 349.23,
-      0, 329.63, 0, 0, 261.63, 0, 293.66, 0,
-    ];
-    const nightBass = [146.83, 116.54, 130.81, 110.0];
-
-    this.ambTimer = window.setInterval(() => {
-      if (this.muted) return;
-      const ctx = this.ctx;
-      if (!ctx || ctx.state !== 'running' || !this.bgmGain) return;
-
-      const isEve = this.eveningLevel > 0.35;
-      const melody = isEve ? nightMelody : dayMelody;
-      const bass = isEve ? nightBass : dayBass;
-      const freq = melody[this.noteStep % melody.length];
-
-      // Pluck warm kalimba/lute melody note
-      if (freq > 0) {
-        this.pluck(freq, isEve ? 1.15 : 0.72, isEve ? 0.055 : 0.068, 'triangle');
-        // Occasional delicate sparkling high harmonic shimmer in bright daytime
-        if (!isEve && Math.random() < 0.22) {
-          this.pluck(freq * 2, 0.5, 0.025, 'sine', 0.04);
-        }
-      }
-
-      // Soft warm bass chord pulse every 8 beats
-      if (this.noteStep % 8 === 0) {
-        const bFreq = bass[Math.floor(this.noteStep / 8) % bass.length];
-        this.pluck(bFreq, 1.9, 0.055, 'sine');
-      }
-
-      // Living nature ambience cues
-      if (this.weather === 'rain') {
-        this.rainPatter();
-      } else if (this.weather === 'snow' || this.weather === 'fog') {
-        if (Math.random() < 0.35) this.breezeSigh(this.weather === 'snow' ? 980 : 540);
-      } else if (!isEve && Math.random() < 0.14) {
-        this.birdChirp();
-      } else if (isEve && Math.random() < 0.26) {
-        this.cricketTrill();
-      }
-      if (this.nearWater && Math.random() < 0.3) {
-        this.waterDrop();
-      }
-
-      this.noteStep += 1;
-    }, 520);
-  }
-
-  public updateAmbience(
-    eveningLevel: number,
-    nearWater: boolean,
-    weather: 'sunny' | 'rain' | 'autumn' | 'snow' | 'fog' = 'sunny'
-  ) {
-    this.eveningLevel = eveningLevel;
-    this.nearWater = nearWater;
-    this.weather = weather;
-  }
-
-  private rainPatter() {
-    const ctx = this.ctx;
-    if (!ctx || !this.bgmGain || !this.noiseBuffer) return;
-    const now = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1600 + Math.random() * 900, now);
-    filter.Q.value = 0.7;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.045, now + 0.08);
-    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.56);
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.bgmGain);
-    src.start(now, Math.random() * 0.3, 0.58);
-    src.stop(now + 0.6);
-  }
-
-  private breezeSigh(baseFreq: number) {
-    const ctx = this.ctx;
-    if (!ctx || !this.bgmGain || !this.noiseBuffer) return;
-    const now = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(baseFreq * 0.85, now);
-    filter.frequency.exponentialRampToValueAtTime(baseFreq * 1.25, now + 0.45);
-    filter.Q.value = 1.6;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.028, now + 0.2);
-    gain.gain.exponentialRampToValueAtTime(0.0006, now + 0.92);
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.bgmGain);
-    src.start(now, Math.random() * 0.1, 0.94);
-    src.stop(now + 0.96);
+    this.ambTimer = window.setInterval(() => this.play(), 70);
   }
 
   public stopAmbience() {
-    if (this.ambTimer !== null) {
-      window.clearInterval(this.ambTimer);
-      this.ambTimer = null;
-    }
-    this.ambienceActive = false;
+    if (this.ambTimer !== null) window.clearInterval(this.ambTimer);
+    this.ambTimer = null;
+    for (const gain of Object.values(this.loops)) gain.gain.value = 0;
   }
 
-  private pluck(
-    freq: number,
-    duration: number,
-    volume: number,
-    type: OscillatorType = 'triangle',
-    delay = 0
-  ) {
+  /** Writes the next moments of music; notes are booked slightly ahead so timing never wobbles. */
+  private play() {
     const ctx = this.ctx;
-    if (!ctx || !this.bgmGain) return;
-    const now = ctx.currentTime + delay;
-    const osc = ctx.createOscillator();
+    if (this.muted || !ctx || ctx.state !== 'running' || !this.songGain) return;
+    const now = ctx.currentTime;
+    if (this.nextStepAt < now) this.nextStepAt = now + 0.06;
+
+    if (now >= this.nextCueAt) {
+      this.nextCueAt = now + 0.5;
+      this.playNature();
+    }
+    while (this.nextStepAt < now + 0.22) {
+      const wanted = this.scape.song;
+      // A boss cuts in at once, other tunes wait for the end of the bar
+      if (wanted !== this.song && (wanted === 'boss' || this.step % 8 === 0)) {
+        const at = this.nextStepAt;
+        const gain = this.songGain;
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setTargetAtTime(0, now, 0.12);
+        // The old tune rings out on its own bus
+        window.setTimeout(() => gain.disconnect(), 1500);
+        this.songGain = ctx.createGain();
+        this.songGain.gain.setValueAtTime(0, at);
+        this.songGain.gain.linearRampToValueAtTime(1, at + (wanted === 'boss' ? 0.05 : 1.2));
+        this.songGain.connect(this.bgmGain!);
+        this.song = wanted;
+        this.step = 0;
+        this.nextStepAt = at + (wanted === 'boss' ? 0.05 : 0.5);
+      }
+      this.playStep(this.nextStepAt);
+      this.nextStepAt += 30 / SONGS[this.song].bpm;
+      this.step += 1;
+    }
+  }
+
+  private playStep(at: number) {
+    const song = SONGS[this.song];
+    const beat = 30 / song.bpm;
+    const step = this.step % 8;
+    const bar = Math.floor(this.step / 8) % song.chords.length;
+    const chord = readChord(song.chords[bar]);
+    const fight = this.song === 'boss' ? 1 : this.scape.fight;
+    const human = () => (Math.random() - 0.5) * 0.012 + 0.006;
+
+    if (step === 0) {
+      if (song.pad > 0) for (const midi of chord) this.hold(midiToHz(midi + 12), at, beat * 8, 0.016 * song.pad);
+      this.note('bass', midiToHz(chord[0] - 12), at, beat * 3.4, 0.17);
+    } else if (step === 4) this.note('bass', midiToHz((fight > 0.5 ? chord[0] : chord[2] - 12) - 12), at, beat * 3, 0.12);
+    if (fight > 0.4 && step % 2 === 1) this.note('bass', midiToHz(chord[0] - 12), at, beat * 0.9, 0.08 * fight);
+
+    const tone = song.arp[step];
+    if (tone !== '.') {
+      const n = Number(tone);
+      this.note(song.arpVoice, midiToHz(chord[n % 3] + 12 + Math.floor(n / 3) * 12), at + human(), beat * 2.4, step === 0 ? 0.05 : 0.036);
+    }
+    for (const n of readBar(song.lead[bar])) {
+      if (n.step === step) this.note(song.voice, midiToHz(n.midi), at + human(), beat * n.length, 0.075);
+    }
+
+    const calm = this.song === 'boss' ? 1 : 0.42;
+    if (song.drums && song.drums[step] !== '.') this.drum(song.drums[step], at, calm);
+    if (fight > 0.4 && this.song !== 'boss') this.drum('ktststtt'[step], at, 0.75 * fight);
+  }
+
+  private note(voice: Voice | 'bass', freq: number, at: number, length: number, volume: number) {
+    const ctx = this.ctx!;
     const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, now);
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(volume, now + 0.018);
-    gain.gain.exponentialRampToValueAtTime(0.0008, now + duration);
-    osc.connect(gain);
-    gain.connect(this.bgmGain);
-    osc.start(now);
-    osc.stop(now + duration + 0.04);
+    gain.connect(this.songGain!);
+    const g = gain.gain;
+    g.setValueAtTime(0.0001, at);
+    let end = at + length;
+    const osc = (type: OscillatorType, hz: number, to: AudioNode, stop: number) => {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = hz;
+      o.connect(to);
+      o.start(at);
+      o.stop(stop);
+      return o;
+    };
+
+    if (voice === 'lute' || voice === 'bass') {
+      const ring = voice === 'bass' ? length : Math.max(0.7, length * 1.2);
+      end = at + ring;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(Math.min(6000, freq * 7), at);
+      filter.frequency.exponentialRampToValueAtTime(freq * 1.6, at + ring * 0.55);
+      filter.connect(gain);
+      osc('triangle', freq, filter, end);
+      if (voice === 'lute') osc('sawtooth', freq * 1.002, filter, end);
+      g.linearRampToValueAtTime(volume * (voice === 'lute' ? 0.7 : 1), at + 0.006);
+      g.exponentialRampToValueAtTime(0.0005, end);
+    } else if (voice === 'bell') {
+      end = at + Math.max(1.6, length * 1.5);
+      osc('sine', freq, gain, end);
+      const shine = ctx.createGain();
+      shine.gain.setValueAtTime(0.32, at);
+      shine.gain.exponentialRampToValueAtTime(0.001, at + 0.5);
+      shine.connect(gain);
+      osc('sine', freq * 2.76, shine, end);
+      g.linearRampToValueAtTime(volume * 0.8, at + 0.004);
+      g.exponentialRampToValueAtTime(0.0004, end);
+    } else {
+      const horn = voice === 'horn';
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(freq * (horn ? 1.5 : 3), at);
+      filter.frequency.linearRampToValueAtTime(freq * (horn ? 4 : 4.5), at + 0.09);
+      filter.connect(gain);
+      const main = osc(horn ? 'sawtooth' : 'triangle', freq, filter, end + 0.14);
+      if (horn) osc('sawtooth', freq * 1.006, filter, end + 0.14);
+      if (length > 0.4) {
+        // Long notes start plain and then waver
+        const lfo = ctx.createOscillator();
+        lfo.frequency.value = 5.2;
+        const depth = ctx.createGain();
+        depth.gain.setValueAtTime(0, at + 0.2);
+        depth.gain.linearRampToValueAtTime(freq * 0.007, at + 0.45);
+        lfo.connect(depth);
+        depth.connect(main.frequency);
+        lfo.start(at);
+        lfo.stop(end + 0.14);
+      }
+      const level = volume * (horn ? 0.42 : 0.9);
+      g.linearRampToValueAtTime(level, at + (horn ? 0.05 : 0.035));
+      g.setValueAtTime(level, Math.max(at + 0.06, end - 0.05));
+      g.exponentialRampToValueAtTime(0.0005, end + 0.12);
+      end += 0.14;
+    }
+  }
+
+  private hold(freq: number, at: number, length: number, volume: number) {
+    const ctx = this.ctx!;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 780;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.linearRampToValueAtTime(volume, at + length * 0.3);
+    gain.gain.setValueAtTime(volume, at + length * 0.75);
+    gain.gain.linearRampToValueAtTime(0.0001, at + length * 1.15);
+    filter.connect(gain);
+    gain.connect(this.songGain!);
+    for (const cents of [-6, 6]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = freq;
+      osc.detune.value = cents;
+      osc.connect(filter);
+      osc.start(at);
+      osc.stop(at + length * 1.16);
+    }
+  }
+
+  private drum(kind: string, at: number, volume: number) {
+    const ctx = this.ctx!;
+    const gain = ctx.createGain();
+    gain.connect(this.songGain!);
+    const body = (from: number, to: number, time: number, level: number) => {
+      const osc = ctx.createOscillator();
+      osc.frequency.setValueAtTime(from, at);
+      osc.frequency.exponentialRampToValueAtTime(to, at + time * 0.6);
+      gain.gain.setValueAtTime(level * volume, at);
+      gain.gain.exponentialRampToValueAtTime(0.0006, at + time);
+      osc.connect(gain);
+      osc.start(at);
+      osc.stop(at + time);
+    };
+    if (kind === 'k') return body(120, 44, 0.24, 0.3);
+    if (kind === 't') return body(165, 82, 0.26, 0.16);
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    const hat = kind === 'h';
+    filter.type = hat ? 'highpass' : 'bandpass';
+    filter.frequency.value = hat ? 6800 : 1900;
+    filter.Q.value = 0.6;
+    const time = hat ? 0.045 : 0.13;
+    gain.gain.setValueAtTime((hat ? 0.04 : 0.12) * volume, at);
+    gain.gain.exponentialRampToValueAtTime(0.0006, at + time);
+    src.connect(filter);
+    filter.connect(gain);
+    src.start(at, Math.random() * 0.7, time + 0.01);
+  }
+
+  private playNature() {
+    const { evening, weather, pond, cave } = this.scape;
+    if (pond > 0.3 && Math.random() < 0.3) this.waterDrop();
+    if (cave > 0.5) {
+      if (Math.random() < 0.1) this.waterDrop();
+    } else if (weather !== 'rain' && weather !== 'snow') {
+      if (evening < 0.35 && Math.random() < 0.13) this.birdChirp();
+      else if (evening > 0.45 && Math.random() < 0.26) this.cricketTrill();
+    }
   }
 
   private birdChirp() {
@@ -309,7 +497,7 @@ class SoundFX {
     gain.gain.setValueAtTime(volume, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
     osc.connect(gain);
-    gain.connect(this.sfxGain);
+    gain.connect(this.out ?? this.sfxGain);
     osc.start(now);
     osc.stop(now + duration + 0.02);
   }
@@ -339,8 +527,8 @@ class SoundFX {
     gain.gain.exponentialRampToValueAtTime(0.0008, now + duration);
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.sfxGain);
-    src.start(now);
+    gain.connect(this.out ?? this.sfxGain);
+    src.start(now, Math.random() * Math.max(0, 0.9 - duration));
     src.stop(now + duration + 0.03);
   }
 
@@ -352,9 +540,93 @@ class SoundFX {
       this.tone(260 + Math.random() * 55, 130, 0.045, 'triangle', 0.032);
     } else if (surface === 'wood') {
       this.tone(175 + Math.random() * 30, 88, 0.06, 'sine', 0.045);
+    } else if (surface === 'stone') {
+      this.tone(210 + Math.random() * 40, 92, 0.05, 'triangle', 0.036);
+      this.noiseBurst(0.03, 2400, 1200, 'bandpass', 0.012, 1.4);
+    } else if (surface === 'sand') {
+      this.noiseBurst(0.1, 900, 420, 'bandpass', 0.026, 0.8);
+    } else if (surface === 'snow') {
+      this.noiseBurst(0.06, 2100, 1300, 'bandpass', 0.03, 1.6);
+      this.noiseBurst(0.07, 1500, 900, 'bandpass', 0.024, 1.6, 0.045);
     } else {
-      this.tone(125 + Math.random() * 30, 68, 0.045, 'sine', 0.025);
+      this.noiseBurst(0.06, 1500, 700, 'bandpass', 0.016, 0.9);
+      this.tone(125 + Math.random() * 30, 68, 0.045, 'sine', 0.022);
     }
+  }
+
+  /** Makes a sound that sits left or right of the hero and fades with distance. */
+  private place(dx: number, make: () => void) {
+    const ctx = this.ensureCtx();
+    if (!ctx || !this.sfxGain) return;
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = Math.max(-0.8, Math.min(0.8, dx / 380));
+    const gain = ctx.createGain();
+    gain.gain.value = 1 / (1 + Math.abs(dx) / 300);
+    pan.connect(gain);
+    gain.connect(this.sfxGain);
+    this.out = pan;
+    make();
+    this.out = null;
+  }
+
+  monster(species: MonsterSpecies, mood: 'alert' | 'attack' | 'die', dx = 0, boss = false) {
+    const now = performance.now();
+    if (!boss && mood !== 'die' && now - this.lastVoiceAt < 110) return;
+    this.lastVoiceAt = now;
+    this.place(dx, () => {
+      const p = (0.92 + Math.random() * 0.16) * (boss ? 0.6 : 1);
+      const v = boss ? 1.7 : 1;
+      const long = mood === 'die' ? 1.8 : 1;
+      const end = mood === 'die' ? 0.45 : mood === 'attack' ? 1.35 : 1;
+      if (species === 'slime') {
+        this.tone(210 * p, 340 * p * end, 0.1 * long, 'sine', 0.06 * v);
+        this.noiseBurst(0.09 * long, 700, 260, 'lowpass', 0.05 * v, 3);
+      } else if (species === 'mushroom') {
+        this.tone(300 * p, 240 * p * end, 0.09, 'triangle', 0.05 * v);
+        this.tone(250 * p, 190 * p * end, 0.12 * long, 'triangle', 0.045 * v, 0.08);
+        if (mood !== 'alert') this.noiseBurst(0.24, 1800, 700, 'bandpass', 0.03 * v, 0.8, 0.05);
+      } else if (species === 'fox') {
+        this.tone(620 * p, 900 * p * end, 0.07, 'sawtooth', 0.026 * v);
+        this.tone(860 * p, 420 * p * end, 0.13 * long, 'sawtooth', 0.026 * v, 0.07);
+        if (boss) this.tone(300, 520, 0.8, 'sawtooth', 0.03, 0.1);
+      } else if (species === 'sheep') {
+        for (let i = 0; i < 4; i += 1) this.tone((330 - i * 9) * p, (300 - i * 9) * p * end, 0.07 * long, 'sawtooth', 0.02 * v, i * 0.058);
+      } else if (species === 'golem') {
+        this.tone(96 * p, 62 * p * end, 0.32 * long, 'sawtooth', 0.075 * v);
+        this.noiseBurst(0.3 * long, 420, 130, 'lowpass', 0.08 * v, 1.2);
+      } else if (species === 'bat') {
+        this.tone(2500 * p, 3300 * p * end, 0.05, 'square', 0.009);
+        this.tone(3100 * p, 2100 * p * end, 0.07 * long, 'square', 0.009, 0.06);
+      } else {
+        this.tone(720 * p, 1080 * p * end, 0.26 * long, 'sine', 0.034 * v);
+        this.tone(1090 * p, 1440 * p * end, 0.3 * long, 'sine', 0.02 * v, 0.05);
+      }
+    });
+  }
+
+  /** Marked ground going off. */
+  burst(kind: HazardKind, dx = 0) {
+    const now = performance.now();
+    if (now - this.lastBurstAt < 60) return;
+    this.lastBurstAt = now;
+    this.place(dx, () => {
+      if (kind === 'fire') {
+        this.noiseBurst(0.38, 380, 1500, 'lowpass', 0.12, 0.9);
+        this.tone(120, 46, 0.3, 'triangle', 0.1);
+      } else if (kind === 'ice') {
+        this.noiseBurst(0.12, 5200, 2600, 'highpass', 0.05, 1.2);
+        for (let i = 0; i < 3; i += 1) this.tone(1500 + Math.random() * 1400, 900, 0.16, 'sine', 0.024, i * 0.035);
+      } else if (kind === 'spore') {
+        this.noiseBurst(0.3, 1300, 420, 'bandpass', 0.06, 0.8);
+        this.tone(190, 110, 0.14, 'sine', 0.06);
+      } else if (kind === 'moon') {
+        this.tone(980, 330, 0.3, 'sine', 0.05);
+        this.noiseBurst(0.2, 2600, 700, 'bandpass', 0.04, 1.6);
+      } else {
+        this.noiseBurst(0.24, 700, 150, 'lowpass', 0.12, 0.9);
+        this.tone(105, 42, 0.24, 'triangle', 0.1);
+      }
+    });
   }
 
   flutter() {
@@ -472,9 +744,14 @@ class SoundFX {
   }
 
   levelUp() {
-    this.tone(440, 440, 0.1, 'triangle', 0.08, 0);
-    this.tone(554, 554, 0.1, 'triangle', 0.08, 0.08);
-    this.tone(659, 880, 0.28, 'sine', 0.09, 0.16);
+    // A short fanfare
+    [523, 659, 784].forEach((f, i) => this.tone(f, f, 0.13, 'triangle', 0.075, i * 0.09));
+    for (const f of [523, 784, 1046, 1318]) this.tone(f, f, 0.75, 'triangle', 0.045, 0.28);
+    this.noiseBurst(0.5, 3000, 7000, 'highpass', 0.018, 0.8, 0.28);
+  }
+
+  faint() {
+    [392, 349, 311, 262].forEach((f, i) => this.tone(f, f * 0.98, 0.26, 'triangle', 0.06, i * 0.17));
   }
 
   farmPop() {

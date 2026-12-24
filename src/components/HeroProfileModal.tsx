@@ -1,7 +1,8 @@
 import { ReactNode, useState } from 'react';
 import { sfx } from '../game/audio';
 import { localize } from '../game/content';
-import { FISH_META, HERO_TINTS, MONSTER_META, WEAPON_META, getMaxHp, getMaxStamina, getUnlockedSlots, getWeaponDamageBonus } from '../game/data';
+import { FISH_META, HERO_TINTS, MONSTER_META, WEAPON_META, getUnlockedSlots, getWeaponDamageBonus } from '../game/data';
+import { NO_STATS, STAT_META, StatId, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getResetCost, getStatBonus } from '../game/stats';
 import { getWeaponLabel, t } from '../game/i18n';
 import { AudioPrefs } from '../game/storage';
 import { PlayerSave } from '../game/types';
@@ -47,7 +48,7 @@ export function HeroProfileModal({
   const pet = save.pets.find((p) => p.uid === save.activePetUid);
   const weaponLevel = save.weaponLevels?.[save.weapon] ?? 1;
   const attack = Math.round(
-    (WEAPON_META[save.weapon].baseDmg + getWeaponDamageBonus(weaponLevel) + (pet?.bonusDmg ?? 0)) * (1 + (save.level - 1) * 0.12)
+    (WEAPON_META[save.weapon].baseDmg + getWeaponDamageBonus(weaponLevel) + (pet?.bonusDmg ?? 0)) * (1 + (save.level - 1) * 0.12) * getStatBonus(save).damage
   );
   const block = (save.weapon === 'sword' ? 78 : 72) + (pet?.species === 'sheep' ? 5 : 0);
   const species = new Set([...(save.caughtSpecies ?? []), ...save.pets.map((p) => p.species)]).size;
@@ -57,6 +58,18 @@ export function HeroProfileModal({
     if (heroName === save.heroName) return;
     sfx.pickup();
     onUpdate({ ...save, heroName });
+  };
+  const stats = save.stats ?? NO_STATS;
+  const free = getFreePoints(save);
+  const spent = stats.str + stats.vit + stats.agi + stats.spi;
+  const resetCost = getResetCost(save.level);
+  const addPoint = (id: StatId) => {
+    sfx.upgrade();
+    onUpdate({ ...save, stats: { ...stats, [id]: stats[id] + 1 } });
+  };
+  const resetStats = () => {
+    sfx.pickup();
+    onUpdate({ ...save, gold: save.gold - resetCost, stats: { ...NO_STATS } });
   };
   const changeZoom = (delta: number) => setZoom(onZoom(delta) ?? zoom);
 
@@ -145,13 +158,45 @@ export function HeroProfileModal({
               </div>
             </div>
           </div>
-          <div className="grid gap-x-10 sm:grid-cols-2">
+          <Section title={free > 0 ? tr(`Stats, ${free} points to spend`, `Chỉ số, còn ${free} điểm`) : tr('Stats', 'Chỉ số')}>
+            {(Object.keys(STAT_META) as StatId[]).map((id) => (
+              <Line
+                key={id}
+                label={
+                  <>
+                    {tr(...STAT_META[id].name)}
+                    <span className="text-soft block text-sm">{tr(...STAT_META[id].effect)}</span>
+                  </>
+                }
+              >
+                <span className="font-display w-8 text-right text-2xl">{stats[id]}</span>
+                <button
+                  type="button"
+                  className="btn btn-square"
+                  disabled={free <= 0}
+                  aria-label={tr(`Add a point to ${STAT_META[id].name[0]}`, `Cộng điểm ${STAT_META[id].name[1]}`)}
+                  onClick={() => addPoint(id)}
+                >
+                  +
+                </button>
+              </Line>
+            ))}
+            {spent > 0 && (
+              <Line label={tr('Take all points back', 'Lấy lại toàn bộ điểm')}>
+                <button type="button" className="btn" disabled={save.gold < resetCost} onClick={resetStats}>
+                  {resetCost} {tr('gold', 'vàng')}
+                </button>
+              </Line>
+            )}
+          </Section>
+          <div className="mt-6 grid gap-x-10 sm:grid-cols-2">
             <Section title={`Lv.${save.level}`}>
               <Line label={tr('Health', 'Máu')}>
-                {getMaxHp(save.level, save.cottageLevel, pet?.bonusHp ?? 0, save.activeMealBuff?.hpBonus ?? 0)}
+                {getHeroMaxHp(save)}
               </Line>
-              <Line label={tr('Stamina', 'Thể lực')}>{getMaxStamina(save.level)}</Line>
+              <Line label={tr('Stamina', 'Thể lực')}>{getHeroMaxStamina(save)}</Line>
               <Line label={`${tr('Attack', 'Tấn công')}, ${getWeaponLabel(save.weapon, lang).toLowerCase()} Lv.${weaponLevel}`}>{attack}</Line>
+              <Line label={tr('Crit chance', 'Chí mạng')}>{10 + getStatBonus(save).crit}%</Line>
               <Line label={tr('Damage blocked', 'Sát thương đỡ được')}>{block}%</Line>
               <Line label={tr('Card slots', 'Ô thẻ')}>{getUnlockedSlots(save.level)}/10</Line>
             </Section>

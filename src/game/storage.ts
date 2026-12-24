@@ -1,3 +1,4 @@
+import { readStats } from './stats';
 import { createInitialSave, MAX_COMBO_SLOTS } from './data';
 import { LanguageCode, PlayerSave } from './types';
 
@@ -120,6 +121,7 @@ export function loadSave(): PlayerSave {
       ...base,
       ...parsed,
       level,
+      stats: readStats(parsed.stats, level),
       cottageLevel,
       hp,
       activePetUid,

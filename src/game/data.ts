@@ -706,6 +706,20 @@ export const MONSTER_META: Record<
     hp: 155, dmg: 22, speed: 50, radius: 23, xp: 60, gold: 38,
     seed: 'moss_fruit', petBonusDmg: 11, petBonusHp: 38, color: '#9DA59A',
   },
+  bat: {
+    name: 'Cave Bat',
+    role: 'Swift Biter',
+    ability: 'Bites nearby monsters and brings a little health back to you.',
+    hp: 66, dmg: 14, speed: 104, radius: 16, xp: 32, gold: 18,
+    seed: 'ember_flower', petBonusDmg: 9, petBonusHp: 12, color: '#A85C48',
+  },
+  wisp: {
+    name: 'Wisp',
+    role: 'Spell Caster',
+    ability: 'Throws spirit orbs that slow monsters down.',
+    hp: 82, dmg: 17, speed: 54, radius: 17, xp: 44, gold: 26,
+    seed: 'moon_berry', petBonusDmg: 12, petBonusHp: 16, color: '#86D3F5',
+  },
 };
 
 export const CROP_META: Record<
@@ -899,6 +913,8 @@ export const MONSTER_HABITATS: Record<MonsterSpecies, string> = {
   fox: 'Eastern ridge & dusk prowls (ranged)',
   sheep: 'Northern hills & snowy weather',
   golem: 'Deep woods, cavern & Boss arenas',
+  bat: 'Both caves, up near the ceiling',
+  wisp: 'Frost Cavern, around the crystals',
 };
 
 export interface WeatherMetaEntry {
@@ -1059,6 +1075,18 @@ export const PET_EVOLVED_META: Record<
     titlesVi: ['Golem Rêu', 'Titan Tinh Thể', 'Cự Thần Cổ Đại'],
     skills: ['Heavy melee slam', 'Quake slam + brief stun', 'Titan shockwave + iron guard'],
     skillsVi: ['Đập đất sát thương nặng', 'Chấn địa + làm choáng ngắn', 'Sóng xung kích + giáp thép'],
+  },
+  bat: {
+    titles: ['Cave Bat', 'Dusk Wing', 'Night Monarch'],
+    titlesVi: ['Dơi Hang', 'Dơi Hoàng Hôn', 'Chúa Tể Đêm'],
+    skills: ['Bites and returns some health', 'Stronger bite, more health', 'Bites two monsters at once'],
+    skillsVi: ['Cắn quái, hồi ít máu cho bạn', 'Cắn đau hơn, hồi nhiều hơn', 'Cắn hai quái cùng lúc'],
+  },
+  wisp: {
+    titles: ['Wisp', 'Lantern Wisp', 'Starlight'],
+    titlesVi: ['Đốm Linh', 'Đốm Đèn Lồng', 'Ánh Sao'],
+    skills: ['Throws a slowing orb', 'Two orbs', 'Three piercing orbs'],
+    skillsVi: ['Ném cầu làm chậm', 'Ném hai cầu', 'Ném ba cầu xuyên quái'],
   },
 };
 

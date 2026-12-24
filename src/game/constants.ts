@@ -115,32 +115,43 @@ export const BUSHES: Array<[number, number, boolean]> = [
   [790, 1120, true], [1000, 1080, false], [800, 1400, true], [980, 1560, false], [830, 1760, true],
 ];
 
-export const SPAWN_POINTS: Array<{ x: number; y: number; species: MonsterSpecies[]; zone?: 'forest' | 'cavern' | 'frost_cavern' }> = [
-  { x: 830, y: 250, species: ['slime', 'mushroom'], zone: 'forest' },
-  { x: 960, y: 500, species: ['slime', 'fox'], zone: 'forest' },
-  { x: 1120, y: 245, species: ['mushroom', 'sheep'], zone: 'forest' },
-  { x: 1200, y: 545, species: ['fox', 'slime'], zone: 'forest' },
-  { x: 1365, y: 280, species: ['fox', 'golem'], zone: 'forest' },
-  { x: 1370, y: 645, species: ['sheep', 'mushroom'], zone: 'forest' },
-  { x: 960, y: 790, species: ['slime', 'sheep'], zone: 'forest' },
-  { x: 1235, y: 805, species: ['golem', 'fox'], zone: 'forest' },
+export const SPAWN_POINTS: Array<{
+  x: number;
+  y: number;
+  species: MonsterSpecies[];
+  zone: 'forest' | 'cavern' | 'frost_cavern';
+  /** Lowest and highest level found here. */
+  level: [number, number];
+}> = [
+  { x: 830, y: 250, species: ['slime', 'mushroom'], zone: 'forest', level: [1, 4] },
+  { x: 960, y: 500, species: ['slime', 'fox'], zone: 'forest', level: [2, 5] },
+  { x: 1120, y: 245, species: ['mushroom', 'sheep'], zone: 'forest', level: [2, 5] },
+  { x: 1200, y: 545, species: ['fox', 'slime'], zone: 'forest', level: [3, 6] },
+  { x: 1365, y: 280, species: ['fox', 'golem'], zone: 'forest', level: [4, 7] },
+  { x: 1370, y: 645, species: ['sheep', 'mushroom'], zone: 'forest', level: [3, 6] },
+  { x: 960, y: 790, species: ['slime', 'sheep'], zone: 'forest', level: [3, 6] },
+  { x: 1235, y: 805, species: ['golem', 'fox'], zone: 'forest', level: [5, 8] },
   // Southern woods, past the lakeside gate
-  { x: 850, y: 1140, species: ['slime', 'mushroom'], zone: 'forest' },
-  { x: 985, y: 1390, species: ['fox', 'sheep'], zone: 'forest' },
-  { x: 815, y: 1570, species: ['mushroom', 'slime'], zone: 'forest' },
-  { x: 990, y: 1750, species: ['golem', 'fox'], zone: 'forest' },
-  // Ember Cavern guardians (East Zone)
-  { x: 1690, y: 250, species: ['fox', 'golem'], zone: 'cavern' },
-  { x: 1715, y: 660, species: ['golem', 'mushroom'], zone: 'cavern' },
-  { x: 1990, y: 235, species: ['fox', 'golem'], zone: 'cavern' },
-  // Frost Cavern guardians (Southeast Underground Spring)
-  { x: 1525, y: 1005, species: ['sheep', 'slime'], zone: 'frost_cavern' },
-  { x: 1645, y: 1135, species: ['sheep', 'golem'], zone: 'frost_cavern' },
-  { x: 2010, y: 985, species: ['fox', 'sheep'], zone: 'frost_cavern' },
-  { x: 1370, y: 1390, species: ['sheep', 'slime'], zone: 'frost_cavern' },
-  { x: 1820, y: 1420, species: ['golem', 'sheep'], zone: 'frost_cavern' },
-  { x: 1520, y: 1690, species: ['golem', 'fox'], zone: 'frost_cavern' },
-  { x: 1990, y: 1700, species: ['sheep', 'golem'], zone: 'frost_cavern' },
+  { x: 850, y: 1140, species: ['slime', 'mushroom'], zone: 'forest', level: [3, 7] },
+  { x: 985, y: 1390, species: ['fox', 'sheep'], zone: 'forest', level: [5, 9] },
+  { x: 815, y: 1570, species: ['mushroom', 'slime'], zone: 'forest', level: [6, 10] },
+  { x: 990, y: 1750, species: ['golem', 'fox'], zone: 'forest', level: [7, 11] },
+  // Ember Cavern
+  { x: 1690, y: 250, species: ['bat', 'slime'], zone: 'cavern', level: [8, 14] },
+  { x: 1715, y: 660, species: ['golem', 'mushroom'], zone: 'cavern', level: [9, 16] },
+  { x: 1990, y: 235, species: ['bat', 'golem'], zone: 'cavern', level: [9, 16] },
+  { x: 1660, y: 390, species: ['slime', 'mushroom'], zone: 'cavern', level: [8, 13] },
+  { x: 2030, y: 700, species: ['golem', 'bat'], zone: 'cavern', level: [11, 18] },
+  { x: 1830, y: 640, species: ['bat'], zone: 'cavern', level: [10, 17] },
+  // Frost Cavern
+  { x: 1525, y: 1005, species: ['sheep', 'slime'], zone: 'frost_cavern', level: [12, 20] },
+  { x: 1645, y: 1135, species: ['wisp', 'sheep'], zone: 'frost_cavern', level: [12, 20] },
+  { x: 2010, y: 985, species: ['fox', 'bat'], zone: 'frost_cavern', level: [13, 22] },
+  { x: 1370, y: 1390, species: ['slime', 'bat'], zone: 'frost_cavern', level: [13, 22] },
+  { x: 1820, y: 1420, species: ['golem', 'wisp'], zone: 'frost_cavern', level: [15, 25] },
+  { x: 1520, y: 1690, species: ['golem', 'fox'], zone: 'frost_cavern', level: [16, 26] },
+  { x: 1990, y: 1700, species: ['wisp', 'golem'], zone: 'frost_cavern', level: [17, 28] },
+  { x: 1700, y: 1530, species: ['bat', 'fox'], zone: 'frost_cavern', level: [16, 26] },
 ];
 
 export const CAVERN_CRYSTALS: Array<{ x: number; y: number; h: number; color: string; glow: string }> = [

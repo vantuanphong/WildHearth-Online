@@ -30,8 +30,6 @@ import {
   getDayPhase,
   getEveningGlowValue,
   getFarmPlotPosition,
-  getMaxHp,
-  getMaxStamina,
   getUnlockedSlots,
   getWeaponDamageBonus,
   getWeaponUpgradeCost,
@@ -91,10 +89,13 @@ import {
   WorldDrop,
   ZoneId,
 } from './types';
-import { CAVE_X, LAVA_POOLS, eachCaveBlock, escapeRock, getCave, getShelter } from './caves';
+import { BOSSES, BossId, HazardKind, MOVES, MoveId, SPECIES_MOVES, Variant, getVariantName, levelDmg, levelGold, levelHp, levelXp, pickLevel } from './bestiary';
+import { CAVE_X, LAVA_POOLS, eachCaveBlock, escapeRock, getCave, getShelter, isRock } from './caves';
 import { Caster, drawGroundCover, drawSnowCap, drawSunShadows } from './groundCover';
 import { Light, drawLighting, getDarkness, getSkyColor, getSun } from './lighting';
+import { HOVER, MONSTER_HEIGHT, getMonsterImage, whiten } from './monsterArt';
 import { hash2 } from './noise';
+import { POINTS_PER_LEVEL, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getStatBonus } from './stats';
 import { SCENERY, drawFlame, drawProp, getCrystalImage, getPropImage } from './scenery';
 import { drawCloudShadows, drawWeather } from './weather';
 
@@ -122,6 +123,8 @@ export interface EngineCallbacks {
   onSaveChange: (save: PlayerSave) => void;
   onOpenModal: (modal: NpcService) => void;
 }
+
+const HAZARD_COLOR: Record<HazardKind, string> = { rock: '#F2A33C', fire: '#FF5A2E', ice: '#7CD8FF', spore: '#C070E0', moon: '#B07CFF' };
 
 export class WildHearthEngine {
   private canvas: HTMLCanvasElement;
@@ -257,16 +260,20 @@ export class WildHearthEngine {
   private sleepFade = 0;
   private knockoutFade = 0;
   private bossRespawnTimer = 0;
-  private bossSummonedPhase2 = false;
   private cavernBossRespawnTimer = 0;
-  private cavernBossPhase2 = false;
   private frostBossRespawnTimer = 0;
-  private frostBossPhase2 = false;
   private nightMiniBossSpawnedNight = -1;
   private relicHitCounter = 0;
   private weatherShiftTimer = 58;
   private prevWeather: WeatherType = 'sunny';
   private weatherBlend = 1;
+  /** Marked ground that is about to erupt. */
+  private hazards: Array<{ x: number; y: number; r: number; delay: number; maxDelay: number; dmg: number; kind: HazardKind; owner: ActiveMonster }> = [];
+  /** Beaten monsters, falling apart. */
+  private fallen: Array<{ image: HTMLCanvasElement; x: number; y: number; vx: number; vy: number; w: number; h: number; flip: boolean; life: number }> = [];
+  private chillTimer = 0;
+  private fight = 0;
+  private bossMusic = 0;
   /** How wet and how snowed-in the ground is, 0 to 1. Both lag behind the sky. */
   private wetness = 0;
   private snowCover = 0;
@@ -349,7 +356,7 @@ export class WildHearthEngine {
     this.callbacks = callbacks;
     this.save = initialSave;
 
-    this.stamina = getMaxStamina(this.save.level);
+    this.stamina = getHeroMaxStamina(this.save);
     this.spawnCooldowns = SPAWN_POINTS.map(() => 0);
 
     // Deterministic cozy wildflowers (with springy sway when brushed past)
@@ -410,9 +417,9 @@ export class WildHearthEngine {
     for (let i = 0; i < SPAWN_POINTS.length; i += 1) {
       this.spawnMonsterAtSlot(i);
     }
-    this.spawnForestBoss();
-    this.spawnCavernBoss();
-    this.spawnFrostBoss();
+    this.spawnBoss('forest');
+    this.spawnBoss('cavern');
+    this.spawnBoss('frost');
 
     ensureSpritesLoaded();
     this.bakeGround();
@@ -487,7 +494,7 @@ export class WildHearthEngine {
     this.py = TOWN_SPAWN.y;
     this.petX = this.px - 36;
     this.petY = this.py + 8;
-    this.stamina = getMaxStamina(this.save.level);
+    this.stamina = getHeroMaxStamina(this.save);
     this.dashTimer = 0;
     this.dashCooldown = 0;
     this.orbCooldown = 0;
@@ -523,18 +530,19 @@ export class WildHearthEngine {
     this.particles = [];
     this.texts = [];
     this.monsters = [];
+    this.hazards = [];
+    this.fallen = [];
+    this.chillTimer = 0;
     this.spawnCooldowns = SPAWN_POINTS.map(() => 0);
     for (let i = 0; i < SPAWN_POINTS.length; i += 1) {
       this.spawnMonsterAtSlot(i);
     }
-    this.spawnForestBoss();
-    this.spawnCavernBoss();
-    this.spawnFrostBoss();
+    this.spawnBoss('forest');
+    this.spawnBoss('cavern');
+    this.spawnBoss('frost');
     this.bossRespawnTimer = 0;
     this.cavernBossRespawnTimer = 0;
-    this.cavernBossPhase2 = false;
     this.frostBossRespawnTimer = 0;
-    this.frostBossPhase2 = false;
     this.nightMiniBossSpawnedNight = -1;
     this.relicHitCounter = 0;
     this.weatherShiftTimer = 58;
@@ -615,7 +623,7 @@ export class WildHearthEngine {
       }
       return;
     }
-    const maxStam = getMaxStamina(this.save.level);
+    const maxStam = getHeroMaxStamina(this.save);
     if (this.stamina < 16) {
       this.showToast(this.tr('Not enough stamina to dash', 'Không đủ thể lực để lướt'), 'warn');
       return;
@@ -1238,7 +1246,7 @@ export class WildHearthEngine {
     const maxHp = this.getEffectiveMaxHp();
     if (fromSleep) {
       this.save.hp = maxHp;
-      this.stamina = getMaxStamina(this.save.level);
+      this.stamina = getHeroMaxStamina(this.save);
       this.save.gold += 25;
       this.save.heartOrbs += 1;
       const wMeta = WEATHER_META[this.save.weather];
@@ -1317,9 +1325,7 @@ export class WildHearthEngine {
   }
 
   private getEffectiveMaxHp(): number {
-    const activePet = this.getActivePet();
-    const mealHp = this.save.activeMealBuff?.hpBonus ?? 0;
-    return getMaxHp(this.save.level, this.save.cottageLevel, activePet?.bonusHp ?? 0, mealHp);
+    return getHeroMaxHp(this.save);
   }
 
   private getPassiveScale(card: ComboCard | null): number {
@@ -1836,7 +1842,7 @@ export class WildHearthEngine {
       const phase = Math.min(1, this.rhythmElapsed / this.rhythmPeriod);
       if (phase >= 0.58 && phase <= 0.94) {
         rhythmMul = 1.32;
-        this.stamina = Math.min(getMaxStamina(this.save.level), this.stamina + 16);
+        this.stamina = Math.min(getHeroMaxStamina(this.save), this.stamina + 16);
         this.spawnText(this.px, this.py - 38, this.tr('Perfect! +32%', 'Đúng nhịp! +32%'), '#FFD166', true);
         sfx.synergy();
       } else if (phase < 0.48) {
@@ -1860,7 +1866,8 @@ export class WildHearthEngine {
 
     // Aggregate affixes on this card (+ active cooking meal buffs)
     let dmgPct = this.save.activeMealBuff?.dmgPct ?? 0;
-    let critPct = 10;
+    const stat = getStatBonus(this.save);
+    let critPct = 10 + stat.crit;
     let speedPct = this.save.activeMealBuff?.speedPct ?? 0;
     let lifesteal = 0;
     let seedDrop = 0;
@@ -1893,7 +1900,7 @@ export class WildHearthEngine {
     if (!isBasicSwing) {
       const flowCard = this.getEquippedPassiveCard('pas_combo_flow');
       const flowCdMul = flowCard ? Math.max(0.8, 1 - 0.09 * this.getPassiveScale(flowCard)) : 1.0;
-      const slotCd = (getCardSlotCooldown(card.actionId) / (1 + speedPct / 200)) * flowCdMul;
+      const slotCd = (getCardSlotCooldown(card.actionId) / (1 + speedPct / 200) / stat.recharge) * flowCdMul;
       this.cardCooldowns.set(card.uid, slotCd);
       this.cardMaxCooldowns.set(card.uid, slotCd);
     }
@@ -1927,6 +1934,7 @@ export class WildHearthEngine {
     const baseDmg =
       (weaponMeta.baseDmg + weaponLevelBonus + (relicMeta?.dmgBonus ?? 0) + (activePet?.bonusDmg ?? 0)) *
       levelScale *
+      stat.damage *
       meta.dmgMul *
       getCardPowerMultiplier(card) *
       (1 + dmgPct / 100) *
@@ -1980,9 +1988,9 @@ export class WildHearthEngine {
 
     // Gentle stamina use + gain affix (free basic swing restores stamina slightly!)
     if (isBasicSwing) {
-      this.stamina = Math.min(getMaxStamina(this.save.level), this.stamina + 4);
+      this.stamina = Math.min(getHeroMaxStamina(this.save), this.stamina + 4);
     } else {
-      this.stamina = Math.max(0, Math.min(getMaxStamina(this.save.level), this.stamina - meta.staminaCost * 0.8 + staminaGain));
+      this.stamina = Math.max(0, Math.min(getHeroMaxStamina(this.save), this.stamina - meta.staminaCost * 0.8 + staminaGain));
     }
 
     // Aim toward cursor in zoomed world coordinates
@@ -2020,7 +2028,7 @@ export class WildHearthEngine {
 
     if (card.actionId === 'heal_bloom') {
       const maxHp = this.getEffectiveMaxHp();
-      const healAmt = Math.round((w === 'staff' ? 33 : 18) * getCardPowerMultiplier(card));
+      const healAmt = Math.round((w === 'staff' ? 33 : 18) * getCardPowerMultiplier(card) * stat.healing * (1 + (this.save.level - 1) * 0.08));
       this.save.hp = Math.min(maxHp, this.save.hp + healAmt);
       this.spawnText(this.px, this.py - 20, `+${healAmt} HP`, '#84D98E', true);
       this.addSlash({
@@ -2494,11 +2502,14 @@ export class WildHearthEngine {
       this.pushLight(m.x, m.y, 82, '#FFE082', 0.38, 0.22);
     }
 
-    if (status === 'stun' && m.state !== 'stunned') {
+    // Nobody can be held helpless forever: bosses shrug off most of it, others for a moment
+    const firm = (m.steady ?? 0) > 0;
+    if ((status === 'stun' || status === 'slow') && !firm) m.steady = m.boss ? 7 : 1.8;
+    if (status === 'stun' && m.state !== 'stunned' && !firm) {
       m.state = 'stunned';
       m.stateTimer = 0.85;
       this.spawnText(m.x, m.y - 36, this.tr('Stunned', 'Choáng'), '#FFE066');
-    } else if (status === 'slow') {
+    } else if (status === 'slow' && !firm) {
       m.state = 'recover';
       m.stateTimer = 0.7;
       m.slowTimer = 2.5;
@@ -2543,6 +2554,15 @@ export class WildHearthEngine {
     const lang = this.save.language ?? 'en';
     const eveningBoost = this.getEveningGlow() > 0.4 ? 1.5 : 1.0;
     this.save.monstersDefeated += 1;
+    sfx.monster(m.species, 'die', m.x - this.px, Boolean(m.boss));
+    const image = getMonsterImage(m.species, { variant: m.variant, bossId: m.bossId, time: 0 });
+    if (image) {
+      const h = this.getMonsterHeight(m);
+      const push = Math.min(260, Math.hypot(m.vx, m.vy)) / Math.max(1, Math.hypot(m.vx, m.vy));
+      this.fallen.push({
+        image, x: m.x, y: m.y + 14 - (HOVER[m.species] ?? 0), vx: m.vx * push, vy: m.vy * push, h, w: (image.width / image.height) * h, flip: this.px < m.x, life: m.boss ? 2.2 : 1,
+      });
+    }
     this.advanceQuest('defeat_monsters', 1);
     if (m.boss) {
       const isCavern = m.bossId === 'cavern';
@@ -2559,7 +2579,7 @@ export class WildHearthEngine {
       } else {
         this.save.bossDefeats += 1;
       }
-      this.gainXp(Math.round(meta.xp * (isFrost ? 5.6 : isCavern ? 5.2 : isNightAlpha ? 4.4 : 3.8)));
+      this.gainXp(Math.round(meta.xp * levelXp(m.level, this.save.level) * (isFrost ? 7 : isCavern ? 6.5 : isNightAlpha ? 7 : 5)));
       this.drops.push({
         id: this.entityId++,
         x: m.x,
@@ -2567,7 +2587,7 @@ export class WildHearthEngine {
         vx: (Math.random() - 0.5) * 90,
         vy: -55,
         kind: 'gold',
-        value: Math.round((isFrost ? 270 : isCavern ? 240 : isNightAlpha ? 185 : 140) * luckyMul),
+        value: Math.round((isFrost ? 200 : isCavern ? 190 : isNightAlpha ? 160 : 140) * luckyMul * levelGold(m.level)),
         age: 0,
       });
       this.drops.push({
@@ -2643,25 +2663,22 @@ export class WildHearthEngine {
       }
       if (isCavern) {
         this.cavernBossRespawnTimer = 120;
-        this.cavernBossPhase2 = false;
       } else if (isFrost) {
         this.frostBossRespawnTimer = 125;
-        this.frostBossPhase2 = false;
       } else if (!isNightAlpha) {
         this.bossRespawnTimer = 105;
-        this.bossSummonedPhase2 = false;
       }
       this.slowMoTimer = 0.55;
       this.zoomPunch = 0.08;
       this.triggerEnvImpact(m.x, m.y, 130, isCavern ? 'fire' : 'crack', 0);
       this.showToast(
         isCavern
-          ? t(lang, 'Defeated Emberclaw Behemoth! Ember Core dropped!', 'Hạ Emberclaw Behemoth! Rơi Lõi Hỏa Diệm!')
+          ? t(lang, 'Defeated Emberclaw Behemoth! Ember Core dropped!', 'Hạ Quái Thú Vuốt Lửa! Rơi Lõi Hỏa Diệm!')
           : isFrost
-            ? t(lang, 'Defeated Glacier Warden! Frost Core dropped!', 'Hạ Glacier Warden! Rơi Lõi Băng Tâm!')
+            ? t(lang, 'Defeated Glacier Warden! Frost Core dropped!', 'Hạ Kẻ Canh Băng! Rơi Lõi Băng Tâm!')
             : isNightAlpha
-              ? t(lang, 'Defeated Moonfang Alpha! Moonfang Shard dropped!', 'Hạ Moonfang Alpha! Rơi Mảnh Nanh Trăng!')
-              : t(lang, 'Defeated Elder Moss Golem! Epic/Legend loot dropped!', 'Hạ Elder Moss Golem! Rơi thẻ Sử Thi/Huyền Thoại!'),
+              ? t(lang, 'Defeated Moonfang Alpha! Moonfang Shard dropped!', 'Hạ Sói Nanh Trăng! Rơi Mảnh Nanh Trăng!')
+              : t(lang, 'Defeated Elder Moss Golem! Epic/Legend loot dropped!', 'Hạ Golem Rêu Cổ! Rơi thẻ Sử Thi/Huyền Thoại!'),
         'gold'
       );
       this.triggerShake(9, 0.4);
@@ -2671,7 +2688,7 @@ export class WildHearthEngine {
       this.callbacks.onSaveChange({ ...this.save });
       return;
     }
-    this.gainXp(Math.round(meta.xp * (m.elite ? 1.6 : 1)));
+    this.gainXp(Math.round(meta.xp * levelXp(m.level, this.save.level) * (m.elite ? 1.8 : 1)));
     const luckyCard = this.getEquippedPassiveCard('pas_lucky_harvest');
     const luckyMul = luckyCard ? 1 + Math.min(0.4, 0.18 * this.getPassiveScale(luckyCard)) : 1.0;
 
@@ -2683,7 +2700,7 @@ export class WildHearthEngine {
       vx: (Math.random() - 0.5) * 80,
       vy: -30 - Math.random() * 40,
       kind: 'gold',
-      value: Math.round(meta.gold * eveningBoost * (m.elite ? 1.5 : 1) * luckyMul),
+      value: Math.round(meta.gold * levelGold(m.level) * eveningBoost * (m.elite ? 1.5 : 1) * luckyMul),
       age: 0,
     });
 
@@ -2758,7 +2775,22 @@ export class WildHearthEngine {
     this.callbacks.onSaveChange({ ...this.save });
   }
 
+  private getMonsterName(m: ActiveMonster): string {
+    const [en, vi] = (m.bossId ? BOSSES[m.bossId].name : getVariantName(m.species, m.variant)) ?? [MONSTER_META[m.species].name, localize(MONSTER_META[m.species].name, 'vi')];
+    return this.tr(en, vi);
+  }
+
+  private getMonsterHeight(m: ActiveMonster): number {
+    const size = m.boss ? (m.bossId === 'forest' ? 1.75 : m.bossId === 'night_alpha' ? 1.6 : 2) : m.elite ? 1.2 : 1;
+    return Math.round(MONSTER_HEIGHT[m.species] * size);
+  }
+
   private attemptCapture(m: ActiveMonster) {
+    if (m.boss) {
+      this.spawnText(m.x, m.y - 40, this.tr('Cannot be tamed', 'Không thể thu phục'), '#FFB3C6');
+      sfx.catchFail();
+      return;
+    }
     const ratio = m.hp / m.maxHp;
     if (ratio > 0.45) {
       this.spawnText(m.x, m.y - 26, this.tr('Still too strong', 'Còn khỏe quá'), '#FF9EC6');
@@ -2788,9 +2820,10 @@ export class WildHearthEngine {
       const pet: CaughtPet = {
         uid: createUid('pet'),
         species: m.species,
-        nickname: `${meta.name} #${this.save.pets.length + 1}`,
-        level: Math.max(1, this.save.level - 1),
+        nickname: `${this.getMonsterName(m)} #${this.save.pets.length + 1}`,
+        level: Math.max(1, Math.min(this.save.level, m.level) - 1),
         bond: 25,
+        variant: m.variant,
         bonusDmg: meta.petBonusDmg + (m.elite ? 4 : 0),
         bonusHp: meta.petBonusHp + (m.elite ? 14 : 0),
       };
@@ -2803,7 +2836,7 @@ export class WildHearthEngine {
       this.heroEmote = { glyph: '♥', color: '#FF7AA8', life: 1.6, maxLife: 1.6 };
       this.gainXp(40);
       sfx.catchSuccess();
-      this.showToast(this.tr(`${meta.name} is now your pet`, `Đã thu phục ${localize(meta.name, 'vi')}`), 'gold');
+      this.showToast(this.tr(`${this.getMonsterName(m)} is now your pet`, `Đã thu phục ${this.getMonsterName(m)}`), 'gold');
       this.spawnText(m.x, m.y - 34, this.tr('Tamed!', 'Thu phục!'), '#FF9EC6', true);
       for (let i = 0; i < 14; i += 1) {
         this.spawnParticle(m.x, m.y, (Math.random() - 0.5) * 120, -40 - Math.random() * 80, '#FF7DA8', 7, 0.75, 'heart');
@@ -2823,6 +2856,24 @@ export class WildHearthEngine {
     }
   }
 
+  private playLevelUp() {
+    this.spawnText(this.px, this.py - 40, this.tr('Level up', 'Lên cấp'), '#FFD166', true);
+    this.addSlash({ id: this.entityId++, x: this.px, y: this.py + 6, angle: 0, radius: 82, spread: Math.PI * 2, color: '#FFD166', kind: 'spirit', life: 1, maxLife: 1 });
+    this.pushLight(this.px, this.py, 240, '#FFD98A', 0.8, 1.1);
+    for (let i = 0; i < 26; i += 1) {
+      const a = (i / 26) * Math.PI * 2;
+      this.spawnParticle(this.px + Math.cos(a) * 24, this.py + 10 + Math.sin(a) * 11, Math.cos(a) * 16, -70 - Math.random() * 90, i % 3 ? '#FFD166' : '#FFF6D0', 4, 0.7 + Math.random() * 0.5, 'star', { drag: 0.96, glow: true });
+    }
+    // Pushes nearby monsters off, so a level gained mid-fight gives some air
+    for (const m of this.monsters) {
+      const d = Math.hypot(m.x - this.px, m.y - this.py);
+      if (d > 130 || m.boss) continue;
+      m.vx += ((m.x - this.px) / Math.max(1, d)) * 230;
+      m.vy += ((m.y - this.py) / Math.max(1, d)) * 230;
+    }
+    this.invulnTimer = Math.max(this.invulnTimer, 0.8);
+  }
+
   private gainXp(amount: number) {
     this.save.xp += amount;
     let needed = getXpForNextLevel(this.save.level);
@@ -2833,14 +2884,15 @@ export class WildHearthEngine {
       const newSlots = getUnlockedSlots(this.save.level);
       const maxHp = this.getEffectiveMaxHp();
       this.save.hp = maxHp;
-      this.heroEmote = { glyph: '★', color: '#FFE066', life: 1.8, maxLife: 1.8 };
+      this.stamina = getHeroMaxStamina(this.save);
       sfx.levelUp();
-      if (newSlots > oldSlots) {
-        this.showToast(this.tr(`Level ${this.save.level}. Combo slot ${newSlots} unlocked.`, `Lên cấp ${this.save.level}. Mở ô combo ${newSlots}.`), 'gold');
-      } else {
-        this.showToast(this.tr(`Level ${this.save.level}`, `Lên cấp ${this.save.level}`), 'gold');
-      }
-      this.spawnText(this.px, this.py - 36, this.tr(`Level ${this.save.level}`, `Cấp ${this.save.level}`), '#FFD166', true);
+      this.playLevelUp();
+      this.showToast(
+        newSlots > oldSlots
+          ? this.tr(`Level ${this.save.level}. ${POINTS_PER_LEVEL} stat points, combo slot ${newSlots} open.`, `Lên cấp ${this.save.level}. Thêm ${POINTS_PER_LEVEL} điểm và ô combo ${newSlots}.`)
+          : this.tr(`Level ${this.save.level}. ${POINTS_PER_LEVEL} stat points to spend.`, `Lên cấp ${this.save.level}. Có ${POINTS_PER_LEVEL} điểm để cộng.`),
+        'gold'
+      );
       needed = getXpForNextLevel(this.save.level);
     }
   }
@@ -2892,168 +2944,283 @@ export class WildHearthEngine {
     return baseList[0];
   }
 
-  private spawnMonsterAtSlot(slotIndex: number) {
-    const sp = SPAWN_POINTS[slotIndex];
-    const phase = getDayPhase(this.save.timeOfDay);
-    const wMeta = WEATHER_META[this.save.weather];
-    const isCavern = sp.zone === 'cavern';
-    const isFrost = sp.zone === 'frost_cavern';
-    const species = this.pickSpeciesForConditions(sp.species, isCavern || isFrost);
+  private createMonster(
+    species: MonsterSpecies,
+    x: number,
+    y: number,
+    level: number,
+    opts: { elite?: boolean; bossId?: BossId; variant?: Variant; hp?: number; dmg?: number } = {}
+  ): ActiveMonster {
     const meta = MONSTER_META[species];
-    const scale = 1 + (this.save.level - 1) * 0.14 + Math.min(0.45, (this.save.dayCount - 1) * 0.03);
-    const eliteChance = Math.min(0.55, (isCavern || isFrost ? 0.3 : 0.16) + phase.eliteBonus + wMeta.eliteBonus);
-    const elite = Math.random() < eliteChance;
-    const maxHp = Math.round(meta.hp * scale * (elite ? 1.52 : 1) * (isFrost ? 1.15 : 1));
-    this.monsters.push({
+    const boss = opts.bossId && BOSSES[opts.bossId];
+    const maxHp = Math.round(meta.hp * levelHp(level) * (boss ? boss.hp : opts.elite ? 1.6 : 1) * (opts.hp ?? 1));
+    return {
       id: this.entityId++,
       species,
-      x: sp.x + (Math.random() - 0.5) * 40,
-      y: sp.y + (Math.random() - 0.5) * 40,
-      homeX: sp.x,
-      homeY: sp.y,
+      x,
+      y,
+      homeX: x,
+      homeY: y,
       vx: 0,
       vy: 0,
       hp: maxHp,
       maxHp,
-      dmg: Math.round(meta.dmg * scale * (elite ? 1.28 : 1) * (isFrost ? 1.12 : 1)),
-      radius: meta.radius,
+      dmg: Math.round(meta.dmg * levelDmg(level) * (boss ? boss.dmg : opts.elite ? 1.25 : 1) * (opts.dmg ?? 1)),
+      radius: boss ? boss.radius : meta.radius,
       state: 'idle',
-      stateTimer: 1 + Math.random() * 1.5,
+      stateTimer: 1 + Math.random(),
       hitFlash: 0,
       attackAngle: 0,
-      attackRange: species === 'fox' ? 175 : 54,
       bobPhase: Math.random() * Math.PI * 2,
-      elite,
-      weakElement: elite && isCavern ? 'spirit' : elite && isFrost ? 'fire' : undefined,
-      resistElement: elite && isCavern ? 'fire' : elite && isFrost ? 'spirit' : undefined,
+      elite: Boolean(opts.elite || boss),
+      boss: Boolean(boss),
+      bossId: opts.bossId,
+      level,
+      variant: opts.variant,
+      weakElement: boss ? boss.weak : opts.variant === 'ember' ? 'spirit' : opts.variant === 'frost' ? 'fire' : undefined,
+      resistElement: boss ? boss.resist : opts.variant === 'ember' ? 'fire' : opts.variant === 'frost' ? 'spirit' : undefined,
+    };
+  }
+
+  private spawnMonsterAtSlot(slotIndex: number) {
+    const sp = SPAWN_POINTS[slotIndex];
+    const inCave = sp.zone !== 'forest';
+    const eliteChance = Math.min(
+      0.45,
+      (inCave ? 0.18 : 0.1) + getDayPhase(this.save.timeOfDay).eliteBonus + WEATHER_META[this.save.weather].eliteBonus
+    );
+    const m = this.createMonster(
+      this.pickSpeciesForConditions(sp.species, inCave),
+      sp.x + (Math.random() - 0.5) * 40,
+      sp.y + (Math.random() - 0.5) * 40,
+      pickLevel(sp.level, this.save.level),
+      {
+        // The first steps into the woods should not meet a champion
+        elite: this.save.level >= 3 && Math.random() < eliteChance,
+        variant: sp.zone === 'cavern' ? 'ember' : sp.zone === 'frost_cavern' ? 'frost' : undefined,
+      }
+    );
+    m.homeX = sp.x;
+    m.homeY = sp.y;
+    this.monsters.push(m);
+  }
+
+  private spawnBoss(bossId: BossId) {
+    if (this.monsters.some((m) => m.bossId === bossId)) return;
+    const { species, x, y, level } = BOSSES[bossId];
+    this.monsters.push(this.createMonster(species, x, y, pickLevel(level, this.save.level), { bossId }));
+  }
+
+  /** Picks an attack that can reach the hero, preferring not to repeat the last one. */
+  private pickMove(m: ActiveMonster, distance: number): MoveId | null {
+    const moves = m.bossId ? BOSSES[m.bossId].moves : SPECIES_MOVES[m.species];
+    const able = moves.filter((id) => distance <= MOVES[id].range + (m.boss ? 0 : m.radius * 0.4) && (!MOVES[id].late || m.phase2));
+    if (!able.length) return null;
+    // Up close, a monster with a short attack uses it
+    if (!m.boss && distance < 58 && able.includes('bite')) return 'bite';
+    const fresh = able.filter((id) => id !== m.move && !(id === 'bite' && able.length > 1));
+    const pool = fresh.length ? fresh : able;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  private addHazard(owner: ActiveMonster, x: number, y: number, r: number, delay: number, power: number, kind: HazardKind) {
+    if (isRock(x, y)) return;
+    this.hazards.push({ x, y, r, delay, maxDelay: delay, dmg: Math.round(owner.dmg * power), kind, owner });
+  }
+
+  private shootAt(m: ActiveMonster, angle: number, speed: number, power: number, color: string, chill = false) {
+    this.projectiles.push({
+      id: this.entityId++,
+      fromPlayer: false,
+      x: m.x,
+      y: m.y - 6,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      dmg: Math.round(m.dmg * power),
+      radius: m.boss ? 9 : 8,
+      color,
+      kind: 'enemy_shot',
+      life: 1.4,
+      maxLife: 1.4,
+      hitIds: new Set(),
+      pierce: false,
+      statusEffect: chill ? 'slow' : undefined,
     });
   }
 
-  private spawnForestBoss() {
-    if (this.monsters.some((m) => m.boss && m.bossId === 'forest')) return;
-    const meta = MONSTER_META.golem;
-    const scale = 1 + (this.save.level - 1) * 0.15 + Math.min(0.5, (this.save.dayCount - 1) * 0.035);
-    const maxHp = Math.round(meta.hp * scale * 4.2);
-    this.bossSummonedPhase2 = false;
-    this.monsters.push({
-      id: this.entityId++,
-      species: 'golem',
-      x: 1320,
-      y: 440,
-      homeX: 1320,
-      homeY: 440,
-      vx: 0,
-      vy: 0,
-      hp: maxHp,
-      maxHp,
-      dmg: Math.round(meta.dmg * scale * 1.45),
-      radius: meta.radius + 10,
-      state: 'idle',
-      stateTimer: 1.5,
-      hitFlash: 0,
-      attackAngle: 0,
-      attackRange: 66,
-      bobPhase: 0,
-      elite: true,
-      boss: true,
-      bossId: 'forest',
+  /** The end of a windup: the attack itself. */
+  private releaseMove(m: ActiveMonster) {
+    const id = m.move ?? 'bite';
+    const move = MOVES[id];
+    const angle = m.attackAngle;
+    const boss = m.bossId ? BOSSES[m.bossId] : null;
+    const kind: HazardKind = boss?.hazard ?? (m.variant === 'ember' ? 'fire' : m.variant === 'frost' ? 'ice' : 'rock');
+    const icy = kind === 'ice';
+    const [color, pale] = {
+      rock: ['#FF9A4A', '#FFD08A'], fire: ['#FF6B3D', '#FFB86B'], ice: ['#6FD0FF', '#C8F1FF'], spore: ['#C98BE0', '#E9C6F5'], moon: ['#B07CFF', '#DCC4FF'],
+    }[kind];
+    m.state = 'attack';
+    m.stateTimer = 0.24;
+    sfx.monster(m.species, 'attack', m.x - this.px, Boolean(m.boss));
+
+    if (id === 'bite') {
+      m.vx += Math.cos(angle) * 210;
+      m.vy += Math.sin(angle) * 210;
+      if (Math.hypot(this.px - m.x - Math.cos(angle) * 24, this.py - m.y - Math.sin(angle) * 24) < move.reach + 8) this.damagePlayer(m.dmg, m, angle);
+    } else if (id === 'leap' || id === 'charge' || id === 'swoop' || id === 'pounce') {
+      m.rush = id === 'leap' ? 0.3 : id === 'charge' ? 0.55 : 0.4;
+      m.rushHit = false;
+      m.stateTimer = m.rush;
+    } else if (id === 'slam' || id === 'quake') {
+      const r = move.reach;
+      this.addSlash({
+        id: this.entityId++, x: m.x, y: m.y + 8, angle: 0, radius: r, spread: Math.PI * 2, color,
+        kind: kind === 'fire' ? 'nova' : 'quake', life: 1, maxLife: 1,
+      });
+      this.triggerEnvImpact(m.x, m.y, r, kind === 'fire' ? 'fire' : 'crack', 0, 1);
+      this.triggerShake(boss ? 7 : 4, 0.22);
+      if (Math.hypot(this.px - m.x, (this.py - m.y) / 0.72) < r + 8) this.damagePlayer(Math.round(m.dmg * move.power), m, Math.atan2(this.py - m.y, this.px - m.x));
+    } else if (id === 'spores') {
+      this.addHazard(m, this.px, this.py, move.reach, 0.75, move.power, 'spore');
+    } else if (id === 'shot') {
+      this.shootAt(m, angle, 250, move.power, icy ? '#8FE0FF' : '#FF6B4A', icy);
+    } else if (id === 'orbs' || id === 'fan') {
+      const count = id === 'orbs' ? (m.elite ? 5 : 3) : m.phase2 ? 7 : 5;
+      const spread = id === 'orbs' ? 0.7 : m.bossId === 'night_alpha' ? 0.8 : 1.25;
+      for (let i = 0; i < count; i += 1) {
+        this.shootAt(m, angle + (i / (count - 1) - 0.5) * spread, id === 'orbs' ? 185 : 255, move.power, i % 2 ? pale : color, icy);
+      }
+    } else if (id === 'boulders' || id === 'moonfall' || id === 'storm') {
+      const count = (id === 'storm' ? 9 : 4) + (m.phase2 ? 2 : 0);
+      for (let i = 0; i < count; i += 1) {
+        // The first one goes for the hero, the rest cut off the ways out
+        const a = Math.random() * Math.PI * 2;
+        const d = i === 0 ? 0 : 50 + Math.random() * (id === 'storm' ? 170 : 95);
+        this.addHazard(m, this.px + Math.cos(a) * d, this.py + Math.sin(a) * d * 0.8, move.reach, 0.8 + i * 0.14, move.power, kind);
+      }
+    } else if (id === 'fissure') {
+      const lines = m.phase2 ? [-0.42, 0, 0.42] : [0];
+      for (const off of lines) {
+        for (let i = 1; i <= 6; i += 1) {
+          this.addHazard(m, m.x + Math.cos(angle + off) * i * 58, m.y + Math.sin(angle + off) * i * 58, move.reach, 0.4 + i * 0.12, move.power, kind);
+        }
+      }
+    } else if (id === 'cross') {
+      for (let arm = 0; arm < (m.phase2 ? 6 : 4); arm += 1) {
+        const a = angle + (arm / (m.phase2 ? 6 : 4)) * Math.PI * 2;
+        for (let i = 1; i <= 4; i += 1) this.addHazard(m, m.x + Math.cos(a) * i * 56, m.y + Math.sin(a) * i * 50, move.reach, 0.5 + i * 0.13, move.power, kind);
+      }
+    } else if (id === 'ring') {
+      for (let i = 0; i < 9; i += 1) {
+        const a = (i / 9) * Math.PI * 2;
+        this.addHazard(m, this.px + Math.cos(a) * 104, this.py + Math.sin(a) * 78, move.reach, 0.7 + i * 0.07, move.power, kind);
+      }
+      this.addHazard(m, this.px, this.py, move.reach, 1.5, move.power, kind);
+    }
+  }
+
+  /** A monster in full rush: hits once, and knocks itself silly on walls and trees. */
+  private updateRush(m: ActiveMonster, dt: number) {
+    const id = m.move ?? 'charge';
+    const move = MOVES[id];
+    const total = id === 'leap' ? 0.3 : id === 'charge' ? 0.55 : 0.4;
+    const speed = move.reach / total;
+    const x = m.x + Math.cos(m.attackAngle) * speed * dt;
+    const y = m.y + Math.sin(m.attackAngle) * speed * dt;
+    const free = this.resolveWorldCollisions(x, y, Math.max(12, m.radius * 0.7), true);
+    m.x = free.x;
+    m.y = free.y;
+    m.rush = (m.rush ?? 0) - dt;
+    if (Math.random() < dt * 40) this.spawnParticle(m.x, m.y + 10, (Math.random() - 0.5) * 40, -14, m.bossId === 'night_alpha' ? '#B9A6FF' : '#D9C6A0', 4, 0.32, 'circle');
+    if (!m.rushHit && Math.hypot(this.px - m.x, this.py - m.y) < m.radius + 16) {
+      m.rushHit = true;
+      this.damagePlayer(Math.round(m.dmg * move.power), m, m.attackAngle);
+    }
+    if (Math.hypot(free.x - x, free.y - y) > 3 && id !== 'leap' && !HOVER[m.species]) {
+      m.rush = 0;
+      m.state = 'stunned';
+      m.stateTimer = m.boss ? 1.6 : 1.2;
+      sfx.wallSlam();
+      this.triggerShake(m.boss ? 7 : 4, 0.2);
+      this.triggerEnvImpact(m.x, m.y, 44, 'crack', m.attackAngle);
+      this.spawnText(m.x, m.y - 40, this.tr('Dazed', 'Choáng váng'), '#FFE066', true);
+    }
+  }
+
+  private updateSoundscape(dt: number) {
+    let fighting = false;
+    let bossNear = false;
+    for (const m of this.monsters) {
+      if (m.state === 'idle') continue;
+      const d = Math.hypot(m.x - this.px, m.y - this.py);
+      if (d < 420) fighting = true;
+      if (m.boss && d < 620) bossNear = true;
+    }
+    // In quickly, out slowly, so the drums do not stutter between two monsters
+    this.fight = fighting ? Math.min(1, this.fight + dt * 1.6) : Math.max(0, this.fight - dt * 0.22);
+    this.bossMusic = bossNear ? 3 : Math.max(0, this.bossMusic - dt);
+
+    const zone = this.getZone();
+    const evening = this.getEveningGlow();
+    const night = evening > 0.5;
+    const near = (d: number, reach: number) => Math.max(0, Math.min(1, 1 - d / reach));
+    let lava = 0;
+    for (const pool of LAVA_POOLS) lava = Math.max(lava, near(Math.hypot(this.px - pool.x, this.py - pool.y) - pool.rx, 260));
+    sfx.setScene({
+      song:
+        this.bossMusic > 0
+          ? 'boss'
+          : zone === 'cavern'
+            ? 'ember'
+            : zone === 'frost_cavern'
+              ? 'frost'
+              : zone === 'forest'
+                ? night ? 'forestNight' : 'forest'
+                : zone === 'beach' && !night
+                  ? 'beach'
+                  : night ? 'villageNight' : 'village',
+      fight: this.fight,
+      evening,
+      weather: this.save.weather,
+      sea: near(this.px + 200, 420),
+      pond: Math.max(
+        near(Math.hypot(this.px - 810, this.py - 560), 300),
+        near(Math.hypot(this.px - LAKE.x, this.py - LAKE.y) - LAKE.rx, 160),
+        near(Math.hypot(this.px - 372, this.py - 368), 200)
+      ),
+      lava,
+      cave: getShelter(this.px, this.py),
     });
   }
 
-  private spawnCavernBoss() {
-    if (this.monsters.some((m) => m.boss && m.bossId === 'cavern')) return;
-    const meta = MONSTER_META.golem;
-    const scale = 1 + (this.save.level - 1) * 0.17 + Math.min(0.55, (this.save.dayCount - 1) * 0.04);
-    const maxHp = Math.round(meta.hp * scale * 5.8);
-    this.cavernBossPhase2 = false;
-    this.monsters.push({
-      id: this.entityId++,
-      species: 'golem',
-      x: 1910,
-      y: 470,
-      homeX: 1910,
-      homeY: 470,
-      vx: 0,
-      vy: 0,
-      hp: maxHp,
-      maxHp,
-      dmg: Math.round(meta.dmg * scale * 1.78),
-      radius: meta.radius + 13,
-      state: 'idle',
-      stateTimer: 1.5,
-      hitFlash: 0,
-      attackAngle: 0,
-      attackRange: 195,
-      bobPhase: 0,
-      elite: true,
-      boss: true,
-      bossId: 'cavern',
-      weakElement: 'spirit',
-      resistElement: 'fire',
+  private updateHazards(dt: number) {
+    if (this.chillTimer > 0) this.chillTimer -= dt;
+    this.hazards = this.hazards.filter((h) => {
+      // A beaten boss takes its spells along
+      if (h.owner.hp <= 0) return false;
+      h.delay -= dt;
+      if (h.delay > 0) return true;
+      const look = {
+        rock: ['launch', '#E6B255'], fire: ['nova', '#FF7A3D'], ice: ['spirit', '#7CE8FF'], spore: ['spirit', '#C98BE0'], moon: ['spirit', '#C084FC'],
+      } as const;
+      const [kind, color] = look[h.kind];
+      this.addSlash({ id: this.entityId++, x: h.x, y: h.y + 4, angle: 0, radius: h.r * 1.1, spread: Math.PI * 2, color, kind, life: 1, maxLife: 1 });
+      this.pushLight(h.x, h.y, h.r * 2.2, color, 0.5, 0.35);
+      if (h.kind === 'fire' || h.kind === 'rock') this.pushDecal(h.x, h.y, h.kind === 'fire' ? 'scorch' : 'crack', h.r * 0.8, 4, 0, color);
+      sfx.burst(h.kind, h.x - this.px);
+      if (Math.hypot(this.px - h.x, (this.py - h.y) / 0.72) < h.r) {
+        this.damagePlayer(h.dmg, null, Math.atan2(this.py - h.y, this.px - h.x));
+        if (h.kind === 'ice') this.chillTimer = 1.8;
+      }
+      return false;
     });
-  }
-
-  private spawnFrostBoss() {
-    if (this.monsters.some((m) => m.boss && m.bossId === 'frost')) return;
-    const meta = MONSTER_META.golem;
-    const scale = 1 + (this.save.level - 1) * 0.18 + Math.min(0.6, (this.save.dayCount - 1) * 0.04);
-    const maxHp = Math.round(meta.hp * scale * 6.1);
-    this.frostBossPhase2 = false;
-    this.monsters.push({
-      id: this.entityId++,
-      species: 'golem',
-      x: 1860,
-      y: 1065,
-      homeX: 1860,
-      homeY: 1065,
-      vx: 0,
-      vy: 0,
-      hp: maxHp,
-      maxHp,
-      dmg: Math.round(meta.dmg * scale * 1.85),
-      radius: meta.radius + 13,
-      state: 'idle',
-      stateTimer: 1.5,
-      hitFlash: 0,
-      attackAngle: 0,
-      attackRange: 195,
-      bobPhase: 0,
-      elite: true,
-      boss: true,
-      bossId: 'frost',
-      weakElement: 'fire',
-      resistElement: 'spirit',
-    });
-  }
-
-  private spawnNightMiniBoss() {
-    if (this.monsters.some((m) => m.boss && m.bossId === 'night_alpha')) return;
-    const meta = MONSTER_META.fox;
-    const scale = 1 + (this.save.level - 1) * 0.16 + Math.min(0.5, (this.save.dayCount - 1) * 0.035);
-    const maxHp = Math.round(meta.hp * scale * 4.6);
-    this.monsters.push({
-      id: this.entityId++,
-      species: 'fox',
-      x: 1180,
-      y: 620,
-      homeX: 1180,
-      homeY: 620,
-      vx: 0,
-      vy: 0,
-      hp: maxHp,
-      maxHp,
-      dmg: Math.round(meta.dmg * scale * 1.55),
-      radius: meta.radius + 8,
-      state: 'idle',
-      stateTimer: 1.2,
-      hitFlash: 0,
-      attackAngle: 0,
-      attackRange: 210,
-      bobPhase: 0,
-      elite: true,
-      boss: true,
-      bossId: 'night_alpha',
-      weakElement: 'nature',
+    this.fallen = this.fallen.filter((f) => {
+      f.life -= dt * 2.4;
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      f.vx *= 0.92;
+      f.vy *= 0.92;
+      return f.life > 0;
     });
   }
 
@@ -3636,7 +3803,7 @@ export class WildHearthEngine {
         this.parryBuffTimer = 3.2;
         this.invulnTimer = 0.35;
         const stamGain = 28 + (ironCard ? Math.round(12 * ironScale) : 0);
-        this.stamina = Math.min(getMaxStamina(this.save.level), this.stamina + stamGain);
+        this.stamina = Math.min(getHeroMaxStamina(this.save), this.stamina + stamGain);
         sfx.perfectBlock();
         this.hitstop = 0.068;
         this.zoomPunch = Math.max(this.zoomPunch, 0.055);
@@ -3684,9 +3851,23 @@ export class WildHearthEngine {
     this.spawnText(this.px, this.py - 22, `-${dmg}`, '#FF7D7D', true);
 
     if (this.save.hp <= 0) {
-      const maxHp = this.getEffectiveMaxHp();
-      this.save.hp = maxHp;
+      const lost = Math.min(Math.floor(this.save.gold * 0.1), 40 * this.save.level);
+      this.save.gold -= lost;
+      this.save.hp = this.getEffectiveMaxHp();
       this.knockoutFade = 1.0;
+      this.hazards = [];
+      this.projectiles = [];
+      this.chillTimer = 0;
+      sfx.faint();
+      // Whoever won goes home to rest
+      for (const m of this.monsters) {
+        m.state = 'idle';
+        m.rush = 0;
+        if (m.boss) {
+          m.hp = m.maxHp;
+          m.phase2 = false;
+        }
+      }
       this.px = TOWN_SPAWN.x;
       this.py = TOWN_SPAWN.y;
       this.petX = this.px - 36;
@@ -3698,7 +3879,12 @@ export class WildHearthEngine {
       this.heroEmote = { glyph: 'Zzz', color: '#D8E6FF', life: 1.8, maxLife: 1.8 };
       this.snapCamera();
       this.callbacks.onSaveChange({ ...this.save });
-      this.showToast(this.tr('You fainted and woke up in town', 'Bạn ngất đi và tỉnh lại ở làng'), 'warn');
+      this.showToast(
+        lost > 0
+          ? this.tr(`You fainted and woke up in town, ${lost} gold lighter`, `Bạn ngất đi và tỉnh lại ở làng, rơi mất ${lost} vàng`)
+          : this.tr('You fainted and woke up in town', 'Bạn ngất đi và tỉnh lại ở làng'),
+        'warn'
+      );
     }
   }
 
@@ -3890,7 +4076,7 @@ export class WildHearthEngine {
     if (this.bossRespawnTimer > 0) {
       this.bossRespawnTimer -= dt;
       if (this.bossRespawnTimer <= 0) {
-        this.spawnForestBoss();
+        this.spawnBoss('forest');
         this.showToast(t(curLang, 'Elder Moss Golem has awakened in the Hunting Woods!', 'Golem Rêu Cổ đã thức tỉnh trong Rừng Săn!'), 'warn');
         sfx.bossAlert();
       }
@@ -3898,7 +4084,7 @@ export class WildHearthEngine {
     if (this.cavernBossRespawnTimer > 0) {
       this.cavernBossRespawnTimer -= dt;
       if (this.cavernBossRespawnTimer <= 0) {
-        this.spawnCavernBoss();
+        this.spawnBoss('cavern');
         this.showToast(t(curLang, 'Emberclaw Behemoth has awakened in Ember Cavern!', 'Quái Thú Vuốt Lửa đã thức tỉnh trong Hang Lửa!'), 'warn');
         sfx.bossAlert();
       }
@@ -3906,7 +4092,7 @@ export class WildHearthEngine {
     if (this.frostBossRespawnTimer > 0) {
       this.frostBossRespawnTimer -= dt;
       if (this.frostBossRespawnTimer <= 0) {
-        this.spawnFrostBoss();
+        this.spawnBoss('frost');
         this.showToast(t(curLang, 'Glacier Warden has awakened in Frost Cavern!', 'Kẻ Canh Băng đã thức tỉnh trong Hang Băng!'), 'warn');
         sfx.bossAlert();
       }
@@ -3915,7 +4101,7 @@ export class WildHearthEngine {
     const phaseNow = getDayPhase(this.save.timeOfDay);
     if (phaseNow.isNight && this.nightMiniBossSpawnedNight !== this.save.dayCount) {
       this.nightMiniBossSpawnedNight = this.save.dayCount;
-      this.spawnNightMiniBoss();
+      this.spawnBoss('night_alpha');
       this.showToast(
         t(curLang, 'Moonfang Alpha appeared in deep Hunting Woods!', 'Sói Nanh Trăng đã xuất hiện trong Rừng Săn!'),
         'warn'
@@ -4020,7 +4206,7 @@ export class WildHearthEngine {
     }
 
     // Stamina regen (slower while blocking; boosted by Hào Quang Suối Ngọc card)
-    const maxStam = getMaxStamina(this.save.level);
+    const maxStam = getHeroMaxStamina(this.save);
     const activeAuraCard = this.getEquippedAuraCard();
     const activeAura = activeAuraCard && isPassiveCardAction(activeAuraCard.actionId) ? activeAuraCard.actionId : null;
     const auraScale = this.getPassiveScale(activeAuraCard);
@@ -4110,7 +4296,8 @@ export class WildHearthEngine {
       const baseSpeed = this.save.weapon === 'bow' ? 231 : 210;
       const windSpeedMul = activeAura === 'aura_wind' ? 1 + Math.min(0.24, 0.12 * auraScale) : 1.0;
       const mealSpeedMul = 1 + (this.save.activeMealBuff?.speedPct ?? 0) / 100;
-      const speed = (this.blocking ? 105 : baseSpeed) * windSpeedMul * mealSpeedMul;
+      const chill = this.chillTimer > 0 ? 0.62 : 1;
+      const speed = (this.blocking ? 105 : baseSpeed) * windSpeedMul * mealSpeedMul * getStatBonus(this.save).speed * chill;
       this.px += move.x * speed * dt;
       this.py += move.y * speed * dt;
       if (move.x !== 0 || move.y !== 0) {
@@ -4124,7 +4311,18 @@ export class WildHearthEngine {
         if (curBobSign !== prevBobSign && this.pMoveAmp > 0.4) {
           const onBridge = this.px >= 780 && this.px <= 840 && this.py >= 492 && this.py <= 546;
           const onPlaza = this.px >= 150 && this.px <= 590 && this.py >= 200 && this.py <= 480;
-          sfx.footstep(onBridge ? 'wood' : onPlaza ? 'cobble' : 'grass');
+          const cave = getCave(this.px, this.py);
+          sfx.footstep(
+            onBridge || this.isOnLakeDock() || this.isNearBeachPier()
+              ? 'wood'
+              : cave
+                ? cave === 'frost' ? 'snow' : 'stone'
+                : onPlaza
+                  ? 'cobble'
+                  : this.snowCover > 0.4
+                    ? 'snow'
+                    : this.px < 60 ? 'sand' : 'grass'
+          );
         }
         // Subtle sunlit footstep dust puffs while walking briskly
         if (this.pMoveAmp > 0.65 && Math.random() < dt * 7.5) {
@@ -4163,13 +4361,7 @@ export class WildHearthEngine {
       this.palmAlpha[i] = fadeBehind(this.palmAlpha[i], palm.x, palm.y, 142 * palm.scale);
     });
 
-    // Update ambient nature beds (morning birds, evening crickets, rain/breeze, pond & ocean water closeness)
-    const nearWater =
-      this.px < 0 ||
-      Math.hypot(this.px - 810, this.py - 560) < 250 ||
-      Math.hypot(this.px - LAKE.x, this.py - LAKE.y) < 260 ||
-      Math.hypot(this.px - 372, this.py - 368) < 160;
-    sfx.updateAmbience(this.getEveningGlow(), nearWater, this.save.weather);
+    this.updateSoundscape(dt);
 
     // Update living world details: butterflies, startled birds, reactive bushes/flowers, NPC chatter
     this.updateLivingWorld(dt);
@@ -4218,13 +4410,14 @@ export class WildHearthEngine {
         const nonBossCount = this.monsters.filter((m) => !m.boss).length;
         const cap = SPAWN_POINTS.length + (dayPhase.isNight ? 3 : 2);
         if (nonBossCount < cap) {
-          const forestSlots = SPAWN_POINTS.map((sp, idx) => ({ sp, idx })).filter((x) => x.sp.zone !== 'cavern');
+          const forestSlots = SPAWN_POINTS.map((sp, idx) => ({ sp, idx })).filter((x) => x.sp.zone === 'forest');
           const pick = forestSlots[Math.floor(Math.random() * forestSlots.length)];
           if (pick) this.spawnMonsterAtSlot(pick.idx);
         }
       }
     }
     this.updateMonsters(dt);
+    this.updateHazards(dt);
 
     // Update Projectiles
     this.updateProjectiles(dt);
@@ -4396,7 +4589,7 @@ export class WildHearthEngine {
       this.petActionTimer = stage >= 1 ? 1.2 : 1.6;
     } else if (pet.species === 'sheep') {
       // Cloud Sheep restores hero stamina + frost slow pulse when evolved
-      const maxStam = getMaxStamina(this.save.level);
+      const maxStam = getHeroMaxStamina(this.save);
       this.stamina = Math.min(maxStam, this.stamina + 14 + stage * 10);
       if (stage >= 1) {
         const chillR = stage >= 2 ? 150 : 105;
@@ -4454,9 +4647,44 @@ export class WildHearthEngine {
       } else {
         this.petActionTimer = 0.6;
       }
+    } else if (pet.species === 'bat') {
+      const prey = this.monsters
+        .filter((m) => Math.hypot(m.x - this.px, m.y - this.py) < 190)
+        .slice(0, stage >= 2 ? 2 : 1);
+      for (const m of prey) {
+        this.applyHitToMonster(m, (11 + pet.level * 3.4) * (1 + stage * 0.3), 14, 0, 0, Math.atan2(m.y - this.petY, m.x - this.petX), 40);
+      }
+      if (prey.length) {
+        this.petX = prey[0].x;
+        this.petY = prey[0].y - 8;
+        const heal = 3 + pet.level + stage * 3;
+        this.save.hp = Math.min(this.getEffectiveMaxHp(), this.save.hp + heal);
+        this.spawnText(this.px, this.py - 20, `+${heal}`, '#9BF0BA');
+      }
+      this.petActionTimer = prey.length ? 2.6 : 0.6;
+    } else if (pet.species === 'wisp') {
+      const prey = this.monsters.find((m) => Math.hypot(m.x - this.px, m.y - this.py) < 230);
+      if (prey) {
+        const a = Math.atan2(prey.y - this.petY, prey.x - this.petX);
+        for (let i = 0; i <= stage; i += 1) {
+          const off = (i - stage / 2) * 0.22;
+          this.projectiles.push({
+            id: this.entityId++, fromPlayer: true, x: this.petX, y: this.petY - 8,
+            vx: Math.cos(a + off) * 280, vy: Math.sin(a + off) * 280,
+            dmg: (9 + pet.level * 3.6 + pet.bonusDmg * 0.5) * (1 + stage * 0.2), radius: 9, color: '#8FE0FF', kind: 'orb',
+            life: 1, maxLife: 1, hitIds: new Set(), pierce: stage >= 2, critBonus: 10, statusEffect: 'slow', element: 'spirit',
+          });
+        }
+      }
+      this.petActionTimer = prey ? 2.8 : 0.6;
     } else {
       this.petActionTimer = 3.0;
     }
+  }
+
+  /** Cave monsters stay in their cave, and forest ones outside. */
+  private isSameGround(m: ActiveMonster): boolean {
+    return getCave(m.homeX, m.homeY) === getCave(this.px, this.py);
   }
 
   private updateMonsters(dt: number) {
@@ -4466,6 +4694,7 @@ export class WildHearthEngine {
       if (m.wallSlamCd && m.wallSlamCd > 0) m.wallSlamCd -= dt;
       if (m.bowlingCd && m.bowlingCd > 0) m.bowlingCd -= dt;
       if (m.slowTimer && m.slowTimer > 0) m.slowTimer -= dt;
+      if (m.steady && m.steady > 0) m.steady -= dt;
       if (m.elementMarkTimer && m.elementMarkTimer > 0) {
         m.elementMarkTimer -= dt;
         if (m.elementMarkTimer <= 0) m.elementMark = null;
@@ -4564,7 +4793,7 @@ export class WildHearthEngine {
       }
 
       const distToPlayer = Math.hypot(this.px - m.x, this.py - m.y);
-      const playerInForest = this.px >= 630;
+      const playerInForest = this.px >= 630 && this.isSameGround(m);
       const meta = MONSTER_META[m.species];
 
       if (m.state === 'stunned') {
@@ -4579,239 +4808,44 @@ export class WildHearthEngine {
         continue;
       }
 
-      // Boss Phase 2 shockwave + summon minions below 50% HP (Forest, Cavern & Frost bosses)
-      const isCavernBoss = Boolean(m.boss && m.bossId === 'cavern');
-      const isFrostBoss = Boolean(m.boss && m.bossId === 'frost');
-      const isNightAlphaBoss = Boolean(m.boss && m.bossId === 'night_alpha');
-      const bossInP2 = isCavernBoss
-        ? this.cavernBossPhase2
-        : isFrostBoss
-          ? this.frostBossPhase2
-          : isNightAlphaBoss
-            ? true
-            : this.bossSummonedPhase2;
-      if (m.boss && !bossInP2 && m.hp / m.maxHp <= 0.5) {
-        if (isCavernBoss) this.cavernBossPhase2 = true;
-        else if (isFrostBoss) this.frostBossPhase2 = true;
-        else this.bossSummonedPhase2 = true;
+      if (m.bossId && !m.phase2 && m.hp / m.maxHp <= 0.5) {
+        const def = BOSSES[m.bossId];
+        m.phase2 = true;
+        m.move = 'quake';
+        m.state = 'windup';
+        m.stateTimer = 1.1;
         sfx.bossAlert();
         this.triggerShake(7.5, 0.34);
-        this.showToast(
-          isCavernBoss
-            ? this.tr('Emberclaw Behemoth erupts! Dodge the fire ring!', 'Quái Thú Vuốt Lửa bùng nổ! Né vòng lửa!')
-            : isFrostBoss
-              ? this.tr('Glacier Warden calls a blizzard! Dodge!', 'Kẻ Canh Băng gọi bão tuyết! Né đi!')
-              : this.tr('Elder Moss Golem rages! Dodge the shockwave!', 'Golem Rêu Cổ nổi giận! Né sóng chấn động!'),
-          'warn'
-        );
-        this.addSlash({
-          id: this.entityId++,
-          x: m.x,
-          y: m.y,
-          angle: 0,
-          radius: isCavernBoss ? 156 : 138,
-          spread: Math.PI * 2,
-          color: isCavernBoss ? '#FF4769' : '#FF7D4D',
-          kind: isCavernBoss ? 'nova' : 'ring',
-          life: 0.48,
-          maxLife: 0.48,
-        });
-        if (Math.hypot(this.px - m.x, this.py - m.y) < (isCavernBoss ? 156 : 138)) {
-          this.damagePlayer(Math.round(m.dmg * 1.15), m, Math.atan2(this.py - m.y, this.px - m.x));
-        }
-        const scale = 1 + (this.save.level - 1) * 0.14;
-        for (let k = 0; k < 2; k += 1) {
-          const spSpecies: MonsterSpecies = isCavernBoss ? 'fox' : k === 0 ? 'slime' : 'mushroom';
-          const spMeta = MONSTER_META[spSpecies];
-          this.monsters.push({
-            id: this.entityId++,
-            species: spSpecies,
-            x: Math.min(WORLD_WIDTH - 60, m.x + (k === 0 ? -75 : 75)),
-            y: Math.min(WORLD_HEIGHT - 60, m.y + 45),
-            homeX: isCavernBoss ? 1910 : m.x,
-            homeY: m.y,
-            vx: 0,
-            vy: 0,
-            hp: Math.round(spMeta.hp * scale * (isCavernBoss ? 0.85 : 0.7)),
-            maxHp: Math.round(spMeta.hp * scale * (isCavernBoss ? 0.85 : 0.7)),
-            dmg: Math.round(spMeta.dmg * scale * 0.9),
-            radius: spMeta.radius,
-            state: 'chase',
-            stateTimer: 0.6,
-            hitFlash: 0,
-            attackAngle: 0,
-            attackRange: spSpecies === 'fox' ? 175 : 52,
-            bobPhase: Math.random() * Math.PI * 2,
-            elite: false,
+        this.zoomPunch = 0.05;
+        this.pushLight(m.x, m.y, 260, '#FF7A3D', 0.6, 0.7);
+        this.showToast(this.tr(`${def.name[0]} is furious!`, `${def.name[1]} nổi điên!`), 'warn');
+        def.helpers.forEach((species, k) => {
+          const helper = this.createMonster(species, m.x + (k ? 80 : -80), m.y + 50, Math.max(1, m.level - 2), {
+            hp: 0.7,
+            variant: m.bossId === 'cavern' ? 'ember' : m.bossId === 'frost' ? 'frost' : undefined,
           });
-        }
+          helper.homeX = m.homeX;
+          helper.homeY = m.homeY;
+          helper.state = 'chase';
+          this.monsters.push(helper);
+        });
+        continue;
       }
 
       if (m.state === 'windup') {
         m.stateTimer -= dt;
-        if (m.stateTimer <= 0) {
-          m.state = 'attack';
-          m.stateTimer = 0.24;
-          if (isCavernBoss) {
-            // Cavern Boss: 5-orb ruby crystal fan volley (+ magma ring stomp in Phase 2!)
-            const volleyCount = this.cavernBossPhase2 ? 7 : 5;
-            const spread = this.cavernBossPhase2 ? 1.5 : 1.15;
-            for (let v = 0; v < volleyCount; v += 1) {
-              const offset = volleyCount > 1 ? (v / (volleyCount - 1) - 0.5) * spread : 0;
-              const va = m.attackAngle + offset;
-              this.projectiles.push({
-                id: this.entityId++,
-                fromPlayer: false,
-                x: m.x,
-                y: m.y,
-                vx: Math.cos(va) * 255,
-                vy: Math.sin(va) * 255,
-                dmg: Math.round(m.dmg * 0.85),
-                radius: 9,
-                color: v % 2 === 0 ? '#FF4769' : '#FF9442',
-                kind: 'enemy_shot',
-                life: 1.35,
-                maxLife: 1.35,
-                hitIds: new Set(),
-                pierce: false,
-              });
-            }
-            if (this.cavernBossPhase2) {
-              this.addSlash({
-                id: this.entityId++,
-                x: m.x,
-                y: m.y,
-                angle: 0,
-                radius: 108,
-                spread: Math.PI * 2,
-                color: '#FF5C40',
-                kind: 'nova',
-                life: 0.38,
-                maxLife: 0.38,
-              });
-              this.triggerEnvImpact(m.x, m.y, 118, 'fire', 0);
-              if (Math.hypot(this.px - m.x, this.py - m.y) < 108) {
-                this.damagePlayer(m.dmg, m, Math.atan2(this.py - m.y, this.px - m.x));
-              }
-            }
-            this.triggerShake(5.5, 0.22);
-          } else if (isFrostBoss) {
-            const volleyCount = this.frostBossPhase2 ? 7 : 5;
-            const spread = this.frostBossPhase2 ? 1.55 : 1.15;
-            for (let v = 0; v < volleyCount; v += 1) {
-              const offset = volleyCount > 1 ? (v / (volleyCount - 1) - 0.5) * spread : 0;
-              const va = m.attackAngle + offset;
-              this.projectiles.push({
-                id: this.entityId++,
-                fromPlayer: false,
-                x: m.x,
-                y: m.y,
-                vx: Math.cos(va) * 265,
-                vy: Math.sin(va) * 265,
-                dmg: Math.round(m.dmg * 0.85),
-                radius: 9,
-                color: v % 2 === 0 ? '#6CD4FF' : '#B8F0FF',
-                kind: 'enemy_shot',
-                life: 1.4,
-                maxLife: 1.4,
-                hitIds: new Set(),
-                pierce: false,
-              });
-            }
-            if (this.frostBossPhase2) {
-              this.addSlash({
-                id: this.entityId++,
-                x: m.x,
-                y: m.y,
-                angle: 0,
-                radius: 112,
-                spread: Math.PI * 2,
-                color: '#7CE8FF',
-                kind: 'ring',
-                life: 0.4,
-                maxLife: 0.4,
-              });
-              if (Math.hypot(this.px - m.x, this.py - m.y) < 112) {
-                this.damagePlayer(m.dmg, m, Math.atan2(this.py - m.y, this.px - m.x));
-              }
-            }
-            this.triggerShake(5.2, 0.22);
-          } else if (isNightAlphaBoss) {
-            for (let v = -1; v <= 1; v += 1) {
-              const va = m.attackAngle + v * 0.22;
-              this.projectiles.push({
-                id: this.entityId++,
-                fromPlayer: false,
-                x: m.x,
-                y: m.y,
-                vx: Math.cos(va) * 290,
-                vy: Math.sin(va) * 290,
-                dmg: Math.round(m.dmg * 0.9),
-                radius: 9,
-                color: '#C084FC',
-                kind: 'enemy_shot',
-                life: 1.2,
-                maxLife: 1.2,
-                hitIds: new Set(),
-                pierce: false,
-              });
-            }
-            this.triggerShake(4.2, 0.16);
-          } else if (m.boss && this.bossSummonedPhase2) {
-            // Phase 2 shockwave stomp!
-            this.addSlash({
-              id: this.entityId++,
-              x: m.x,
-              y: m.y,
-              angle: 0,
-              radius: 92,
-              spread: Math.PI * 2,
-              color: '#FF7D4D',
-              kind: 'ring',
-              life: 0.34,
-              maxLife: 0.34,
-            });
-            this.triggerShake(5.5, 0.22);
-            this.triggerEnvImpact(m.x, m.y, 108, 'crack', 0);
-            if (Math.hypot(this.px - m.x, this.py - m.y) < 92) {
-              this.damagePlayer(m.dmg, m, Math.atan2(this.py - m.y, this.px - m.x));
-            }
-          } else if (m.species === 'fox') {
-            this.projectiles.push({
-              id: this.entityId++,
-              fromPlayer: false,
-              x: m.x,
-              y: m.y,
-              vx: Math.cos(m.attackAngle) * 240,
-              vy: Math.sin(m.attackAngle) * 240,
-              dmg: m.dmg,
-              radius: 8,
-              color: '#FF6B4A',
-              kind: 'enemy_shot',
-              life: 1.1,
-              maxLife: 1.1,
-              hitIds: new Set(),
-              pierce: false,
-            });
-          } else {
-            // Match melee hit check to the red telegraph danger circle in front of the monster
-            const hitX = m.x + Math.cos(m.attackAngle) * 24;
-            const hitY = m.y + Math.sin(m.attackAngle) * 24;
-            m.vx += Math.cos(m.attackAngle) * 210;
-            m.vy += Math.sin(m.attackAngle) * 210;
-            if (Math.hypot(this.px - hitX, this.py - hitY) < 46) {
-              this.damagePlayer(m.dmg, m, m.attackAngle);
-            }
-          }
-        }
+        // Turns with the hero at first, then commits
+        if (m.stateTimer > MOVES[m.move ?? 'bite'].windup * 0.45) m.attackAngle = Math.atan2(this.py - m.y, this.px - m.x);
+        if (m.stateTimer <= 0) this.releaseMove(m);
         continue;
       }
 
       if (m.state === 'attack') {
         m.stateTimer -= dt;
-        if (m.stateTimer <= 0) {
+        if (m.rush && m.rush > 0) this.updateRush(m, dt);
+        if (m.state === 'attack' && m.stateTimer <= 0) {
           m.state = 'recover';
-          m.stateTimer = 0.55;
+          m.stateTimer = MOVES[m.move ?? 'bite'].recover * (m.phase2 ? 0.75 : 1);
         }
         continue;
       }
@@ -4822,11 +4856,14 @@ export class WildHearthEngine {
       const slowMul = m.slowTimer && m.slowTimer > 0 ? 0.58 : 1.0;
       const chaseSpeed = meta.speed * monPhase.speedMul * slowMul;
       if (playerInForest && distToPlayer < aggroRadius) {
+        if (m.state === 'idle') sfx.monster(m.species, 'alert', m.x - this.px, Boolean(m.boss));
         m.state = 'chase';
         const angle = Math.atan2(this.py - m.y, this.px - m.x);
-        if (distToPlayer <= m.attackRange) {
+        const next = this.pickMove(m, distToPlayer);
+        if (next) {
+          m.move = next;
           m.state = 'windup';
-          m.stateTimer = m.species === 'golem' ? 0.72 : 0.58;
+          m.stateTimer = MOVES[next].windup * (m.phase2 ? 0.82 : 1);
           m.attackAngle = angle;
         } else {
           m.x += Math.cos(angle) * chaseSpeed * dt;
@@ -4845,6 +4882,10 @@ export class WildHearthEngine {
         }
       } else {
         m.state = 'idle';
+        if (m.hp < m.maxHp) {
+          m.hp = Math.min(m.maxHp, m.hp + m.maxHp * 0.06 * dt);
+          if (m.hp === m.maxHp) m.phase2 = false;
+        }
         // Gentle wandering near home
         const dh = Math.hypot(m.homeX - m.x, m.homeY - m.y);
         if (dh > 55) {
@@ -4854,20 +4895,22 @@ export class WildHearthEngine {
         }
       }
       const mc2 = this.resolveWorldCollisions(m.x, m.y, Math.max(12, m.radius * 0.72), true);
-      const isCavMon2 = m.homeX >= 1560 || m.bossId === 'cavern';
-      const minX2 = isCavMon2 ? 1585 : 675;
-      const maxX2 = isCavMon2 ? WORLD_WIDTH - 48 : 1518;
-      m.x = Math.max(minX2, Math.min(maxX2, mc2.x));
-      m.y = Math.max(85, Math.min(WORLD_HEIGHT - 48, mc2.y));
+      m.x = Math.max(minX, Math.min(maxX, mc2.x));
+      m.y = Math.max(minY, Math.min(WORLD_HEIGHT - 48, mc2.y));
     }
   }
 
   private updateProjectiles(dt: number) {
+    const reflected: Projectile[] = [];
     this.projectiles = this.projectiles.filter((p) => {
       p.life -= dt;
       if (p.life <= 0) return false;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+      if (isRock(p.x, p.y)) {
+        this.spawnParticle(p.x, p.y, 0, 0, p.color, 12, 0.2, 'ring', { drag: 1, glow: true });
+        return false;
+      }
 
       // Dynamic projectile trails & water ripples when skimming over the pond!
       const pTier = p.tierRank ?? 0;
@@ -4951,15 +4994,22 @@ export class WildHearthEngine {
         }
       } else {
         if (Math.hypot(this.px - p.x, this.py - p.y) < 18 + p.radius) {
+          const parries = this.save.perfectBlocks;
+          const vulnerable = this.invulnTimer <= 0;
           this.damagePlayer(p.dmg, null, Math.atan2(p.vy, p.vx));
-          if (p.kind === 'enemy_shot') {
-            this.triggerEnvImpact(p.x, p.y, 40, 'fire', Math.atan2(p.vy, p.vx));
+          if (this.save.perfectBlocks > parries) {
+            // A parried shot goes back where it came from
+            reflected.push({ ...p, id: this.entityId++, fromPlayer: true, vx: -p.vx * 1.6, vy: -p.vy * 1.6, dmg: p.dmg * 2.2, life: 1.2, hitIds: new Set(), statusEffect: undefined });
+          } else if (vulnerable) {
+            if (p.statusEffect === 'slow') this.chillTimer = 1.6;
+            this.triggerEnvImpact(p.x, p.y, 36, p.statusEffect === 'slow' ? 'wind' : 'fire', Math.atan2(p.vy, p.vx));
           }
           return false;
         }
       }
       return true;
     });
+    this.projectiles.push(...reflected);
   }
 
   private updateDrops(dt: number) {
@@ -5072,12 +5122,10 @@ export class WildHearthEngine {
 
     const curZone = this.getZone();
     const curLang = this.save.language ?? 'en';
+    const zoneBoss: BossId = curZone === 'cavern' ? 'cavern' : curZone === 'frost_cavern' ? 'frost' : 'forest';
     const boss =
-      curZone === 'cavern'
-        ? this.monsters.find((m) => m.boss && m.bossId === 'cavern')
-        : curZone === 'frost_cavern'
-          ? this.monsters.find((m) => m.boss && m.bossId === 'frost')
-          : this.monsters.find((m) => m.boss && m.bossId === 'forest');
+      this.monsters.find((m) => m.boss && m.state !== 'idle' && Math.hypot(m.x - this.px, m.y - this.py) < 620) ??
+      this.monsters.find((m) => m.bossId === zoneBoss);
     const nightMiniBossAlive = this.monsters.some((m) => m.boss && m.bossId === 'night_alpha');
     const activeSynergySlots: number[] = [];
     const preset = this.save.presets[this.save.activePreset];
@@ -5101,8 +5149,9 @@ export class WildHearthEngine {
       hp: Math.round(this.save.hp),
       maxHp,
       stamina: Math.round(this.stamina),
-      maxStamina: getMaxStamina(this.save.level),
+      maxStamina: getHeroMaxStamina(this.save),
       level: this.save.level,
+      freePoints: getFreePoints(this.save),
       xp: this.save.xp,
       xpNext: getXpForNextLevel(this.save.level),
       gold: this.save.gold,
@@ -5134,14 +5183,7 @@ export class WildHearthEngine {
       dailyQuests: this.save.dailyQuests,
       bossAlive: Boolean(boss),
       bossHpPct: boss ? Math.max(0, Math.min(100, (boss.hp / boss.maxHp) * 100)) : 0,
-      bossPhase2: Boolean(
-        boss &&
-          (boss.bossId === 'cavern'
-            ? this.cavernBossPhase2
-            : boss.bossId === 'frost'
-              ? this.frostBossPhase2
-              : this.bossSummonedPhase2)
-      ),
+      bossPhase2: Boolean(boss?.phase2),
       invulnActive: this.invulnTimer > 0.1,
       dashCooldownSec: Math.max(0, Number(this.dashCooldown.toFixed(1))),
       orbCooldownSec: Math.max(0, Number(this.orbCooldown.toFixed(1))),
@@ -5162,19 +5204,7 @@ export class WildHearthEngine {
         return uid ? Math.max(0, this.cardMaxCooldowns.get(uid) ?? 0) : 0;
       }),
       activeAura: this.getActiveAura(),
-      bossName: boss
-        ? boss.bossId === 'cavern'
-          ? 'Emberclaw Behemoth'
-          : boss.bossId === 'frost'
-            ? 'Glacier Warden'
-            : 'Elder Moss Golem'
-        : curZone === 'cavern'
-          ? 'Emberclaw Behemoth'
-          : curZone === 'frost_cavern'
-            ? 'Glacier Warden'
-            : curZone === 'forest'
-              ? 'Elder Moss Golem'
-              : null,
+      bossName: BOSSES[boss?.bossId ?? zoneBoss].name[0],
       bossRespawnSec: boss
         ? 0
         : curZone === 'cavern'
@@ -6121,10 +6151,12 @@ export class WildHearthEngine {
       });
     }
 
+    this.drawTelegraphs(ctx, isVisible);
     for (const m of this.monsters) {
       if (!isVisible(m.x, m.y)) continue;
       renderList.push({ y: m.y, draw: () => this.drawMonster(ctx, m) });
     }
+    for (const f of this.fallen) renderList.push({ y: f.y - 14, draw: () => this.drawFallen(ctx, f) });
 
     const activePet = this.getActivePet();
     if (activePet && isVisible(this.petX, this.petY)) {
@@ -6316,6 +6348,7 @@ export class WildHearthEngine {
     this.drawFloatingLights(ctx, evening, isVisible);
     this.drawSlashes(ctx);
     this.drawProjectiles(ctx);
+    for (const m of this.monsters) if (isVisible(m.x, m.y)) this.drawMonsterInfo(ctx, m);
     this.drawTexts(ctx);
     ctx.restore();
 
@@ -6579,6 +6612,14 @@ export class WildHearthEngine {
         lights.push({ x: pool.x, y: pool.y, radius: Math.max(pool.rx, pool.ry) * 2.1 + 40, color: '#FF6A2A', power: heat, constant: true });
       }
       lights.push({ x: 1320, y: 1070, radius: 210, color: '#4FD9C4', power: 0.62, constant: true });
+    }
+    for (const h of this.hazards) lights.push({ x: h.x, y: h.y, radius: h.r * 1.9, color: HAZARD_COLOR[h.kind], power: 0.35 + 0.4 * (1 - h.delay / h.maxDelay), constant: true });
+    for (const m of this.monsters) {
+      if (m.species === 'wisp') lights.push({ x: m.x, y: m.y - 24, radius: 105, color: m.variant === 'ember' ? '#FF9A4A' : '#8FE0FF', power: 0.6 * flicker(m.id), constant: true });
+      else if (m.bossId) lights.push({ x: m.x, y: m.y - 30, radius: 150, color: HAZARD_COLOR[BOSSES[m.bossId].hazard], power: m.phase2 ? 0.55 : 0.32, constant: true });
+    }
+    for (const p of this.projectiles) {
+      if (!p.fromPlayer) lights.push({ x: p.x, y: p.y, radius: 70, color: p.color, power: 0.55, constant: true });
     }
     for (const dl of this.dynamicLights) {
       const fade = Math.max(0, dl.life / dl.maxLife);
@@ -7226,7 +7267,7 @@ export class WildHearthEngine {
       ctx.restore();
     }
 
-    const custom = getLoadedSprite(pet.species);
+    const custom = getMonsterImage(pet.species, { variant: pet.variant, time: this.elapsed });
     let crownY = this.petY - 30;
     if (custom) {
       const baseH =
@@ -7282,193 +7323,158 @@ export class WildHearthEngine {
     }
   }
 
-  private drawMonster(ctx: CanvasRenderingContext2D, m: ActiveMonster) {
-    // Windup telegraph ground danger ring (like softer Dimraeth!)
-    if (m.state === 'windup') {
-      ctx.save();
-      ctx.fillStyle = 'rgba(235, 76, 76, 0.28)';
-      ctx.strokeStyle = '#FF5C5C';
+  /** Shows on the ground where every blow is going to land, filling up until it does. */
+  private drawTelegraphs(ctx: CanvasRenderingContext2D, isVisible: (x: number, y: number) => boolean) {
+    const disc = (x: number, y: number, r: number, full: number, color: string) => {
+      ctx.fillStyle = color;
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.2;
+      ctx.beginPath();
+      ctx.ellipse(x, y, r, r * 0.72, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.3;
+      ctx.beginPath();
+      ctx.ellipse(x, y, r * full, r * 0.72 * full, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.9;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      if (m.species === 'fox') {
-        ctx.arc(m.x, m.y, 26, 0, Math.PI * 2);
-      } else {
-        ctx.arc(m.x + Math.cos(m.attackAngle) * 24, m.y + Math.sin(m.attackAngle) * 24, 34, 0, Math.PI * 2);
-      }
-      ctx.fill();
+      ctx.ellipse(x, y, r, r * 0.72, 0, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.restore();
+    };
+    ctx.save();
+    for (const h of this.hazards) {
+      if (isVisible(h.x, h.y)) disc(h.x, h.y, h.r, 1 - h.delay / h.maxDelay, HAZARD_COLOR[h.kind]);
     }
+    for (const m of this.monsters) {
+      if (m.state !== 'windup' || !isVisible(m.x, m.y)) continue;
+      const id = m.move ?? 'bite';
+      const move = MOVES[id];
+      const full = Math.max(0, Math.min(1, 1 - m.stateTimer / move.windup));
+      const color = m.bossId ? HAZARD_COLOR[BOSSES[m.bossId].hazard] : '#F0503C';
+      const dx = Math.cos(m.attackAngle);
+      const dy = Math.sin(m.attackAngle);
+      if (id === 'slam' || id === 'quake') disc(m.x, m.y, move.reach, full, color);
+      else if (id === 'bite') disc(m.x + dx * 24, m.y + dy * 24, move.reach, full, color);
+      else if (id === 'spores' || id === 'boulders' || id === 'moonfall' || id === 'storm' || id === 'ring') disc(m.x, m.y + 6, m.radius + 8, full, color);
+      else {
+        // Rushes and shots show the line they will take
+        const rush = move.reach > 60;
+        const length = rush ? move.reach : id === 'cross' || id === 'fissure' ? 240 : 150;
+        const half = rush ? m.radius + 8 : id === 'fan' || id === 'orbs' ? 26 : 10;
+        const lane = (to: number, alpha: number) => {
+          ctx.globalAlpha = alpha;
+          ctx.beginPath();
+          ctx.moveTo(m.x - dy * half * 0.6, m.y + dx * half * 0.6);
+          ctx.lineTo(m.x + dx * to - dy * half, m.y + dy * to + dx * half);
+          ctx.lineTo(m.x + dx * (to + half * 0.7), m.y + dy * (to + half * 0.7));
+          ctx.lineTo(m.x + dx * to + dy * half, m.y + dy * to - dx * half);
+          ctx.lineTo(m.x + dy * half * 0.6, m.y - dx * half * 0.6);
+          ctx.closePath();
+          ctx.fill();
+        };
+        ctx.fillStyle = color;
+        lane(length, 0.2);
+        lane(length * full, 0.3);
+      }
+    }
+    ctx.restore();
+  }
 
+  /** Tips over, then crumbles from the top down. */
+  private drawFallen(ctx: CanvasRenderingContext2D, f: { image: HTMLCanvasElement; x: number; y: number; w: number; h: number; flip: boolean; life: number }) {
+    const t = 1 - Math.min(1, f.life);
+    const rows = Math.max(1, Math.round(f.image.height / 3));
+    ctx.save();
+    ctx.translate(Math.round(f.x), Math.round(f.y));
+    if (f.flip) ctx.scale(-1, 1);
+    ctx.rotate(-t * 0.5);
+    ctx.scale(1 + t * 0.12, 1 - t * 0.3);
+    for (let i = 0; i < rows; i += 1) {
+      const gone = t * 1.5 - (i / rows) * 0.9;
+      const alpha = 1 - Math.max(0, gone) * 2.2;
+      if (alpha <= 0) continue;
+      const drift = Math.max(0, gone) * (hash2(i, 7) - 0.5) * f.w * 0.9;
+      const sy = (i / rows) * f.image.height;
+      ctx.globalAlpha = Math.min(1, alpha);
+      ctx.drawImage(t < 0.12 ? whiten(f.image) : f.image, 0, sy, f.image.width, f.image.height / rows, -f.w / 2 + drift, -f.h + (i / rows) * f.h - Math.max(0, gone) * 14, f.w, f.h / rows + 0.5);
+    }
+    ctx.restore();
+  }
+
+  private drawMonster(ctx: CanvasRenderingContext2D, m: ActiveMonster) {
+    const image = getMonsterImage(m.species, { variant: m.variant, bossId: m.bossId, time: this.elapsed + m.id * 0.13 });
+    const hover = HOVER[m.species] ?? 0;
     const hop = Math.abs(Math.sin(m.bobPhase));
-    const bob = hop * 3.8;
-    const custom = getLoadedSprite(m.species);
+    const rushing = m.state === 'attack' && (m.rush ?? 0) > 0;
+    const leap = rushing && m.move === 'leap' ? Math.sin(((m.rush ?? 0) / 0.3) * Math.PI) * 26 : 0;
+    const bob = (hover ? Math.sin(this.elapsed * 3 + m.id) * 3 : m.state === 'windup' ? 0 : hop * 3.8) + leap;
+    const targetH = this.getMonsterHeight(m);
 
     ctx.fillStyle = 'rgba(20, 26, 20, 0.26)';
     ctx.beginPath();
-    ctx.ellipse(m.x, m.y + 12, m.radius * (custom ? 1.02 : 0.85) * (1 - hop * 0.12), 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(m.x, m.y + 12, m.radius * (hover ? 0.7 : 1.02) * (1 - hop * 0.12), m.boss ? 9 : hover ? 4.5 : 6, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    let topY = m.y - 16;
-
-    if (custom) {
-      const baseH =
-        m.species === 'golem'
-          ? 62
-          : m.species === 'fox'
-          ? 50
-          : m.species === 'sheep'
-          ? 48
-          : m.species === 'mushroom'
-          ? 45
-          : 44;
-      const targetH = Math.round(baseH * (m.boss ? 1.52 : m.elite ? 1.18 : 1));
-      const dw = Math.round((custom.width / custom.height) * targetH);
-      topY = Math.round(m.y + 14 - targetH - bob);
-
-      // Majestic glowing ring beneath Forest / Cavern / Frost / Night Alpha Boss
-      if (m.boss) {
-        const isCavBoss = m.bossId === 'cavern';
-        const isFrostBoss = m.bossId === 'frost';
-        const isNightAlpha = m.bossId === 'night_alpha';
-        ctx.save();
-        ctx.strokeStyle = isCavBoss
-          ? `rgba(255, 71, 105, ${0.65 + Math.sin(this.elapsed * 6) * 0.25})`
-          : isFrostBoss
-            ? `rgba(108, 212, 255, ${0.68 + Math.sin(this.elapsed * 6) * 0.25})`
-            : isNightAlpha
-              ? `rgba(192, 132, 252, ${0.7 + Math.sin(this.elapsed * 7) * 0.25})`
-              : `rgba(255, 198, 92, ${0.55 + Math.sin(this.elapsed * 5) * 0.25})`;
-        ctx.lineWidth = isCavBoss || isFrostBoss || isNightAlpha ? 3.2 : 2.5;
-        ctx.beginPath();
-        ctx.ellipse(m.x, m.y + 12, isCavBoss || isFrostBoss ? 40 : 34, isCavBoss || isFrostBoss ? 16 : 13, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // Face player only during combat/windup; face movement direction while idle wandering
-      const faceLeft =
-        m.state === 'idle'
-          ? m.homeX < m.x - 6
-          : Math.abs(m.vx) > 20
-          ? m.vx < 0
-          : this.px < m.x - 4;
-      const sqY = m.state === 'windup' ? 0.84 : m.state === 'attack' ? 1.12 : 0.94 + hop * 0.1;
-      const sqX = 2 - sqY;
-      const lungeLean = m.state === 'attack' ? 0.2 : m.state === 'windup' ? -0.1 : 0;
+    const topY = Math.round(m.y + 14 - hover - targetH - bob);
+    if (image) {
+      const dw = Math.round((image.width / image.height) * targetH);
+      // Look at the hero while fighting, along the path while wandering
+      const faceLeft = m.state === 'idle' ? m.homeX < m.x - 6 : rushing ? Math.cos(m.attackAngle) < 0 : this.px < m.x - 4;
+      const windup = m.state === 'windup' ? 1 - m.stateTimer / MOVES[m.move ?? 'bite'].windup : 0;
+      const sqY = m.state === 'windup' ? 1 - 0.18 * Math.min(1, windup * 1.6) : m.state === 'attack' ? 1.1 : hover ? 1 : 0.94 + hop * 0.1;
+      const lean = m.state === 'attack' ? 0.2 : m.state === 'windup' ? -0.1 : 0;
+      // Trembles right before the blow lands
+      const shiver = windup > 0.6 ? Math.round(Math.sin(this.elapsed * 70)) * (m.boss ? 2 : 1) : 0;
 
       ctx.save();
-      ctx.translate(Math.round(m.x), Math.round(m.y + 14 - bob));
+      ctx.translate(Math.round(m.x) + shiver, Math.round(m.y + 14 - hover - bob));
       if (faceLeft) ctx.scale(-1, 1);
-      ctx.rotate(Math.sin(m.bobPhase) * 0.055 + lungeLean);
-      ctx.scale(sqX, sqY);
-      ctx.drawImage(custom, Math.round(-dw / 2), Math.round(-targetH), dw, targetH);
-      // Distinct Ruby-Crystal Magma Armor overlay for Hỏa Giáp Cự Thú
-      if (m.boss && m.bossId === 'cavern') {
-        ctx.globalAlpha = 0.35;
-        ctx.drawImage(
-          this.getTintedSilhouette(m.species, custom, '#FF3E5E'),
-          Math.round(-dw / 2),
-          Math.round(-targetH),
-          dw,
-          targetH
-        );
-        ctx.globalAlpha = 1;
-        // Glowing magma core chest crystal
-        ctx.fillStyle = '#FFE082';
-        ctx.fillRect(-6, -Math.round(targetH * 0.48), 12, 10);
-        ctx.fillStyle = '#FF5C40';
-        ctx.fillRect(-4, -Math.round(targetH * 0.46), 8, 6);
-        // Ruby horns
-        ctx.fillStyle = '#FF4769';
-        ctx.fillRect(-Math.round(dw * 0.28), -targetH - 12, 9, 16);
-        ctx.fillRect(Math.round(dw * 0.28) - 9, -targetH - 12, 9, 16);
-        ctx.fillStyle = '#FFC2D1';
-        ctx.fillRect(-Math.round(dw * 0.28) + 2, -targetH - 10, 3, 10);
-        ctx.fillRect(Math.round(dw * 0.28) - 7, -targetH - 10, 3, 10);
-      }
-      // Distinct Ice-Crystal Armor for Glacier Warden (Frost Boss)
-      if (m.boss && m.bossId === 'frost') {
-        ctx.globalAlpha = 0.34;
-        ctx.drawImage(
-          this.getTintedSilhouette(m.species, custom, '#5ED4FF'),
-          Math.round(-dw / 2),
-          Math.round(-targetH),
-          dw,
-          targetH
-        );
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = '#E0F9FF';
-        ctx.fillRect(-6, -Math.round(targetH * 0.48), 12, 10);
-        ctx.fillStyle = '#45B8F5';
-        ctx.fillRect(-4, -Math.round(targetH * 0.46), 8, 6);
-        ctx.fillStyle = '#6CD4FF';
-        ctx.fillRect(-Math.round(dw * 0.28), -targetH - 14, 8, 18);
-        ctx.fillRect(Math.round(dw * 0.28) - 8, -targetH - 14, 8, 18);
-      }
-      // Moonlit Shadow Aura for Moonfang Alpha (Night Mini-Boss)
-      if (m.boss && m.bossId === 'night_alpha') {
-        ctx.globalAlpha = 0.38;
-        ctx.drawImage(
-          this.getTintedSilhouette(m.species, custom, '#A78BFA'),
-          Math.round(-dw / 2),
-          Math.round(-targetH),
-          dw,
-          targetH
-        );
-        ctx.globalAlpha = 1;
-      }
-      // Eerie glowing eyes at night so enemies remain super legible in deep moonlit darkness
-      if (this.getEveningGlow() > 0.35) {
-        ctx.fillStyle = m.bossId === 'night_alpha' ? '#E9D5FF' : m.bossId === 'frost' ? '#7CE8FF' : '#FFE066';
-        ctx.fillRect(-5, -Math.round(targetH * 0.6), 3, 3);
-        ctx.fillRect(4, -Math.round(targetH * 0.6), 3, 3);
-      }
-      if (m.hitFlash > 0) {
-        ctx.globalAlpha = 0.65;
-        ctx.drawImage(
-          this.getWhiteSilhouette(m.species, custom),
-          Math.round(-dw / 2),
-          Math.round(-targetH),
-          dw,
-          targetH
-        );
+      ctx.rotate((hover ? 0 : Math.sin(m.bobPhase) * 0.055) + lean);
+      ctx.scale(2 - sqY, sqY);
+      ctx.drawImage(image, Math.round(-dw / 2), -targetH, dw, targetH);
+      const flash = m.hitFlash > 0 ? 0.65 : m.state === 'windup' && m.stateTimer < 0.14 ? 0.45 : 0;
+      if (flash > 0) {
+        ctx.globalAlpha = flash;
+        ctx.drawImage(whiten(image), Math.round(-dw / 2), -targetH, dw, targetH);
         ctx.globalAlpha = 1;
       }
       ctx.restore();
     } else {
-      const scale = m.elite ? 2.4 : m.species === 'golem' ? 2.3 : 2;
-      const sp = getMonsterSprite(m.species, false, scale);
-      topY = Math.round(m.y - sp.height / 2 - bob);
-      ctx.drawImage(sp, Math.round(m.x - sp.width / 2), topY);
-      if (m.hitFlash > 0) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
-        ctx.beginPath();
-        ctx.arc(m.x, m.y - bob, m.radius * 0.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      const sp = getMonsterSprite(m.species, false, 2);
+      ctx.drawImage(sp, Math.round(m.x - sp.width / 2), Math.round(m.y - sp.height / 2 - bob));
     }
+  }
 
-    // HP Bar
+  /** Level, health and marks, drawn over the shading so they stay readable in the dark. */
+  private drawMonsterInfo(ctx: CanvasRenderingContext2D, m: ActiveMonster) {
+    const topY = Math.round(m.y + 14 - (HOVER[m.species] ?? 0) - this.getMonsterHeight(m));
     const ratio = Math.max(0, m.hp / m.maxHp);
-    const barW = 36;
-    ctx.fillStyle = '#261D19';
-    ctx.fillRect(m.x - barW / 2 - 1, topY - 9, barW + 2, 6);
-    ctx.fillStyle = ratio <= 0.42 ? '#FF75A0' : '#E05A47';
-    ctx.fillRect(m.x - barW / 2, topY - 8, Math.round(barW * ratio), 4);
-
-    // Elite gold crown marker positioned cleanly above HP bar
-    if (m.elite) {
-      ctx.fillStyle = '#FFD166';
-      ctx.fillRect(m.x - 6, topY - 17, 12, 4);
-      ctx.fillRect(m.x - 6, topY - 20, 3, 3);
-      ctx.fillRect(m.x - 1.5, topY - 21, 3, 4);
-      ctx.fillRect(m.x + 3, topY - 20, 3, 3);
+    const barW = m.boss ? 64 : m.elite ? 44 : 34;
+    const near = Math.hypot(m.x - this.px, m.y - this.py) < 170;
+    // Bosses have their bar at the top of the screen
+    if (!m.boss && (near || ratio < 1 || m.elite)) {
+      const left = Math.round(m.x - barW / 2);
+      ctx.fillStyle = '#2A170C';
+      ctx.fillRect(left - 1, topY - 9, barW + 2, 6);
+      ctx.fillStyle = ratio <= 0.42 ? '#FF75A0' : m.elite ? '#E8A33C' : '#D0452F';
+      ctx.fillRect(left, topY - 8, Math.round(barW * ratio), 4);
+      // Red when it is out of your league, grey when you have outgrown it
+      const gap = m.level - this.save.level;
+      const label = near ? `${this.getMonsterName(m)} ${m.level}` : `${m.level}`;
+      ctx.font = '13px VT323, monospace';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#2A170C';
+      ctx.strokeText(label, Math.round(m.x), topY - 12);
+      ctx.fillStyle = gap >= 3 ? '#FF8A73' : gap <= -4 ? '#C9C2B4' : m.elite ? '#FFD166' : '#FFF1D0';
+      ctx.fillText(label, Math.round(m.x), topY - 12);
     }
 
-    // Bouncing heart indicator when catchable (stacked cleanly above crown/bar)
-    if (ratio <= 0.42) {
-      const hy = topY - (m.elite ? 30 : 21) - Math.abs(Math.sin(this.elapsed * 6)) * 5;
+    // Weak enough to be caught
+    if (ratio <= 0.42 && !m.boss) {
+      const hy = Math.round(topY - 25 - Math.abs(Math.sin(this.elapsed * 6)) * 5);
       ctx.fillStyle = '#FF5C8D';
       ctx.font = 'bold 14px sans-serif';
       ctx.textAlign = 'center';
@@ -7495,7 +7501,7 @@ export class WildHearthEngine {
     }
 
     // Non-hue-only Elemental Weakness indicator (↑ / dot) beside HP bar for elites/bosses
-    if (m.weakElement) {
+    if (m.weakElement && (near || m.boss)) {
       const wc = ELEMENT_META[m.weakElement].color;
       const wx = Math.round(m.x - barW / 2 - 11);
       const wy = Math.round(topY - 5);
@@ -7759,18 +7765,28 @@ export class WildHearthEngine {
           ctx.fill();
         }
       } else {
-        ctx.fillStyle = '#261D19';
-        ctx.beginPath();
-        ctx.arc(0, 0, p.radius + 2, 0, Math.PI * 2);
-        ctx.fill();
+        const r = p.radius;
+        const flick = Math.sin(this.elapsed * 30 + p.id) * 2;
+        ctx.globalAlpha = 0.45;
         ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillRect(-r * 3.2 + flick, -2, r * 2.4, 4);
+        ctx.fillRect(-r * 2.2, -r * 0.6 + flick, r * 1.6, 3);
+        ctx.globalAlpha = 1;
+        const bolt = (size: number) => {
+          ctx.beginPath();
+          ctx.moveTo(size * 1.35, 0);
+          ctx.lineTo(0, -size);
+          ctx.lineTo(-size * 1.2, 0);
+          ctx.lineTo(0, size);
+          ctx.closePath();
+          ctx.fill();
+        };
+        ctx.fillStyle = '#2A170C';
+        bolt(r + 2.5);
+        ctx.fillStyle = p.color;
+        bolt(r);
         ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.arc(2, -2, p.radius * 0.35, 0, Math.PI * 2);
-        ctx.fill();
+        bolt(r * 0.45);
       }
       ctx.restore();
     }

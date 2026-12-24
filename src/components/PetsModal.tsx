@@ -87,7 +87,7 @@ export function PetsModal({ save, onUpdate, onEvolvePet, onClose }: PetsModalPro
       <div className="min-w-0 flex-1">
         <div className="flex items-end gap-4">
           <span className="panel-icon h-24 w-24">
-            <PixelPortrait species={p.species} size={76} />
+            <PixelPortrait species={p.species} variant={p.variant} size={76} />
           </span>
           <div className="min-w-0 flex-1">
             <input
@@ -196,7 +196,7 @@ export function PetsModal({ save, onUpdate, onEvolvePet, onClose }: PetsModalPro
                 title={p.nickname}
                 className={`hud-slot ${p.uid === pet?.uid ? 'hud-slot-next' : ''}`}
               >
-                <PixelPortrait species={p.species} size={38} />
+                <PixelPortrait species={p.species} variant={p.variant} size={38} />
                 {p.uid === save.activePetUid && <span className="absolute top-1 left-1 h-2.5 w-2.5 border-2 border-[#2A170C] bg-[#6FA85A]" />}
               </button>
             ))}
