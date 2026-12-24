@@ -147,6 +147,7 @@ export const getFavor = (save: PlayerSave, id: string): FavorState | null => sav
 
 function countGoods(save: PlayerSave, what: Goods): number {
   if (what.kind === 'wool') return save.wool ?? 0;
+  if (what.kind === 'juice') return save.juice?.[what.id] ?? 0;
   if (what.kind === 'crop') return save.harvested[what.id] ?? 0;
   return (what.kind === 'fruit' ? save.fruits?.[what.id] : save.fishCaught[what.id]) ?? 0;
 }

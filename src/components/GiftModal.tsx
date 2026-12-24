@@ -5,6 +5,7 @@ import { MOST_HEARTS, TASTES, canGiveToday, getHearts, giveGift, isClose } from 
 import { FRUITS } from '../game/fruit';
 import { t } from '../game/i18n';
 import { Goods } from '../game/petFood';
+import { JUICE_IDS } from '../game/press';
 import { getThingName } from '../game/things';
 import { CropId, FishId, PlayerSave } from '../game/types';
 import { TOWN_NPCS } from '../game/village';
@@ -24,6 +25,7 @@ export function GiftModal({ save, to, onUpdate, onClose }: { save: PlayerSave; t
     ...(Object.keys(CROP_META) as CropId[]).map((id) => ({ gift: { kind: 'crop' as const, id }, qty: save.harvested[id] ?? 0 })),
     ...FRUITS.map((id) => ({ gift: { kind: 'fruit' as const, id }, qty: save.fruits?.[id] ?? 0 })),
     ...(Object.keys(FISH_META) as FishId[]).map((id) => ({ gift: { kind: 'fish' as const, id }, qty: save.fishCaught[id] ?? 0 })),
+    ...JUICE_IDS.map((id) => ({ gift: { kind: 'juice' as const, id }, qty: save.juice?.[id] ?? 0 })),
     { gift: { kind: 'wool' as const, id: 'wool' as const }, qty: save.wool ?? 0 },
   ].filter((g) => g.qty > 0);
 
@@ -55,7 +57,7 @@ export function GiftModal({ save, to, onUpdate, onClose }: { save: PlayerSave; t
       ) : things.length ? (
         <Shelf label={tr('Your things', 'Đồ của bạn')} items={things.map(({ gift, qty }) => ({ id: gift.id, icon: gift.id, name: getThingName(gift.id, lang), qty }))} least={12} onPick={give} />
       ) : (
-        <p>{tr('You have nothing to give. Crops, fruit, fish and wool all make good gifts.', 'Bạn chưa có gì để tặng. Nông sản, trái cây, cá và len đều tặng được.')}</p>
+        <p>{tr('You have nothing to give. Crops, fruit, juice, fish and wool all make good gifts.', 'Bạn chưa có gì để tặng. Nông sản, trái cây, nước ép, cá và len đều tặng được.')}</p>
       )}
     </Panel>
   );

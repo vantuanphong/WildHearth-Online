@@ -10,7 +10,7 @@ from cut_poses import ROOT, cut
 GRID = 96
 
 for path in sorted((ROOT / 'art' / 'farm').glob('*.webp')):
-    a = cut(path, GRID, gaps=False)
+    a = cut(path, GRID, gaps=path.stem == 'press')  # daylight between the posts
     ys = np.where(a[..., 3].any(1))[0]
     xs = np.where(a[..., 3].any(0))[0]
     a = a[ys[0]:ys[-1] + 1, xs[0]:xs[-1] + 1]

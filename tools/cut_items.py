@@ -4,6 +4,7 @@
 
 The two bows are drawn here, and each crop's seed bag is the plain bag with the crop in front.
 """
+import colorsys
 import math
 
 import numpy as np
@@ -85,6 +86,21 @@ def fog() -> Image.Image:
     return im
 
 
+# What is in the bottle: hue, saturation, brightness against the red one
+JUICES = {'blue_berry': (0.63, 0.86, 1.0), 'apple': (0.115, 0.92, 1.42), 'orange': (0.065, 1.0, 1.4), 'moon_berry': (0.52, 0.8, 1.32)}
+
+
+def refill(bottle: Image.Image, hue: float, sat: float, light: float) -> Image.Image:
+    im = bottle.copy()
+    for x in range(im.width):
+        for y in range(im.height):
+            r, g, b, a = im.getpixel((x, y))
+            h, s, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+            if a and (h > 0.9 or h < 0.03) and s > 0.45 and v > 0.3:
+                im.putpixel((x, y), (*(round(c * 255) for c in colorsys.hsv_to_rgb(hue, s * sat, min(1, v * light))), a))
+    return im
+
+
 OUT.mkdir(parents=True, exist_ok=True)
 for path in sorted(SRC.glob('*.webp')):
     if path.stem != 'seed_bag':
@@ -97,3 +113,5 @@ for crop in CROPS:
 bow(['#C98F50', '#96622F', '#6B4123'], ['#8FC06A', '#5E9447', '#3F6E32'], '#E9D09C', '#8A6A42').save(OUT / 'bow.png', optimize=True)
 bow(['#E6FBFF', '#86D4F2', '#3F8FC4'], ['#F1F3F6', '#B4BAC6', '#737A8A'], '#FFFFFF', '#6F9FBF').save(OUT / 'relic_bow.png', optimize=True)
 fog().save(OUT / 'weather_fog.png', optimize=True)
+for juice, tone in JUICES.items():
+    refill(item('juice_red_berry', 48), *tone).save(OUT / f'juice_{juice}.png', optimize=True)

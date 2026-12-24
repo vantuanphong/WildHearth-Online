@@ -25,7 +25,7 @@ export type FurnitureSpriteKey =
   | 'inBasket' | 'inRack' | 'inCounter' | 'inPlant' | 'inWindow' | 'inWheel' | 'inBarrels' | 'inTv';
 
 /** Things the pets use on the farm, cut by tools/cut_farm.py. */
-export type FarmSpriteKey = 'farmChest' | 'farmTrough' | 'farmTroughFull' | 'farmNest' | 'farmRock';
+export type FarmSpriteKey = 'farmChest' | 'farmTrough' | 'farmTroughFull' | 'farmNest' | 'farmRock' | 'farmPress';
 
 export type LoadedSpriteKey =
   | FurnitureSpriteKey

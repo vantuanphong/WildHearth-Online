@@ -2,6 +2,7 @@ import { generateCard } from './data';
 import { countDaily } from './daily';
 import { addRopes } from './ropes';
 import { Goods, takeItem } from './petFood';
+import { JUICES } from './press';
 import { PlayerSave } from './types';
 
 const HEART = 20;
@@ -51,7 +52,9 @@ const THANKS: Array<{ text: [string, string]; give: (save: PlayerSave) => Player
 
 /** One gift a day each. Returns the thanks when it brings a new heart. */
 export function giveGift(save: PlayerSave, id: string, gift: Goods): { save: PlayerSave; liked: boolean; thanks: [string, string] | null } {
-  const liked = TASTES[id]?.likes.includes(gift.id) ?? false;
+  // Whoever likes the fruit likes the juice
+  const taste = gift.kind === 'juice' ? JUICES[gift.id].from.id : gift.id;
+  const liked = TASTES[id]?.likes.includes(taste) ?? false;
   if (!canGiveToday(save, id)) return { save, liked, thanks: null };
   const before = getHearts(save, id);
   let next: PlayerSave = {

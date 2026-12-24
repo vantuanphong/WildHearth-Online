@@ -110,8 +110,9 @@ import { Light, drawLighting, getDarkness, getSkyColor, getSun } from './lightin
 import { BUSH_PLANT, FRUIT_META, FRUIT_PLANTS, FruitPlant, TREE_PLANT, getFruitLook, isRipe, pickFruit } from './fruit';
 import { TUTORIAL, TutorialStep, getTutorialStep } from './tutorial';
 import { GIRTH, HOVER, ROPE_AT, MONSTER_HEIGHT, getMonsterImage, getStep, hasPoses, whiten } from './monsterArt';
-import { CHEST, FARM_SOLIDS, FarmScene, TROUGH } from './farmScene';
-import { TROUGH_ROOM, emptyChest, getGrowthHelp, listBox, runFarm } from './petWork';
+import { CHEST, FARM_SOLIDS, FarmScene, PRESS, PRESS_SOLID, TROUGH } from './farmScene';
+import { JUICES, JUICE_REGEN, JUICE_SECONDS, countJuice, emptyPress, runPress } from './press';
+import { TROUGH_ROOM, emptyChest, getGrowthHelp, getPressHand, listBox, runFarm } from './petWork';
 import { ROPES, ROPE_KINDS, addRopes, countRopes, getRopeInHand, nextRope } from './ropes';
 import { getThingName } from './things';
 import {
@@ -142,7 +143,7 @@ import { countDaily, createDailyQuests } from './daily';
 import {
   ORES, ORE_ROCKS, OreRock, getForgeOre, getTradeLevel, hasKnack, isMined, practise, TRADES,
 } from './trades';
-import type { TradeId } from './types';
+import type { JuiceId, TradeId } from './types';
 import {
   CLOUD_GATES, Flight, LENT_SWORD, PartingSword, STEP_ON, TAKE_OFF_COST, drawCloudGate, drawFlyingSword, drawLentSword, drawPartingSword, getFlying, startFlight, steer, stepFlight,
 } from './flight';
@@ -184,7 +185,7 @@ const treeHeight = (kind: (typeof TREES)[number]['kind']) =>
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: LiveHudSnapshot) => void;
   onSaveChange: (save: PlayerSave) => void;
-  onOpenModal: (modal: NpcService | 'bag', host?: string) => void;
+  onOpenModal: (modal: NpcService | 'bag' | 'press', host?: string) => void;
 }
 
 const HAZARD_COLOR: Record<HazardKind, string> = { rock: '#F2A33C', fire: '#FF5A2E', ice: '#7CD8FF', spore: '#C070E0', moon: '#B07CFF', bolt: '#E08A14' };
@@ -284,6 +285,8 @@ export class WildHearthEngine {
   private partingSword: PartingSword | null = null;
   private flyover: Flyover | null = null;
   private flyoverWait = 6;
+  /** Seconds the last bottle of juice still works. */
+  private juiceTimer = 0;
   private gatesPassed = 0;
   private rammed = new Set<number>();
   private petX = 336;
@@ -627,6 +630,7 @@ export class WildHearthEngine {
     this.pendingSlams = [];
     this.flyover = null;
     this.flyoverWait = 6;
+    this.juiceTimer = 0;
     this.dynamicLights = [];
     this.cardCooldowns.clear();
     this.cardMaxCooldowns.clear();
@@ -1872,6 +1876,10 @@ export class WildHearthEngine {
       this.castLine();
       return;
     }
+    if (this.isPressInHand()) {
+      this.usePress();
+      return;
+    }
     const close = this.getPlantInHand();
     if (close) {
       this.pick(close);
@@ -2009,6 +2017,42 @@ export class WildHearthEngine {
     this.save = emptyChest(this.save);
     sfx.catchSuccess();
     this.showToast(found.map(({ id, qty }) => `+${qty} ${getThingName(id, this.save.language ?? 'en')}`).join(', '), 'gold');
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  /** Beside the press, and nobody and nothing ripe is closer. */
+  private isPressInHand(): boolean {
+    if (!this.save.press || this.indoors || !this.isBy(PRESS)) return false;
+    const d = Math.hypot(PRESS.x - this.px, PRESS.y - this.py);
+    return [this.getNearestNpc(), this.getRipePlant()].every((o) => !o || Math.hypot(o.x - this.px, o.y - this.py) >= d);
+  }
+
+  /** Finished bottles first; with none it opens. */
+  private usePress() {
+    const { press } = this.save;
+    if (!press) return;
+    if (press.ready > 0 && press.juice) {
+      const [n, id] = [press.ready, press.juice];
+      this.save = emptyPress(this.save);
+      sfx.catchSuccess();
+      this.showToast(`+${n} ${this.tr(...JUICES[id].name)}`, 'gold');
+      this.callbacks.onSaveChange({ ...this.save });
+      this.pushHud();
+      return;
+    }
+    this.callbacks.onSaveChange({ ...this.save });
+    this.callbacks.onOpenModal('press');
+  }
+
+  public drinkJuice(id: JuiceId) {
+    if (countJuice(this.save, id) <= 0) return;
+    this.save = { ...this.save, juice: { ...this.save.juice, [id]: countJuice(this.save, id) - 1 } };
+    this.stamina = getHeroMaxStamina(this.save);
+    this.juiceTimer = JUICE_SECONDS;
+    sfx.farmPop();
+    this.showToast(this.tr('Refreshing! Stamina comes back faster.', 'Mát quá! Thể lực hồi nhanh hơn một lúc.'), 'good');
+    for (let i = 0; i < 8; i += 1) this.spawnParticle(this.px + (i - 3.5) * 5, this.py - 18, (i - 3.5) * 12, -40 - Math.random() * 30, JUICES[id].color, 4, 0.5, 'circle', { gravity: 160 });
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -6038,6 +6082,7 @@ export class WildHearthEngine {
     pushCircle(HEARTH.x, HEARTH.y + 2, 40);
     for (const rock of ORE_ROCKS) pushCircle(rock.x, rock.y, 17);
     for (const [fx, fy, fr] of FARM_SOLIDS) pushCircle(fx, fy, fr);
+    if (this.save.press) pushCircle(...PRESS_SOLID);
     for (const t of TREES) {
       // Trunks beside a wall end below the roof
       if (below) break;
@@ -6641,7 +6686,8 @@ export class WildHearthEngine {
     const activeAura = activeAuraCard && isPassiveCardAction(activeAuraCard.actionId) ? activeAuraCard.actionId : null;
     const auraScale = this.getPassiveScale(activeAuraCard);
     const staffRegenBonus = this.getEquippedRelicId() === 'storm_staff' ? 1.2 : 1.0;
-    const regen = (this.blocking ? 9 : 30) * (activeAura === 'aura_spring' ? 1 + Math.min(0.35, 0.16 * auraScale) : 1.0) * staffRegenBonus;
+    const regen = (this.blocking ? 9 : 30) * (activeAura === 'aura_spring' ? 1 + Math.min(0.35, 0.16 * auraScale) : 1.0) * staffRegenBonus * (this.juiceTimer > 0 ? JUICE_REGEN : 1);
+    this.juiceTimer = Math.max(0, this.juiceTimer - dt);
     if (!this.swimming && !this.surfing && !this.flight) this.stamina = Math.min(maxStam, this.stamina + regen * dt);
 
     // Periodic Aura skill pulses (Ember burn ring / Spring heal pulse scaled by card tier/level)
@@ -6932,8 +6978,13 @@ export class WildHearthEngine {
   private passFarmTime(hours: number, hour?: number) {
     const now = hour === undefined ? getHour(this.save.timeOfDay) : hour >= 28 ? hour - 24 : hour;
     this.growCrops(hours, now);
+    const bottles = runPress(this.save, hours, getPressHand(this.save, now) ? 2 : 1);
     const done = runFarm(this.save, hours, now);
     if (hour !== undefined) return;
+    if (bottles && !this.indoors && this.py > 0 && Math.hypot(PRESS.x - this.px, PRESS.y - this.py) < 620) {
+      sfx.farmPop();
+      for (let i = 0; i < 6; i += 1) this.spawnParticle(PRESS.x + 16, PRESS.y - 8, (i - 2.5) * 18, -36 - Math.random() * 20, '#FFE7A3', 4, 0.45, 'star');
+    }
     this.farm.update(hours / HOURS_PER_SECOND, this.save, now);
     if (this.indoors) return;
     for (const round of done) {
@@ -7677,6 +7728,8 @@ export class WildHearthEngine {
     const close = this.indoors || this.isNearPondBridge() ? null : this.getPlantInHand();
     if (hint) {
       // The lesson goes before whatever else is in reach
+    } else if (this.isPressInHand()) {
+      hint = this.save.press!.ready > 0 ? this.tr('Take the juice', 'Lấy nước ép') : this.tr('Fruit press', 'Máy ép');
     } else if (close) {
       hint = this.tr(`Pick ${FRUIT_META[close.fruit].name}`, `Hái ${localize(FRUIT_META[close.fruit].name, 'vi')}`);
     } else if (door) {

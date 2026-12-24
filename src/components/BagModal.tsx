@@ -8,15 +8,16 @@ import { Goods, takeItem } from '../game/petFood';
 import { ROPES, ROPE_NOTES, ROPE_KINDS, countRopes, getRopeInHand } from '../game/ropes';
 import { ORES, ORE_IDS } from '../game/trades';
 import { WOOL_PRICE } from '../game/petWork';
+import { JUICES, JUICE_IDS, countJuice, getJuicePrice } from '../game/press';
 import { feedPet, getMealsLeft } from '../game/pets';
-import { BossMaterialId, CropId, FishId, PlayerSave, RelicWeaponId } from '../game/types';
+import { BossMaterialId, CropId, FishId, JuiceId, PlayerSave, RelicWeaponId } from '../game/types';
 import { PixelItemIcon, PixelItemKind } from './CardArt';
 import { Shelf } from './Counter';
 import { Detail, Panel, Price, useNotice } from './Panel';
 
-type Group = 'gear' | 'crops' | 'fruit' | 'fish' | 'wool' | 'seeds' | 'cores' | 'ore';
+type Group = 'gear' | 'crops' | 'fruit' | 'fish' | 'juice' | 'wool' | 'seeds' | 'cores' | 'ore';
 type Pocket = 'all' | 'use' | 'food' | 'farm';
-const POCKET: Record<Group, Pocket> = { gear: 'use', cores: 'use', ore: 'use', crops: 'food', fruit: 'food', fish: 'food', wool: 'farm', seeds: 'farm' };
+const POCKET: Record<Group, Pocket> = { gear: 'use', cores: 'use', ore: 'use', crops: 'food', fruit: 'food', fish: 'food', juice: 'food', wool: 'farm', seeds: 'farm' };
 
 interface Item {
   id: string;
@@ -37,11 +38,12 @@ interface BagModalProps {
   maxHp: number;
   onUpdate: (next: PlayerSave) => void;
   onUsePotion: () => void;
+  onDrink: (id: JuiceId) => void;
   onOpen: (screen: 'kitchen' | 'forge' | 'shop') => void;
   onClose: () => void;
 }
 
-export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClose }: BagModalProps) {
+export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onOpen, onClose }: BagModalProps) {
   const lang = save.language ?? 'en';
   const tr = (en: string, vi: string) => t(lang, en, vi);
   const loc = (text: string) => localize(text, lang);
@@ -75,6 +77,10 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
     ...(Object.keys(CROP_META) as CropId[]).map((id) => goods({ kind: 'crop', id }, 'crops', CROP_META[id].name, save.harvested[id] ?? 0, CROP_META[id].sellPrice)),
     ...FRUITS.map((id) => goods({ kind: 'fruit', id }, 'fruit', FRUIT_META[id].name, save.fruits?.[id] ?? 0, FRUIT_META[id].sellPrice)),
     ...(Object.keys(FISH_META) as FishId[]).map((id) => goods({ kind: 'fish', id }, 'fish', FISH_META[id].name, save.fishCaught[id] ?? 0, FISH_META[id].sellPrice)),
+    ...JUICE_IDS.map((id): Item => ({
+      ...goods({ kind: 'juice', id }, 'juice', JUICES[id].name[0], countJuice(save, id), getJuicePrice(id)), name: tr(...JUICES[id].name),
+      notes: [tr('Fills your stamina, and it comes back faster for a minute', 'Đầy thể lực ngay, và hồi nhanh hơn trong một phút')],
+    })),
     { ...goods({ kind: 'wool', id: 'wool' }, 'wool', 'Wool', save.wool ?? 0, WOOL_PRICE), notes: [tr('From the sheep working on your farm', 'Do cừu làm việc ở nông trại cho')] },
     ...(Object.keys(CROP_META) as CropId[]).map((id): Item => ({
       id: `seed_${id}`, group: 'seeds', name: tr(`${CROP_META[id].name} seeds`, `Hạt ${loc(CROP_META[id].name)}`), qty: save.seeds[id] ?? 0,
@@ -114,7 +120,7 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
     flash(tr(`+${i.price * qty} gold`, `+${i.price * qty} vàng`));
   };
   const feed = (i: Item) => {
-    if (!i.goods || i.goods.kind === 'wool' || !pet) return;
+    if (!i.goods || i.goods.kind === 'wool' || i.goods.kind === 'juice' || !pet) return;
     const fed = feedPet(save, pet, i.goods);
     if (!fed.gain) return;
     sfx.catchSuccess();
@@ -177,7 +183,10 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
                     {hp >= maxHp ? tr('Health is full', 'Máu đang đầy') : tr(`Drink (${hp}/${maxHp})`, `Uống (${hp}/${maxHp})`)}
                   </button>
                 )}
-                {item.goods && item.goods.kind !== 'wool' && pet && (
+                {item.goods?.kind === 'juice' && (
+                  <button type="button" className="btn btn-main" onClick={() => item.goods?.kind === 'juice' && onDrink(item.goods.id)}>{tr('Drink', 'Uống')}</button>
+                )}
+                {item.goods && item.goods.kind !== 'wool' && item.goods.kind !== 'juice' && pet && (
                   <button type="button" className="btn btn-main" disabled={getMealsLeft(pet, save.dayCount) <= 0} onClick={() => feed(item)}>
                     {getMealsLeft(pet, save.dayCount) > 0 ? tr(`Feed ${pet.nickname}`, `Cho ${pet.nickname} ăn`) : tr(`${pet.nickname} is full for today`, `${pet.nickname} no rồi`)}
                   </button>

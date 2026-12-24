@@ -9,6 +9,7 @@ import { LanguageCode, PlayerSave } from './types';
 import { ROPE_KINDS } from './ropes';
 import { CHORES } from './daily';
 import { TROUGH_ROOM, readBox } from './petWork';
+import { readJuice, readPress } from './press';
 import { readStory } from './story';
 import { readFavors } from './favors';
 import { readOres, readTrades } from './trades';
@@ -164,6 +165,8 @@ export function parseSave(raw: string): PlayerSave | null {
       farmBox: readBox(parsed.farmBox),
       trough: Number.isFinite(parsed.trough) ? Math.max(0, Math.min(TROUGH_ROOM, Math.floor(parsed.trough as number))) : 0,
       wool: count(parsed.wool),
+      juice: readJuice(parsed.juice),
+      press: readPress(parsed.press),
       saddle: parsed.saddle === true,
       lessons: readLessons(parsed.lessons),
       story: readStory(parsed.story),

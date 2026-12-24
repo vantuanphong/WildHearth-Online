@@ -128,6 +128,15 @@ export interface StoryState {
   count: number;
 }
 
+export type JuiceId = 'juice_red_berry' | 'juice_blue_berry' | 'juice_apple' | 'juice_orange' | 'juice_moon_berry';
+export interface PressState {
+  juice: JuiceId | null;
+  /** Bottles still to come, how far the next one is (0 to 1), and those standing ready. */
+  left: number;
+  done: number;
+  ready: number;
+}
+
 export interface FarmBox {
   crops: Partial<Record<CropId, number>>;
   fruits: Partial<Record<FruitId, number>>;
@@ -237,6 +246,9 @@ export interface PlayerSave {
   /** Meals left in the feeding trough. */
   trough?: number;
   wool?: number;
+  juice?: Partial<Record<JuiceId, number>>;
+  /** The fruit press on the farm, once Otto has built it. */
+  press?: PressState;
   /** Made by Otto, fits any pet big enough. */
   saddle?: boolean;
   /** Camp fires lit and chests opened in the northern valley. */

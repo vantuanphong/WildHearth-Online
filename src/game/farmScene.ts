@@ -2,11 +2,14 @@ import { FarmSpriteKey, getLoadedSprite } from './assetLoader';
 import { getFarmPlotPosition } from './data';
 import { drawSnowCap } from './groundCover';
 import { HOVER, MONSTER_HEIGHT, getMonsterImage, getStep, hasPoses } from './monsterArt';
-import { WorkDone, getPlotInHand, getWorkers, isOnShift, listBox } from './petWork';
+import { WorkDone, getPlotInHand, getPressHand, getWorkers, isOnShift, listBox } from './petWork';
+import { drawPressWork } from './press';
 import { CaughtPet, PlayerSave } from './types';
 
 export const CHEST = { x: 214, y: 784 };
 export const TROUGH = { x: 462, y: 838 };
+export const PRESS = { x: 306, y: 936 };
+export const PRESS_SOLID: [number, number, number] = [PRESS.x, PRESS.y - 7, 19];
 const ROCK = { x: 316, y: 830 };
 const NESTS: Array<[number, number]> = [[176, 822], [212, 834], [248, 822], [172, 852], [604, 806], [630, 836]];
 /** Things on the farm the hero walks around: x, y, radius. */
@@ -54,6 +57,12 @@ export class FarmScene {
     if (!isOnShift(pet, hour)) {
       hand.tx = nestX;
       hand.ty = nestY;
+      return;
+    }
+    if (pet === getPressHand(save, hour)) {
+      hand.tx = PRESS.x + 36;
+      hand.ty = PRESS.y - 2;
+      if (!hand.moving) hand.left = true;
       return;
     }
     const at = getPlotInHand(save, pet);
@@ -139,6 +148,25 @@ export class FarmScene {
     prop('farmChest', CHEST.x, CHEST.y, 38);
     prop((save.trough ?? 0) > 0 ? 'farmTroughFull' : 'farmTrough', TROUGH.x, TROUGH.y, 46);
     prop('farmRock', ROCK.x, ROCK.y, 42);
+    const { press } = save;
+    const machine = press && isVisible(PRESS.x, PRESS.y) ? getLoadedSprite('farmPress') : null;
+    if (press && machine) {
+      items.push({
+        y: PRESS.y,
+        draw: () => {
+          const scale = 0.94;
+          ctx.fillStyle = 'rgba(20, 28, 20, 0.26)';
+          ctx.beginPath();
+          ctx.ellipse(PRESS.x, PRESS.y - 2, 27, 8, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.save();
+          ctx.translate(Math.round(PRESS.x - (machine.width * scale) / 2), Math.round(PRESS.y + 3 - machine.height * scale));
+          ctx.scale(scale, scale);
+          drawPressWork(ctx, machine, press, elapsed, getPressHand(save, hour) ? 2 : 1);
+          ctx.restore();
+        },
+      });
+    }
     // Nests lie flat, under whoever stands in them
     workers.forEach((_, i) => prop('farmNest', NESTS[i][0], NESTS[i][1] + 8, 40, NESTS[i][1] - 14));
 
@@ -158,23 +186,26 @@ export class FarmScene {
       });
     }
 
+    const turner = getPressHand(save, hour);
     for (const pet of workers) {
       const hand = this.hands.get(pet.uid);
-      if (hand && isVisible(hand.x, hand.y)) items.push({ y: hand.y + 2, draw: () => this.drawHand(ctx, pet, hand, !hand.moving && !isOnShift(pet, hour), elapsed) });
+      if (hand && isVisible(hand.x, hand.y)) items.push({ y: hand.y + 2, draw: () => this.drawHand(ctx, pet, hand, !hand.moving && !isOnShift(pet, hour), elapsed, pet === turner) });
     }
     return items;
   }
 
-  private drawHand(ctx: CanvasRenderingContext2D, pet: CaughtPet, hand: Hand, asleep: boolean, elapsed: number) {
+  private drawHand(ctx: CanvasRenderingContext2D, pet: CaughtPet, hand: Hand, asleep: boolean, elapsed: number, turning: boolean) {
     const look = { variant: pet.variant, stage: pet.evolutionStage, time: asleep ? 0 : elapsed };
     const standing = getMonsterImage(pet.species, look);
     if (!standing) return;
-    const digging = pet.species === 'golem' && !hand.moving && !asleep && elapsed % 1.6 < 0.35;
+    const digging = pet.species === 'golem' && !turning && !hand.moving && !asleep && elapsed % 1.6 < 0.35;
     const pose = digging ? 'Slam' as const : hand.moving && hasPoses(pet.species) ? getStep(hand.walked) : null;
     const image = (pose && getMonsterImage(pet.species, { ...look, pose })) || standing;
     const scale = ((MONSTER_HEIGHT[pet.species] * 0.78) / standing.height) * (1 + (pet.evolutionStage ?? 0) * 0.08) * (pet.alpha ? 1.15 : 1);
     const w = Math.round(image.width * scale);
     const h = Math.round(image.height * scale * (asleep ? 0.88 + Math.sin(elapsed * 1.8) * 0.02 : 1));
+    // Leans into the bar and back
+    const push = turning && !hand.moving ? Math.sin(elapsed * 4.8) * 3 : 0;
     const hop = (hand.cheer > 0 ? Math.sin((0.5 - hand.cheer) * 2 * Math.PI) ** 2 * 9 : 0) + (hand.moving && !hasPoses(pet.species) ? Math.abs(Math.sin(hand.walked * 0.16)) * 4 : 0);
     const lift = (asleep ? 0 : (HOVER[pet.species] ?? 0) * 0.7) + hop;
     ctx.fillStyle = 'rgba(20, 26, 20, 0.24)';
@@ -182,7 +213,7 @@ export class FarmScene {
     ctx.ellipse(hand.x, hand.y + 2, w * 0.34, 4, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.save();
-    ctx.translate(Math.round(hand.x), Math.round(hand.y + 4 - lift));
+    ctx.translate(Math.round(hand.x + push), Math.round(hand.y + 4 - lift));
     if (hand.left || digging) ctx.scale(-1, 1);
     ctx.drawImage(image, Math.round(-w / 2), -h, w, h);
     ctx.restore();

@@ -684,3 +684,17 @@ h2, h3, h4 { font-weight: 400; }
   .maker-row > p { width: 84px; flex: none; margin: 0; }
   .maker-named { display: none; }
 }
+
+/* The fruit press */
+.press { display: grid; gap: 12px; }
+.press-picture { width: 192px; height: 168px; max-width: 100%; image-rendering: pixelated; }
+.press-row { display: flex; align-items: center; gap: 10px; }
+.press-icon { width: 40px; height: 40px; flex: none; }
+@media (min-width: 640px) {
+  .press { grid-template-columns: 230px 1fr; }
+}
+@media (max-height: 480px) {
+  .press .good { display: flex; padding: 8px; text-align: center; }
+  .press .good > .btn { width: 100%; }
+  .press-picture { width: 144px; height: 126px; }
+}

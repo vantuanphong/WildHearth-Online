@@ -9,6 +9,7 @@ import { HeroMaker } from './components/HeroMaker';
 import { HeroProfileModal } from './components/HeroProfileModal';
 import { HudOverlay } from './components/HudOverlay';
 import { PetsModal } from './components/PetsModal';
+import { PressModal } from './components/PressModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TOWN_TAB, TownModal } from './components/TownModal';
 import { TvModal } from './components/TvModal';
@@ -33,7 +34,7 @@ import {
 } from './game/storage';
 import { HeroLook, LanguageCode, LiveHudSnapshot, PlayerSave } from './game/types';
 
-type ActiveModal = null | 'bag' | 'deck' | 'pets' | 'shop' | 'forge' | 'kitchen' | 'home' | 'profile' | 'settings' | 'quests' | 'map' | 'tv' | 'gift' | 'lesson' | 'story' | 'favor';
+type ActiveModal = null | 'bag' | 'deck' | 'pets' | 'shop' | 'forge' | 'kitchen' | 'home' | 'profile' | 'settings' | 'quests' | 'map' | 'tv' | 'gift' | 'lesson' | 'story' | 'favor' | 'press';
 
 export default function App() {
   const [screen, setScreen] = useState<'title' | 'making' | 'playing'>('title');
@@ -235,12 +236,17 @@ export default function App() {
           maxHp={hud.maxHp}
           onUpdate={handleSaveUpdate}
           onUsePotion={() => engineRef.current?.triggerPotion()}
+          onDrink={(id) => engineRef.current?.drinkJuice(id)}
           onOpen={(modal) => {
             setHost(null);
             setActiveModal(modal);
           }}
           onClose={() => setActiveModal(null)}
         />
+      )}
+
+      {activeModal === 'press' && (
+        <PressModal save={save} timeOfDay={hud?.timeOfDay ?? save.timeOfDay} onUpdate={handleSaveUpdate} onClose={() => setActiveModal(null)} />
       )}
 
       {activeModal === 'deck' && (

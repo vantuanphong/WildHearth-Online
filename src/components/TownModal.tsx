@@ -19,6 +19,7 @@ import { ORES, getForgeOre } from '../game/trades';
 import { FAVORS, getDoneFavors, getFavorLine, getOpenFavors } from '../game/favors';
 import { CHAPTERS, getStoryLine, getStoryStep } from '../game/story';
 import { BossMaterialId, CookingRecipeId, CropId, DailyQuestKind, FishId, PlayerSave, RelicWeaponId, WeaponType } from '../game/types';
+import { JUICE_IDS, PRESS_COST, countJuice, getJuicePrice } from '../game/press';
 import { SADDLE } from '../game/riding';
 import { TOWN_NPCS, WorldNpc } from '../game/village';
 import { PixelItemIcon, PixelItemKind, WeaponGlyph } from './CardArt';
@@ -113,6 +114,7 @@ export function TownModal({
     ...CROPS.map((id) => ({ food: { kind: 'crop' as const, id }, meta: CROP_META[id], qty: save.harvested[id] ?? 0 })),
     ...FRUITS.map((id) => ({ food: { kind: 'fruit' as const, id }, meta: FRUIT_META[id], qty: save.fruits?.[id] ?? 0 })),
     ...FISHES.map((id) => ({ food: { kind: 'fish' as const, id }, meta: FISH_META[id], qty: save.fishCaught[id] ?? 0 })),
+    ...JUICE_IDS.map((id) => ({ food: { kind: 'juice' as const, id }, meta: { name: getThingName(id, lang), sellPrice: getJuicePrice(id) }, qty: countJuice(save, id) })),
     { food: { kind: 'wool' as const, id: 'wool' as const }, meta: { name: 'Wool', sellPrice: WOOL_PRICE }, qty: save.wool ?? 0 },
   ].filter((g) => g.qty > 0);
   const good = goods.find((g) => g.food.id === picked) ?? goods[0] ?? null;
@@ -501,6 +503,32 @@ export function TownModal({
                   }}
                 >
                   {tr('Have it made', 'Đặt đóng')} <Price gold={SADDLE.gold} have={purse} />
+                </button>
+              </>
+            )}
+          </div>
+          <div className="note good">
+            <span className="good-art"><PixelItemIcon kind="juice_apple" /></span>
+            <b>{tr('Fruit press', 'Máy ép')}</b>
+            <p className="text-soft mb-3 text-[13px]">{tr('Stands below your field. Three of a fruit make a bottle that sells for half as much again.', 'Đặt phía dưới ruộng. Ba trái cùng loại ép ra một chai, bán được gấp rưỡi.')}</p>
+            {save.press ? (
+              <b className="mt-auto">{tr('It stands below your field', 'Đang ở phía dưới ruộng')}</b>
+            ) : (
+              <>
+                <div className="mb-2 text-left">
+                  <Needs lang={lang} items={[{ id: 'copper', icon: 'copper', name: tr(...ORES.copper.name), have: save.ores?.copper ?? 0, need: PRESS_COST.copper }]} />
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-main"
+                  disabled={save.gold < PRESS_COST.gold || (save.ores?.copper ?? 0) < PRESS_COST.copper}
+                  onClick={() => {
+                    sfx.levelUp();
+                    onUpdate({ ...save, gold: save.gold - PRESS_COST.gold, ores: { ...save.ores!, copper: save.ores!.copper - PRESS_COST.copper }, press: { juice: null, left: 0, done: 0, ready: 0 } });
+                    flash(tr('Otto put it by the path below your field', 'Otto dựng xong rồi, ở cạnh lối đi phía dưới ruộng'));
+                  }}
+                >
+                  {tr('Have it built', 'Đặt đóng')} <Price gold={PRESS_COST.gold} have={purse} />
                 </button>
               </>
             )}

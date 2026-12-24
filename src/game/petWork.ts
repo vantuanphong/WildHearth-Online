@@ -1,6 +1,7 @@
 import { COTTAGE_UPGRADES, CROP_META } from './data';
 import { FRUITS, readFruits } from './fruit';
 import { FoodChoice, takeItem } from './petFood';
+import { isPressing } from './press';
 import { getTeam, getTraitEffect, trainPet } from './pets';
 import { BossMaterialId, CaughtPet, CropId, FarmBox, FishId, FruitId, PetSpecies, PlayerSave } from './types';
 
@@ -199,10 +200,15 @@ function finishRound(save: PlayerSave, box: FarmBox, pet: CaughtPet): WorkDone |
   }
 }
 
+/** The strong one that turns the press while there is fruit in it, instead of its own work. */
+export const getPressHand = (save: PlayerSave, hour: number): CaughtPet | null =>
+  (isPressing(save.press) && getWorkers(save).find((p) => (p.species === 'golem' || p.species === 'goat') && isOnShift(p, hour) && getBelly(p) > 0)) || null;
+
 /** Lets the farm hands work for some hours, in place. `hour` is when that starts. */
 export function runFarm(save: PlayerSave, hours: number, hour: number): WorkDone[] {
   const done: WorkDone[] = [];
   const box = (save.farmBox ??= emptyBox());
+  const turning = getPressHand(save, hour);
   for (const pet of getWorkers(save)) {
     if (!isOnShift(pet, hour)) continue;
     // Gardeners with nothing to do wait without getting hungry
@@ -213,6 +219,10 @@ export function runFarm(save: PlayerSave, hours: number, hour: number): WorkDone
       belly = Math.min(100, Math.max(0, belly) + MEAL);
     }
     pet.belly = Math.max(0, belly);
+    if (pet === turning) {
+      trainPet(pet, WORK_XP * hours, save.level);
+      continue;
+    }
     pet.workDone = (pet.workDone ?? 0) + (hours * getWorkSpeed(pet)) / JOBS[pet.species].hours;
     while (pet.workDone >= 1) {
       pet.workDone -= 1;
