@@ -198,6 +198,9 @@ export const ELEMENT_REACTIONS: ElementReactionMeta[] = [
   },
 ];
 
+/** Struck in turn while attacking. The rest are always on, or wait to be called. */
+export const isStrikeCard = (actionId: CardActionId): boolean => !isPassiveCardAction(actionId) && actionId !== 'sword_flight';
+
 export function findElementReaction(
   prev: CardElement | null,
   next: CardElement
@@ -226,6 +229,23 @@ export interface CardActionMeta {
 }
 
 export const CARD_ACTIONS: Record<CardActionId, CardActionMeta> = {
+  sword_flight: {
+    id: 'sword_flight',
+    name: 'Sword Flight',
+    tag: 'Taught',
+    element: 'wind',
+    role: 'mobility',
+    cooldown: 0.3,
+    dmgMul: 0,
+    staminaCost: 12,
+    accent: '#5FC9A0',
+    weaponNames: { sword: 'Sword Flight', bow: 'Sword Flight', staff: 'Sword Flight' },
+    weaponEffects: {
+      sword: 'Step onto a flying sword. Use it again to land',
+      bow: 'Step onto a flying sword. Use it again to land',
+      staff: 'Step onto a flying sword. Use it again to land',
+    },
+  },
   sweep: {
     id: 'sweep',
     name: 'Wide Sweep',
@@ -549,6 +569,8 @@ export function getCardSlotCooldown(actionId: CardActionId): number {
       return 2.1;
     case 'dash_strike':
       return 1.8;
+    case 'sword_flight':
+      return 1.5;
     case 'thrust':
       return 1.25;
     case 'sweep':
@@ -579,7 +601,8 @@ export const AFFIX_META: Record<AffixType, { label: string; min: number; max: nu
 };
 
 const ALL_AFFIXES = Object.keys(AFFIX_META) as AffixType[];
-const ALL_ACTIONS = Object.keys(CARD_ACTIONS) as CardActionId[];
+/** Everything that turns up by chance: what a master teaches does not. */
+const ALL_ACTIONS = (Object.keys(CARD_ACTIONS) as CardActionId[]).filter((id) => id !== 'sword_flight');
 
 let idCounter = 1;
 export function createUid(prefix: string): string {

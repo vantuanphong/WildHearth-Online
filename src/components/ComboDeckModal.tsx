@@ -22,7 +22,8 @@ interface ComboDeckModalProps {
 type Presets = PlayerSave['presets'];
 
 const TIER_ORDER: Record<CardTier, number> = { legend: 4, epic: 3, rare: 2, common: 1 };
-const ACTIONS = Object.keys(CARD_ACTIONS) as CardActionId[];
+/** Sword flight is listed with what teachers show. */
+const ACTIONS = (Object.keys(CARD_ACTIONS) as CardActionId[]).filter((id) => id !== 'sword_flight');
 const MODES: ControlMode[] = ['auto_combo', 'manual', 'rhythm'];
 
 type Kind = 'attack' | 'support' | 'passive';
@@ -253,13 +254,15 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
         {fusable.has(c.uid) && <span className="tag-fuse">{tr('Fuse', 'Ghép')}</span>}
       </span>
       <b>{loc(CARD_ACTIONS[c.actionId].name)}</b>
-      <span className="skill-card-tier">{loc(TIER_META[c.tier].name)} +{c.level}</span>
+      <span className="skill-card-tier">{c.actionId === 'sword_flight' ? tr('Taught', 'Sư phụ dạy') : `${loc(TIER_META[c.tier].name)} +${c.level}`}</span>
     </button>
   );
 
   const renderCard = (c: ComboCard) => {
     const meta = CARD_ACTIONS[c.actionId];
     const inSlot = slotOf(c.uid);
+    // Not made of dust: nothing to upgrade, fuse or break down
+    const taught = c.actionId === 'sword_flight';
     const upgradeCost = getCardUpgradeCost(c);
     const rerollCost = getCardRerollCost(c);
     const nextTier = getNextTier(c.tier);
@@ -272,14 +275,14 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
           <span className={`skill-frame tier-${c.tier}`}><CardSkillGlyph actionId={c.actionId} /></span>
           <div className="min-w-0 flex-1">
             <h3 className="font-display text-2xl leading-none">
-              {loc(meta.name)} +{c.level}
+              {loc(meta.name)} {taught ? '' : `+${c.level}`}
             </h3>
             <p className="mt-1 text-sm font-bold" style={{ color: ELEMENT_META[meta.element].text }}>
               {loc(TIER_META[c.tier].name)}, {tr('element', 'hệ')} {loc(ELEMENT_META[meta.element].name).toLowerCase()}
             </p>
             <p className="text-soft text-sm">{cooldownText(c.actionId)}</p>
           </div>
-          <button
+          {!taught && <button
             type="button"
             className="btn btn-square"
             aria-pressed={!!c.locked}
@@ -288,14 +291,15 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
             onClick={() => replaceCard({ ...c, locked: !c.locked })}
           >
             {c.locked ? <Lock className="h-4 w-4" /> : <LockOpen className="h-4 w-4" />}
-          </button>
+          </button>}
         </div>
 
         <p className="mt-3">{effectText(c.actionId)}</p>
-        <p className="text-soft text-sm">
+        {!taught && <p className="text-soft text-sm">
           {tr('Card power', 'Sức mạnh thẻ')} {Math.round(getCardPowerMultiplier(c) * 100)}%
           {milestone.critBonus > 0 && `, +${milestone.critBonus}% ${tr('crit', 'chí mạng')}`}
-        </p>
+        </p>}
+        {taught && <p className="text-soft text-sm">{tr(...getSkillEffect('fly', Math.max(1, getWaterLevel(save, 'fly'))))} {tr('It grows as you fly.', 'Bay nhiều thì lên cấp.')}</p>}
         {meta.synergyFrom && (
           <p className="text-soft text-sm">
             {tr('After', 'Sau')} {loc(CARD_ACTIONS[meta.synergyFrom.prev].name)}: {loc(meta.synergyFrom.bonusText)}
@@ -327,7 +331,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
           )}
         </div>
 
-        <ul className="mt-4">
+        {!taught && <ul className="mt-4">
           <li className="panel-row">
             <span className="flex-1">
               <b>{tr('Upgrade', 'Nâng cấp')}</b>
@@ -384,9 +388,9 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
               {tr('Reroll', 'Đổi')} <Price {...rerollCost} have={purse} />
             </button>
           </li>
-        </ul>
+        </ul>}
 
-        {!c.locked && save.cards.length > 2 && (
+        {!taught && !c.locked && save.cards.length > 2 && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {salvageUid === c.uid ? (
               <>
@@ -476,7 +480,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
           <span className="skill-frame"><WaterGlyph skill={id} /></span>
           <div>
             <h3 className="font-display text-2xl leading-none">{tr(...SKILL_NAMES[id])}</h3>
-            <p className="text-soft mt-1 text-sm">{tr('Always on, takes no slot', 'Luôn có tác dụng, không chiếm ô thẻ')}</p>
+            <p className="text-soft mt-1 text-sm">{id === 'fly' ? tr('A card, used from its slot', 'Là thẻ, bấm từ ô thẻ để dùng') : tr('Always on, takes no slot', 'Luôn có tác dụng, không chiếm ô thẻ')}</p>
           </div>
         </div>
         <p className="mt-3">{tr(...getSkillEffect(id, Math.max(1, level)))}</p>
@@ -489,7 +493,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
               <span className="text-soft tabular-nums">{level < MAX_WATER_LEVEL ? `${Math.floor(getPracticePart(save, id) * 100)}%` : tr('Highest level', 'Cấp tối đa')}</span>
             </p>
             <div className="hud-bar mt-1 h-3"><div className="h-full bg-[#4FA3A5]" style={{ width: `${getPracticePart(save, id) * 100}%` }} /></div>
-            <p className="text-soft mt-1 text-sm">{id === 'swim' ? tr('Swim more to level up.', 'Bơi nhiều thì lên cấp.') : tr('Run on water more to level up.', 'Chạy trên nước nhiều thì lên cấp.')}</p>
+            <p className="text-soft mt-1 text-sm">{id === 'swim' ? tr('Swim more to level up.', 'Bơi nhiều thì lên cấp.') : id === 'fly' ? tr('Fly more to level up.', 'Bay nhiều thì lên cấp.') : tr('Run on water more to level up.', 'Chạy trên nước nhiều thì lên cấp.')}</p>
             {level < MAX_WATER_LEVEL && <p className="mt-3 text-sm"><b>{tr('Next level', 'Cấp sau')}:</b> {tr(...getSkillEffect(id, level + 1))}</p>}
           </>
         )}
@@ -626,7 +630,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
             ))}
           </div>
           <Detail open={open} lang={lang} onClose={() => setOpen(false)}>
-            {skillId === 'swim' || skillId === 'surf' ? renderWaterSkill(skillId) : renderSkill(skillId)}
+            {skillId === 'swim' || skillId === 'surf' || skillId === 'fly' ? renderWaterSkill(skillId) : renderSkill(skillId)}
           </Detail>
         </div>
       )}

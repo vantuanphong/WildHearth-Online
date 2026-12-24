@@ -1,4 +1,5 @@
-"""Cuts the hero's jump poses for the game: heroUp, heroTuck, heroFall and heroLand.
+"""Cuts the hero's poses off the ground: heroUp, heroTuck, heroFall, heroLand and heroFly.
+Files that start with _ are not the hero: the old master and the flying sword, cut tight.
 
     python tools/cut_jump.py      (needs Pillow, numpy, scipy)
 
@@ -12,6 +13,16 @@ from cut_poses import GRID, ROOT, cut
 
 for path in sorted((ROOT / 'art' / 'heroJump').glob('*.webp')):
     a = cut(path, gaps=False)  # the whites of the eyes would count as gaps
+    if path.stem[0] == '_':
+        if path.stem == '_sage':
+            # The slit between his staff and his robe
+            low = a[78:]
+            low[low[..., :3].min(2) > 225] = 0
+        box = Image.fromarray(a, 'RGBA')
+        file = ROOT.parent / 'src' / 'assets' / 'sprites' / f'{path.stem[1:]}.png'
+        box.crop(box.getbbox()).save(file, optimize=True)
+        print(file.name, box.getbbox())
+        continue
     r, g, b = (a[..., i].astype(int) for i in range(3))
     tunic = (a[..., 3] > 0) & (b > r + 40) & (b > 110)
     mid = round(float(np.where(tunic)[1].mean()))

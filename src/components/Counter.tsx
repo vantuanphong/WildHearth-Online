@@ -53,9 +53,11 @@ function Face({ npc }: { npc: WorldNpc }) {
     const plain = getLoadedSprite(npc.sprite);
     if (!ctx || !plain) return;
     const sprite = npc.tint ? tintSprite(plain, npc.tint) : plain;
-    ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, 36, 36);
-    ctx.drawImage(sprite, Math.round((36 - sprite.width) / 2), 2);
+    // Taller drawings are made smaller, so that the whole face shows
+    const k = sprite.height > 90 ? 0.62 : 1;
+    ctx.imageSmoothingEnabled = k < 1;
+    ctx.drawImage(sprite, Math.round((36 - sprite.width * k) / 2), k < 1 ? 0 : 2, Math.round(sprite.width * k), Math.round(sprite.height * k));
   }, [npc, tick]);
   return <canvas ref={ref} width={36} height={36} aria-hidden="true" />;
 }

@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useState, useSyncExternalStore } from 'react';
 import { localize } from '../game/content';
-import { CARD_ACTIONS, PASSIVE_SKILLS, TIER_META, isPassiveCardAction } from '../game/data';
+import { CARD_ACTIONS, PASSIVE_SKILLS, TIER_META, isPassiveCardAction, isStrikeCard } from '../game/data';
 import { formatHour, getHour } from '../game/clock';
 import { getQuestTitle, getWeaponLabel, getWeatherLabel, getZoneLabel, t } from '../game/i18n';
 import { TOUCH_LAYOUT_QUERY, getMinimapRect, isTouchLayout } from '../game/layout';
@@ -189,7 +189,7 @@ export function HudOverlay({
     const card: ComboCard | null = (uid && save.cards.find((c) => c.uid === uid)) || null;
     return { slot, card };
   });
-  const attackSlots = slots.filter(({ card }) => card && !isPassiveCardAction(card.actionId));
+  const attackSlots = slots.filter(({ card }) => card && isStrikeCard(card.actionId));
   const nextSlot =
     hud.controlMode !== 'manual' && attackSlots.length > 0
       ? attackSlots[hud.comboCursor % attackSlots.length].slot

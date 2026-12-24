@@ -19,6 +19,7 @@ const VI: Record<string, string> = {
   'Spins around hitting nearby packs': 'Xoay tròn, đánh cả đám xung quanh',
   'Fires 8 arrows in a full ring': 'Bắn 8 mũi tên ra mọi hướng',
   'Summons a swirling leaf vortex': 'Gọi lốc lá xoáy quanh người',
+  'Sword Flight': 'Ngự Kiếm Phi Hành', 'Step onto a flying sword. Use it again to land': 'Đứng lên phi kiếm mà bay. Dùng lần nữa để đáp',
   'Dash Strike': 'Lướt Chém', 'Flash Cut': 'Chém Chớp', 'Vault Shot': 'Lùi Bắn', 'Seed Blink': 'Dịch Chuyển Hạt',
   'Lunges forward through enemies': 'Lao thẳng xuyên qua quái',
   'Backsteps and fires a counter shot': 'Lùi lại và bắn trả',

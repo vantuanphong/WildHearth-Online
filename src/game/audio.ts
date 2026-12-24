@@ -735,6 +735,12 @@ class SoundFX {
     this.tone(1480, 1975, 0.28, 'sine', 0.045, 0.06);
   }
 
+  swordRise() {
+    this.tone(660, 1320, 0.3, 'triangle', 0.05);
+    this.tone(990, 1980, 0.34, 'sine', 0.028, 0.06);
+    this.noiseBurst(0.34, 500, 2600, 'bandpass', 0.05, 0.8);
+  }
+
   jump() {
     this.noiseBurst(0.13, 700, 2400, 'bandpass', 0.05, 0.9);
     this.tone(210, 390, 0.1, 'sine', 0.035);

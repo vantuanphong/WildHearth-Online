@@ -1,3 +1,4 @@
+import { SAGE } from './flight';
 import { LoadedSpriteKey } from './assetLoader';
 import { SpriteTint } from './spriteTint';
 
@@ -14,7 +15,7 @@ export interface WorldNpc {
   hours?: [number, number];
   x: number;
   y: number;
-  sprite: Extract<LoadedSpriteKey, 'merchant' | 'blacksmith' | 'farmer' | 'hero'>;
+  sprite: Extract<LoadedSpriteKey, 'merchant' | 'blacksmith' | 'farmer' | 'hero' | 'sage'>;
   tint?: SpriteTint[];
   height?: number;
   /** Where they sleep: an id from HOUSE_IDS, and the corners to walk round on the way. The rest keep night hours outside. */
@@ -130,6 +131,14 @@ export const TOWN_NPCS: WorldNpc[] = [
       ['The falls are loud. You stop hearing them after a year.', 'Thác ồn lắm. Ở một năm là hết nghe thấy.'],
       ['Mind the wet floor.', 'Coi chừng sàn trơn.'],
       ['The crystals hum before rain.', 'Sắp mưa là pha lê kêu ù ù.'],
+    ],
+  },
+  {
+    id: 'sage', name: 'Hạc', role: ['old master', 'sư phụ'], x: SAGE.x, y: SAGE.y, sprite: 'sage', height: 56,
+    lines: [
+      ['Thin air, good tea.', 'Trên này không khí loãng, được cái trà ngon.'],
+      ['Walking down takes me all day. So I do not walk.', 'Đi bộ xuống núi mất cả ngày. Nên tôi không đi bộ.'],
+      ['The clouds are lower than usual.', 'Hôm nay mây xuống thấp hơn mọi khi.'],
     ],
   },
   {

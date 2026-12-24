@@ -13,7 +13,8 @@ export type CardElement = 'wind' | 'earth' | 'nature' | 'spirit' | 'fire';
 
 export type CardRole = 'attack' | 'control' | 'mobility' | 'support' | 'aura' | 'passive';
 
-export type WaterSkill = 'swim' | 'surf';
+/** What masters teach. */
+export type WaterSkill = 'swim' | 'surf' | 'fly';
 export type PassiveSkillId =
   | 'aura_ember'
   | 'aura_spring'
@@ -33,6 +34,7 @@ export type CardActionId =
   | 'bind_vine'
   | 'spirit_burst'
   | 'ember_nova'
+  | 'sword_flight'
   | 'aura_ember'
   | 'aura_spring'
   | 'aura_wind'

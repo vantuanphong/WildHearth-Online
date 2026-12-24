@@ -1,5 +1,7 @@
-/** The three short exercises of the water lessons: two are pressed in time, one is a matter of balance. */
-export type DrillKind = 'breath' | 'hop' | 'balance';
+/** The short exercises of the lessons: two are pressed in time, the others are a matter of balance. */
+export type DrillKind = 'breath' | 'hop' | 'balance' | 'sword';
+/** The ones where the hero must not tip over. */
+export const isBalance = (kind: DrillKind): kind is 'balance' | 'sword' => kind === 'balance' || kind === 'sword';
 
 export interface Drill {
   kind: DrillKind;
@@ -30,7 +32,7 @@ const score = (d: Drill, good: boolean) => {
 
 /** The player says "now". */
 export function pressDrill(d: Drill): boolean {
-  if (d.kind === 'balance' || d.t < 0.2) return false;
+  if (isBalance(d.kind) || d.t < 0.2) return false;
   const good = Math.abs(d.t - 1) < WINDOW;
   score(d, good);
   return good;
@@ -39,7 +41,7 @@ export function pressDrill(d: Drill): boolean {
 export function stepDrill(d: Drill, dt: number, steer: number): 'on' | 'won' | 'lost' {
   d.time += dt;
   if (d.flash && (d.flash.life -= dt) <= 0) d.flash = null;
-  if (d.kind === 'balance') {
+  if (isBalance(d.kind)) {
     const push = Math.sin(d.time * 1.3) * 0.6 + Math.sin(d.time * 2.9 + 1) * 0.4;
     const ease = Math.min(1, d.time / 1.5);
     d.lean += (d.lean * 0.8 + push * 0.6 * ease + steer * 1.35) * dt;
@@ -56,7 +58,7 @@ export function stepDrill(d: Drill, dt: number, steer: number): 'on' | 'won' | '
 export function drawDrill(ctx: CanvasRenderingContext2D, d: Drill, x: number, y: number) {
   const ink = '#2A170C';
   ctx.save();
-  if (d.kind === 'balance') {
+  if (isBalance(d.kind)) {
     const w = 92;
     const top = Math.round(y - 74);
     const left = Math.round(x - w / 2);

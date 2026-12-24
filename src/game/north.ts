@@ -136,13 +136,13 @@ export function getFlow(x: number, y: number): { x: number; y: number } {
 }
 
 /** Keeps a point on the open ground of the valley, or south of it. */
-export function keepInValley(x: number, y: number, radius: number, climbs = false): { x: number; y: number } {
+export function keepInValley(x: number, y: number, radius: number, climbs = false, flies = false): { x: number; y: number } {
   if (y >= 76) return { x, y };
   const { left, right } = getValley(Math.min(0, y));
   const cx = Math.max(left + radius, Math.min(right - radius, x));
   // Along the top of the village and the woods it is nearer to step back down
   if (Math.abs(cx - x) > 76 - y) return { x, y: 76 };
-  return keepOnTerraces(cx, y, radius, climbs);
+  return flies ? { x: cx, y: Math.max(SUMMIT.top + 30, y) } : keepOnTerraces(cx, y, radius, climbs);
 }
 
 const spots = <T>(from: number, to: number, stepY: number, seed: number, make: (x: number, y: number, r: number) => T | null): T[] => {

@@ -106,6 +106,13 @@ export const FAVORS: Record<string, Favor> = {
     thanks: ['Sour. They were always sour. Tell the one at the gate I said hello.', 'Chua. Hồi đó tới giờ vẫn chua. Cho tôi gửi lời chào người gác cổng nha.'],
     gives: ['200 gold and 60 dust', '200 vàng và 60 bụi'], give: pay(200, (s) => ({ dust: s.dust + 60 })),
   },
+  sage: {
+    title: ['Cold knees', 'Lạnh đầu gối'],
+    asks: ['Eighty years on this rock and my knees have started to complain. Would a sheep part with some wool? Four tufts. I would fetch it myself, but if they see me land in the village they will want lessons.', 'Tám mươi năm ngồi trên đá, giờ hai cái đầu gối bắt đầu than. Xin cừu giúp tôi ít len được không? Bốn nắm thôi. Tôi tự xuống lấy cũng được, mà dân làng thấy tôi đáp xuống là đòi học hết.'],
+    yes: ['Four tufts of wool', 'Để con xin'], line: ['Wool for Hạc', 'Len cho Hạc'], goal: { kind: 'bring', what: { kind: 'wool', id: 'wool' }, need: 4 },
+    thanks: ['Warm. The knees say thank you. The rest of me says fly slower over the pines.', 'Ấm rồi. Hai đầu gối gửi lời cảm ơn. Còn tôi thì nhắc: bay ngang rừng thông nhớ chậm lại.'],
+    gives: ['220 gold and 100 dust', '220 vàng và 100 bụi'], give: pay(220, (s) => ({ dust: s.dust + 100 })),
+  },
   lila: {
     title: ['The one that holds hands', 'Con thú biết nắm tay'],
     asks: ['Have you seen an otter sleep? They hold on to each other so nobody drifts away. I have never had one here. Go up the river and wait for one. You are good at waiting.', 'Bạn thấy rái cá ngủ chưa? Tụi nó nắm tay nhau để khỏi trôi mất. Mình chưa được nuôi con nào. Bạn lên sông chờ một con đi, bạn giỏi chờ mà.'],
