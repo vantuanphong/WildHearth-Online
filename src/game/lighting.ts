@@ -48,7 +48,9 @@ export function getSun(timeOfDay: number, weather: WeatherType): { lean: number;
   const p = (timeOfDay - 0.1) / 0.66;
   if (p <= 0 || p >= 1) return { lean: 0, alpha: 0 };
   const cover = weather === 'sunny' || weather === 'autumn' ? 1 : 0.25;
-  return { lean: (p * 2 - 1) * 1.15, alpha: Math.min(1, Math.sin(p * Math.PI) * 2.6) * 0.27 * cover };
+  const d = p * 2 - 1;
+  // Swings past noon quickly: with the sun straight overhead, shadows would hide behind what casts them
+  return { lean: Math.tanh(d * 9) * 0.42 + d * 0.8, alpha: Math.min(1, Math.sin(p * Math.PI) * 2.6) * 0.36 * cover };
 }
 
 export interface Light {

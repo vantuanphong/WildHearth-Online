@@ -17,7 +17,13 @@ export type DrawnPlantKey =
   | 'blueberryBushBare'
   | 'blueberryBushUnripe';
 
+/** Things inside the houses, cut by tools/cut_furniture.py. */
+export type FurnitureSpriteKey =
+  | 'inBed' | 'inStove' | 'inTable' | 'inChair' | 'inShelf' | 'inChest' | 'inWardrobe' | 'inWorkbench' | 'inCardtable'
+  | 'inBasket' | 'inRack' | 'inCounter' | 'inPlant' | 'inWindow' | 'inWheel' | 'inBarrels';
+
 export type LoadedSpriteKey =
+  | FurnitureSpriteKey
   | 'hero'
   | 'heroWalk'
   | 'heroAttack'

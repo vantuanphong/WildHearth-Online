@@ -130,6 +130,13 @@ export interface Caster {
   h: number;
 }
 
+/** Bars standing on a line, such as the posts and rails of a fence: x from the foot, bottom and top height. */
+export interface BarCaster {
+  x: number;
+  y: number;
+  bars: Array<[x: number, w: number, low: number, high: number]>;
+}
+
 const silhouettes = new WeakMap<Sprite, HTMLCanvasElement>();
 
 function getSilhouette(sprite: Sprite): HTMLCanvasElement {
@@ -152,7 +159,7 @@ let layer: HTMLCanvasElement | null = null;
 /** Long shadows that swing round with the sun. Overlapping ones merge instead of doubling up. */
 export function drawSunShadows(
   ctx: CanvasRenderingContext2D,
-  casters: Caster[],
+  casters: Array<Caster | BarCaster>,
   sun: { lean: number; alpha: number },
   view: { x: number; y: number; w: number; h: number }
 ) {
@@ -171,7 +178,10 @@ export function drawSunShadows(
   const y0 = Math.floor(view.y / SCALE) * SCALE - SCALE;
   for (const c of casters) {
     l.setTransform(1 / SCALE, 0, -sun.lean / SCALE, 0.42 / SCALE, (c.x - x0) / SCALE, (c.y - y0) / SCALE);
-    l.drawImage(getSilhouette(c.sprite), -c.w / 2, -c.h, c.w, c.h);
+    if ('bars' in c) {
+      l.fillStyle = '#141A30';
+      for (const [x, w, low, high] of c.bars) l.fillRect(x, -high, w, high - low);
+    } else l.drawImage(getSilhouette(c.sprite), -c.w / 2, -c.h, c.w, c.h);
   }
   ctx.globalAlpha = sun.alpha;
   ctx.drawImage(layer, x0, y0, w * SCALE, h * SCALE);

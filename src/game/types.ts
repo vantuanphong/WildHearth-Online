@@ -197,6 +197,8 @@ export interface LiveHudSnapshot {
   potions: number;
   heartOrbs: number;
   zone: ZoneId;
+  /** Inside a house: no fighting, no map. */
+  indoors: boolean;
   timeOfDay: number;
   dayCount: number;
   weapon: WeaponType;

@@ -41,6 +41,9 @@ import { HOUSES, LAKE, NpcService, TOWN_NPCS, VILLAGE_PROPS, VILLAGE_STALLS, Wor
 import { getHouseImage, getNpcImage, getStallImage, getVillageItems } from './villageScene';
 import { getQuestTitle, getWeaponLabel, getWeatherLabel, t } from './i18n';
 import { SLAM_IMPACT_DELAY, drawVfx, isVfxKind, prewarmVfx, vfxDuration } from './vfx';
+import {
+  DOORS, Door, Furniture, Room, drawRoom, getDoorAt, getFurnitureAt, getFurnitureNear, getRoom, getRoomLights, getRoomView, isNearExit, moveInRoom, roomLabel,
+} from './interior';
 import { getMinimapRect, isTouchLayout } from './layout';
 import { drawWorldMinimap } from './minimap';
 import {
@@ -89,14 +92,14 @@ import {
 } from './types';
 import { BOSSES, BossId, HazardKind, MOVES, MoveId, SPECIES_MOVES, Variant, getVariantName, levelDmg, levelGold, levelHp, levelXp, pickLevel } from './bestiary';
 import { CAVE_X, LAVA_POOLS, eachCaveBlock, escapeRock, getCave, getShelter, isRock } from './caves';
-import { Caster, drawGroundCover, drawSnowCap, drawSunShadows } from './groundCover';
+import { BarCaster, Caster, drawGroundCover, drawSnowCap, drawSunShadows } from './groundCover';
 import { Light, drawLighting, getDarkness, getSkyColor, getSun } from './lighting';
 import { BUSH_PLANT, FRUIT_META, FRUIT_PLANTS, FruitPlant, TREE_PLANT, getFruitLook, isRipe, pickFruit } from './fruit';
 import { TUTORIAL, TutorialStep, getTutorialStep } from './tutorial';
 import { HOVER, MONSTER_HEIGHT, getMonsterImage, getStep, hasPoses, whiten } from './monsterArt';
 import { hash2 } from './noise';
 import { POINTS_PER_LEVEL, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getStatBonus } from './stats';
-import { FENCES_H, FENCES_V, getStructures } from './structures';
+import { FENCES_H, FENCES_V, getStructureCasters, getStructures } from './structures';
 import { SCENERY, drawFlame, drawProp, getCrystalImage, getPropImage } from './scenery';
 import { drawCloudShadows, drawWeather } from './weather';
 
@@ -113,6 +116,8 @@ interface Villager extends WorldNpc {
 }
 
 const NPC_REACH = 76;
+/** Benches around the fountain. */
+const BENCHES: Array<[number, number]> = [[274, 344], [470, 344], [372, 458]];
 
 const TOWN_SPAWN = { x: 418, y: 412 };
 
@@ -212,6 +217,10 @@ export class WildHearthEngine {
   // Camera (Stardew / Dimraeth style crisp close-up follow camera)
   private camX = 0;
   private camY = 0;
+  /** The house the hero is in, and where to put them when they step out. */
+  private indoors: { room: Room; door: Door } | null = null;
+  /** Fades in from black after going through a door. */
+  private doorFade = 0;
   private camZoom = 1.65;
   private targetZoom = 1.65;
 
@@ -494,6 +503,7 @@ export class WildHearthEngine {
 
   public resetToFresh(fresh: PlayerSave) {
     this.save = fresh;
+    this.indoors = null;
     this.guideWalked = 0;
     this.px = TOWN_SPAWN.x;
     this.py = TOWN_SPAWN.y;
@@ -592,6 +602,7 @@ export class WildHearthEngine {
   }
 
   public triggerManualCard(slotIndex: number) {
+    if (this.indoors) return;
     const unlocked = getUnlockedSlots(this.save.level);
     if (slotIndex < 0 || slotIndex >= unlocked) return;
     const preset = this.save.presets[this.save.activePreset];
@@ -622,6 +633,7 @@ export class WildHearthEngine {
   }
 
   public triggerDash() {
+    if (this.indoors) return;
     if (this.dashCooldown > 0 || this.dashTimer > 0) {
       if (this.dashCooldown <= 0.2) {
         this.bufferedAction = { type: 'dash', timer: 0.18 };
@@ -683,6 +695,7 @@ export class WildHearthEngine {
   }
 
   public setBlockingState(active: boolean) {
+    if (active && this.indoors) return;
     if (active && !this.blocking) {
       this.blockStartTime = this.elapsed;
       this.attackCooldown = Math.min(this.attackCooldown, 0.04);
@@ -691,7 +704,7 @@ export class WildHearthEngine {
   }
 
   public triggerThrowHeartOrb() {
-    if (this.orbCooldown > 0) return;
+    if (this.indoors || this.orbCooldown > 0) return;
     if (this.save.heartOrbs <= 0) {
       this.showToast(this.tr('Out of Heart Orbs. Mina sells more.', 'Hết Cầu Tim. Mua thêm ở quầy Mina nhé.'), 'warn');
       return;
@@ -994,7 +1007,151 @@ export class WildHearthEngine {
     return Math.hypot(this.px - 1320, this.py - 1020) < 68;
   }
 
+  private enterHouse(door: Door) {
+    this.indoors = { room: getRoom(door.id, this.save.cottageLevel), door };
+    const { room } = this.indoors;
+    this.px = room.w / 2;
+    this.py = room.h - 34;
+    this.pFacing = -Math.PI / 2;
+    this.arriveThroughDoor();
+    this.showToast(roomLabel(room.name, this.save.language), 'info');
+  }
+
+  private leaveHouse() {
+    if (!this.indoors) return;
+    const { door } = this.indoors;
+    this.indoors = null;
+    this.px = door.x;
+    this.py = door.y + 18;
+    this.pFacing = Math.PI / 2;
+    this.camZoom = this.targetZoom;
+    this.arriveThroughDoor();
+  }
+
+  private arriveThroughDoor() {
+    this.petX = this.px - 26;
+    this.petY = this.py + (this.indoors ? 0 : 10);
+    this.doorFade = 1;
+    this.blocking = false;
+    this.mouseDownLeft = false;
+    this.bufferedAction = null;
+    this.dashTimer = 0;
+    this.dashGhosts = [];
+    this.swingTimer = 0;
+    this.heroPoseTimer = 0;
+    this.heroPose = 'none';
+    // Sparks and numbers belong to the place they happened in
+    this.particles = [];
+    this.texts = [];
+    this.hoveredTarget = null;
+    this.fishingState = 'idle';
+    sfx.door();
+    this.snapCamera();
+    this.pushHud();
+  }
+
+  private useFurniture(piece: Furniture) {
+    const { use } = piece;
+    if (!use) return;
+    if ('sleep' in use) this.sleepUntilMorning();
+    else if ('open' in use) this.callbacks.onOpenModal(use.open);
+    else {
+      sfx.pickup();
+      this.showToast(roomLabel(use.say, this.save.language), 'info');
+    }
+  }
+
+  /** Life indoors: walk about, use the furniture. Outside, only the clock and the crops go on. */
+  private updateIndoors(dt: number, { room }: { room: Room }) {
+    this.save.timeOfDay += dt / 180;
+    if (this.save.timeOfDay >= 1) this.advanceToNextDay(false);
+    this.growCrops(dt);
+    if (this.sleepFade > 0) this.sleepFade = Math.max(0, this.sleepFade - dt * 0.62);
+    if (this.doorFade > 0) this.doorFade = Math.max(0, this.doorFade - dt * 3.2);
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.invulnTimer > 0) this.invulnTimer -= dt;
+    if (this.heroEmote) {
+      this.heroEmote.life -= dt;
+      if (this.heroEmote.life <= 0) this.heroEmote = null;
+    }
+
+    const move = this.getMoveVector();
+    if (move.x !== 0 || move.y !== 0) {
+      const before = Math.sin(this.pBob) >= 0;
+      this.pBob += dt * 11;
+      if (Math.sin(this.pBob) >= 0 !== before) sfx.footstep('wood');
+      this.pMoveAmp = Math.min(1, this.pMoveAmp + dt * 9);
+      this.pFacing = Math.atan2(move.y, move.x);
+      this.heroIdleTime = 0;
+    } else {
+      this.pMoveAmp = Math.max(0, this.pMoveAmp - dt * 8);
+      this.heroIdleTime += dt;
+    }
+    const spot = moveInRoom(room, this.px + move.x * 150 * dt, this.py + move.y * 150 * dt, 12);
+    this.px = spot.x;
+    this.py = spot.y;
+    if (spot.leaving && move.y > 0) {
+      this.leaveHouse();
+      return;
+    }
+
+    const petGap = Math.hypot(this.px - this.petX, this.py - this.petY);
+    if (petGap > 34) {
+      const step = Math.min(petGap - 34, 140 * dt);
+      const next = moveInRoom(room, this.petX + ((this.px - this.petX) / petGap) * step, this.petY + ((this.py - this.petY) / petGap) * step, 10);
+      this.petX = next.x;
+      this.petY = Math.min(next.y, room.h - 17);
+      this.petWalked += step;
+      this.petWalkedAt = this.elapsed;
+      this.petBob += dt * 9;
+    }
+
+    this.updateSoundscape(dt);
+    this.snapCamera();
+    this.tickSaveAndHud(dt);
+  }
+
+  private renderIndoors({ room }: { room: Room }) {
+    const { ctx } = this;
+    const vw = this.canvas.width;
+    const vh = this.canvas.height;
+    const sky = getSkyColor(this.save.timeOfDay, this.save.weather, this.prevWeather, this.weatherBlend);
+    const night = getDarkness(sky);
+    this.snapCamera();
+    ctx.save();
+    ctx.fillStyle = '#17100C';
+    ctx.fillRect(0, 0, vw, vh);
+    ctx.scale(this.camZoom, this.camZoom);
+    ctx.translate(-this.camX, -this.camY);
+    const near = getFurnitureNear(room, this.px, this.py);
+    const items = drawRoom(ctx, room, 1 - night, this.elapsed, near);
+    items.push({ y: this.py + 13, draw: () => this.drawPlayer(ctx) });
+    const pet = this.getActivePet();
+    if (pet) items.push({ y: this.petY + 11, draw: () => this.drawPet(ctx, pet) });
+    items.sort((a, b) => a.y - b.y);
+    for (const item of items) item.draw();
+    this.drawParticles(ctx);
+    ctx.restore();
+
+    // Walls keep out most of the day's colour as well as most of the night
+    const inside = [255, 246, 232].map((c, i) => c + ([128, 104, 116][i] - c) * night) as [number, number, number];
+    drawLighting(ctx, { vw, vh, camX: this.camX, camY: this.camY, zoom: this.camZoom, sky: inside, lights: getRoomLights(room, this.elapsed) });
+    ctx.save();
+    ctx.scale(this.camZoom, this.camZoom);
+    ctx.translate(-this.camX, -this.camY);
+    this.drawTexts(ctx);
+    ctx.restore();
+    this.drawFades(ctx, vw, vh);
+  }
+
   public triggerInteract() {
+    if (this.indoors) {
+      const { room } = this.indoors;
+      const piece = getFurnitureNear(room, this.px, this.py);
+      if (piece) this.useFurniture(piece);
+      else if (isNearExit(room, this.px, this.py)) this.leaveHouse();
+      return;
+    }
     if (this.fishingState === 'bite') {
       this.completeFishingCatch();
       return;
@@ -1015,6 +1172,11 @@ export class WildHearthEngine {
     const close = this.getPlantInHand();
     if (close) {
       this.pick(close);
+      return;
+    }
+    const door = this.getDoorInHand();
+    if (door) {
+      this.enterHouse(door);
       return;
     }
     const npc = this.getNearestNpc();
@@ -1039,10 +1201,6 @@ export class WildHearthEngine {
     }
     if (Math.hypot(204 - this.px, 314 - this.py) < 72) {
       this.callbacks.onOpenModal('quests');
-      return;
-    }
-    if (Math.hypot(136 - this.px, 720 - this.py) < 105) {
-      this.callbacks.onOpenModal('home');
       return;
     }
     const plant = this.getRipePlant();
@@ -1163,6 +1321,14 @@ export class WildHearthEngine {
     this.pushHud();
   }
 
+  /** The door the hero is standing at, unless they are closer to someone they could talk to. */
+  private getDoorInHand(): Door | null {
+    const door = getDoorAt(this.px, this.py);
+    if (!door) return null;
+    const away = Math.hypot(door.x - this.px, door.y + 16 - this.py);
+    return this.npcs.some((n) => Math.hypot(n.x - this.px, n.y - this.py) < away) ? null : door;
+  }
+
   private getNearestNpc(): Villager | null {
     let nearest: Villager | null = null;
     let best = NPC_REACH;
@@ -1226,6 +1392,7 @@ export class WildHearthEngine {
   }
 
   public sleepUntilMorning() {
+    if (this.indoors?.door.id !== 'home') this.enterHouse(DOORS[0]);
     this.sleepFade = 1.0;
     this.heroEmote = { glyph: 'Zzz', color: '#D8E6FF', life: 1.8, maxLife: 1.8 };
     sfx.sleepChime();
@@ -1385,19 +1552,19 @@ export class WildHearthEngine {
           if (this.save.weather === 'rain') plot.watered = true;
         }
       }
-      this.px = 148;
-      this.py = 738;
-      this.petX = 114;
-      this.petY = 746;
-      this.snapCamera();
       this.showToast(
-        `Day ${this.save.dayCount} · ${wMeta.label} (${wMeta.effectHint}) · +25g, +1♥`,
+        this.tr(
+          `Day ${this.save.dayCount}, ${wMeta.label.toLowerCase()}. You find 25 gold and a Heart Orb.`,
+          `Ngày ${this.save.dayCount}, ${getWeatherLabel(this.save.weather, 'vi').toLowerCase()}. Bạn nhận 25 vàng và 1 Cầu Tim.`
+        ),
         'gold'
       );
     } else {
-      const wMeta = WEATHER_META[this.save.weather];
       this.showToast(
-        `Day ${this.save.dayCount} · ${wMeta.label} (${wMeta.effectHint})`,
+        this.tr(
+          `Day ${this.save.dayCount}, ${WEATHER_META[this.save.weather].label.toLowerCase()}`,
+          `Ngày ${this.save.dayCount}, ${getWeatherLabel(this.save.weather, 'vi').toLowerCase()}`
+        ),
         'info'
       );
     }
@@ -1406,6 +1573,8 @@ export class WildHearthEngine {
   }
 
   public teleportZone(zone: ZoneId) {
+    this.indoors = null;
+    this.camZoom = this.targetZoom;
     if (zone === 'beach') {
       this.px = -105;
       this.py = 358;
@@ -1508,12 +1677,13 @@ export class WildHearthEngine {
   }
 
   private getZone(): ZoneId {
-    if (this.px < 85) return 'beach';
-    if (this.px >= 1120 && this.py >= 865) return 'frost_cavern';
-    if (this.px >= 1560) return 'cavern';
-    if (this.px >= 660) return 'forest';
-    if (this.py >= 825) return 'lakeside';
-    if (this.py >= 520) return 'farm';
+    const { x, y } = this.getHeroPosition();
+    if (x < 85) return 'beach';
+    if (x >= 1120 && y >= 865) return 'frost_cavern';
+    if (x >= 1560) return 'cavern';
+    if (x >= 660) return 'forest';
+    if (y >= 825) return 'lakeside';
+    if (y >= 520) return 'farm';
     return 'town';
   }
 
@@ -1609,6 +1779,10 @@ export class WildHearthEngine {
       return;
     }
     const { x: worldX, y: worldY } = this.screenToWorld(this.mouseX, this.mouseY);
+    if (this.indoors) {
+      this.canvas.style.cursor = getFurnitureAt(this.indoors.room, worldX, worldY) ? 'pointer' : 'default';
+      return;
+    }
     let nextHover: typeof this.hoveredTarget = null;
     for (const npc of this.npcs) {
       if (Math.hypot(npc.x - worldX, npc.y - worldY) < 34 && Math.hypot(npc.x - this.px, npc.y - this.py) < 140) {
@@ -1619,9 +1793,8 @@ export class WildHearthEngine {
     if (!nextHover && Math.hypot(204 - worldX, 294 - worldY) < 36 && Math.hypot(204 - this.px, 314 - this.py) < 140) {
       nextHover = { kind: 'noticeboard', x: 204, y: 315, rx: 28, ry: 9 };
     }
-    if (!nextHover && Math.abs(worldX - 136) < 62 && Math.abs(worldY - 686) < 52 && Math.hypot(136 - this.px, 720 - this.py) < 145) {
-      nextHover = { kind: 'cottage', x: 136, y: 720, rx: 56, ry: 12 };
-    }
+    const door = DOORS.find((d) => Math.abs(worldX - d.x) < 58 && Math.abs(worldY - d.y + 34) < 48 && Math.hypot(d.x - this.px, d.y - this.py) < 110);
+    if (!nextHover && door) nextHover = { kind: 'cottage', x: door.x, y: door.y, rx: 56, ry: 12 };
     if (!nextHover) {
       const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
       for (let i = 0; i < unlockedPlots; i += 1) {
@@ -1650,6 +1823,11 @@ export class WildHearthEngine {
     if (e.button === 0) {
       // Allow clicking directly on nearby NPCs, noticeboard, cottage door, or farm plots!
       const { x: worldX, y: worldY } = this.screenToWorld(this.mouseX, this.mouseY);
+      if (this.indoors) {
+        const piece = getFurnitureAt(this.indoors.room, worldX, worldY);
+        if (piece && Math.hypot(piece.x - this.px, piece.y - this.py) < 110) this.useFurniture(piece);
+        return;
+      }
       for (const npc of this.npcs) {
         if (Math.hypot(npc.x - worldX, npc.y - worldY) < 34 && Math.hypot(npc.x - this.px, npc.y - this.py) < 140) {
           this.talkTo(npc);
@@ -1661,9 +1839,9 @@ export class WildHearthEngine {
         this.callbacks.onOpenModal('quests');
         return;
       }
-      // The hero's own front door
-      if (Math.abs(worldX - 136) < 62 && Math.abs(worldY - 686) < 52 && Math.hypot(136 - this.px, 720 - this.py) < 145) {
-        this.callbacks.onOpenModal('home');
+      const door = DOORS.find((d) => Math.abs(worldX - d.x) < 58 && Math.abs(worldY - d.y + 34) < 48 && Math.hypot(d.x - this.px, d.y - this.py) < 110);
+      if (door) {
+        this.enterHouse(door);
         return;
       }
       const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
@@ -1723,6 +1901,13 @@ export class WildHearthEngine {
   };
 
   private snapCamera() {
+    if (this.indoors) {
+      const view = getRoomView(this.indoors.room, this.canvas.width, this.canvas.height, { x: this.px, y: this.py });
+      this.camZoom = view.zoom;
+      this.camX = view.camX;
+      this.camY = view.camY;
+      return;
+    }
     const viewW = this.canvas.width / this.camZoom;
     const viewH = this.canvas.height / this.camZoom;
     const totalW = WORLD_WIDTH - WORLD_MIN_X;
@@ -1906,7 +2091,7 @@ export class WildHearthEngine {
   }
 
   private performAttack() {
-    if (this.blocking) return;
+    if (this.blocking || this.indoors) return;
     if (this.attackCooldown > 0) {
       if (this.attackCooldown <= 0.18) {
         this.bufferedAction = { type: 'attack', timer: 0.18 };
@@ -4066,6 +4251,12 @@ export class WildHearthEngine {
       dt *= 0.28;
     }
 
+    if (this.indoors) {
+      this.updateIndoors(dt, this.indoors);
+      return;
+    }
+    if (this.doorFade > 0) this.doorFade = Math.max(0, this.doorFade - dt * 3.2);
+
     // Update decaying environmental decals, ripples, tree shakes, scorched bushes & lanterns
     const isRain = this.save.weather === 'rain';
     this.decals = this.decals.filter((d) => {
@@ -4526,19 +4717,9 @@ export class WildHearthEngine {
       if (move.x !== 0 || move.y !== 0) this.pFacing = Math.atan2(move.y, move.x);
     }
 
-    // Update crops growth (affected by watering, weather, and day-night cycle!)
+    this.growCrops(dt);
     const dayPhase = getDayPhase(this.save.timeOfDay);
     const weatherMeta = WEATHER_META[this.save.weather];
-    const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
-    for (let i = 0; i < unlockedPlots; i += 1) {
-      const plot = this.save.plots[i];
-      if (plot.cropId && plot.progress < 1) {
-        const crop = CROP_META[plot.cropId];
-        const waterMult = plot.watered ? 1 : 0.35;
-        const totalMult = waterMult * weatherMeta.cropMul * dayPhase.cropMul;
-        plot.progress = Math.min(1, plot.progress + (dt / crop.growSeconds) * totalMult);
-      }
-    }
 
     // Update active Pet AI
     this.updatePet(dt);
@@ -4623,7 +4804,20 @@ export class WildHearthEngine {
     this.camX += (targetCamX - this.camX) * Math.min(1, dt * 9);
     this.camY += (targetCamY - this.camY) * Math.min(1, dt * 9);
 
-    // Periodic save + HUD snapshot push
+    this.tickSaveAndHud(dt);
+  }
+
+  /** Crops grow faster when watered, in kind weather and by day. */
+  private growCrops(dt: number) {
+    const rate = WEATHER_META[this.save.weather].cropMul * getDayPhase(this.save.timeOfDay).cropMul;
+    const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
+    for (const plot of this.save.plots.slice(0, unlockedPlots)) {
+      if (!plot.cropId || plot.progress >= 1) continue;
+      plot.progress = Math.min(1, plot.progress + (dt / CROP_META[plot.cropId].growSeconds) * (plot.watered ? 1 : 0.35) * rate);
+    }
+  }
+
+  private tickSaveAndHud(dt: number) {
     this.saveTimer += dt;
     if (this.saveTimer >= 4.0) {
       this.saveTimer = 0;
@@ -5255,17 +5449,25 @@ export class WildHearthEngine {
     const activePet = this.getActivePet();
     const maxHp = this.getEffectiveMaxHp();
     const unlocked = getUnlockedSlots(this.save.level);
-    const nearbyCatchable = this.monsters.some(
+    const nearbyCatchable = !this.indoors && this.monsters.some(
       (m) => m.hp / m.maxHp <= 0.42 && Math.hypot(m.x - this.px, m.y - this.py) < 260
     );
 
     let hint: string | null = null;
-    const npc = this.getNearestNpc();
-    const close = this.isNearPondBridge() ? null : this.getPlantInHand();
+    const door = this.indoors ? null : this.getDoorInHand();
+    const npc = this.indoors || door ? null : this.getNearestNpc();
+    const close = this.indoors || this.isNearPondBridge() ? null : this.getPlantInHand();
     if (close) {
       hint = this.tr(`Pick ${FRUIT_META[close.fruit].name}`, `Hái ${localize(FRUIT_META[close.fruit].name, 'vi')}`);
+    } else if (door) {
+      hint = this.tr('Go inside', 'Vào nhà');
     } else if (npc) {
       hint = `${npc.name}, ${this.tr(npc.role[0], npc.role[1])}`;
+    } else if (this.indoors) {
+      const { room } = this.indoors;
+      const piece = getFurnitureNear(room, this.px, this.py);
+      if (piece?.label) hint = roomLabel(piece.label, this.save.language);
+      else if (isNearExit(room, this.px, this.py)) hint = this.tr('Go outside', 'Ra ngoài');
     } else {
       const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
       for (let i = 0; i < unlockedPlots; i += 1) {
@@ -5279,7 +5481,7 @@ export class WildHearthEngine {
         }
       }
     }
-    if (!hint && this.isNearPondBridge()) {
+    if (!hint && !this.indoors && this.isNearPondBridge()) {
       hint =
         this.fishingState === 'bite'
           ? this.tr('Reel in!', 'Kéo cần!')
@@ -5289,13 +5491,10 @@ export class WildHearthEngine {
               ? t(this.save.language ?? 'en', 'Fish off the pier', 'Câu cá biển')
               : t(this.save.language ?? 'en', 'Fish here', 'Câu cá');
     }
-    if (!hint && Math.hypot(204 - this.px, 314 - this.py) < 72) {
+    if (!hint && !this.indoors && Math.hypot(204 - this.px, 314 - this.py) < 72) {
       hint = this.tr('Notice board', 'Bảng nhiệm vụ');
     }
-    if (!hint && Math.hypot(136 - this.px, 720 - this.py) < 105) {
-      hint = this.tr('Go inside', 'Vào nhà');
-    }
-    const ripe = hint ? null : this.getRipePlant();
+    const ripe = hint || this.indoors ? null : this.getRipePlant();
     if (ripe) hint = this.tr(`Pick ${FRUIT_META[ripe.fruit].name}`, `Hái ${localize(FRUIT_META[ripe.fruit].name, 'vi')}`);
 
     const curZone = this.getZone();
@@ -5337,6 +5536,7 @@ export class WildHearthEngine {
       potions: this.save.potions,
       heartOrbs: this.save.heartOrbs,
       zone: curZone,
+      indoors: Boolean(this.indoors),
       timeOfDay: this.save.timeOfDay,
       dayCount: this.save.dayCount,
       weapon: this.save.weapon,
@@ -5413,6 +5613,10 @@ export class WildHearthEngine {
   }
 
   private render() {
+    if (this.indoors) {
+      this.renderIndoors(this.indoors);
+      return;
+    }
     const ctx = this.ctx;
     const vw = this.canvas.width;
     const vh = this.canvas.height;
@@ -5834,7 +6038,7 @@ export class WildHearthEngine {
               ctx.fillRect(cottageX - 24, dy - 12, 48, 14);
               ctx.fillStyle = '#E5B44C';
               ctx.fillRect(cottageX - 24, dy - 12, 48, 1.5);
-              ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
+              ctx.font = '13px "VT323", monospace';
               ctx.textAlign = 'center';
               ctx.fillStyle = '#FFE082';
               ctx.fillText(`Home Lv.${this.save.cottageLevel}`, cottageX, dy - 2);
@@ -6237,7 +6441,7 @@ export class WildHearthEngine {
         ctx.arc(nx, ny - 68 + bob, 7.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#FFF5DE';
-        ctx.font = '800 10px "Plus Jakarta Sans", sans-serif';
+        ctx.font = '14px "VT323", monospace';
         ctx.textAlign = 'center';
         ctx.fillText('!', nx, ny - 64 + bob);
       }
@@ -6245,9 +6449,7 @@ export class WildHearthEngine {
 
     const props: Array<{ y: number; x: number; draw: () => void }> = [
       { x: 204, y: 314, draw: () => drawNoticeboard(204, 314) },
-      { x: 274, y: 344, draw: () => drawBench(274, 344) },
-      { x: 470, y: 344, draw: () => drawBench(470, 344) },
-      { x: 372, y: 458, draw: () => drawBench(372, 458) },
+      ...BENCHES.map(([x, y]) => ({ x, y, draw: () => drawBench(x, y) })),
       { x: 196, y: 226, draw: () => drawCrateOrBarrel(196, 226, 'apples') },
       { x: 298, y: 226, draw: () => drawCrateOrBarrel(298, 226, 'greens') },
       { x: 438, y: 222, draw: () => drawCrateOrBarrel(438, 222, 'barrel') },
@@ -6322,7 +6524,7 @@ export class WildHearthEngine {
           const text = speech ? speech.text : npc.name;
           ctx.save();
           ctx.globalAlpha = speech ? Math.min(1, speech.timer / 0.3) : 1;
-          ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
+          ctx.font = '14px "VT323", monospace';
           ctx.textAlign = 'center';
           const w = Math.ceil(ctx.measureText(text).width) + 14;
           const top = y + 14 - height - 22;
@@ -6521,7 +6723,7 @@ export class WildHearthEngine {
         ctx.beginPath();
         ctx.ellipse(bobX, bobY + 2, 6 + ring * 18, 3 + ring * 8, 0, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.font = '900 18px "Plus Jakarta Sans", sans-serif';
+        ctx.font = '24px "VT323", monospace';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#2A170C';
         ctx.fillText('!!', bobX + 1, bobY - 13);
@@ -6545,20 +6747,7 @@ export class WildHearthEngine {
     this.drawTexts(ctx);
     ctx.restore();
 
-    if (this.vignetteCanvas) {
-      ctx.drawImage(this.vignetteCanvas, 0, 0);
-    }
-
-    // Cozy golden-white morning fade overlay when waking up from sleeping at cottage
-    if (this.sleepFade > 0) {
-      ctx.fillStyle = `rgba(255, 244, 212, ${Math.min(1, this.sleepFade) * 0.92})`;
-      ctx.fillRect(0, 0, vw, vh);
-    }
-    // Gentle dark fade when waking back up in town after knocking out
-    if (this.knockoutFade > 0) {
-      ctx.fillStyle = `rgba(22, 12, 10, ${Math.min(1, this.knockoutFade) * 0.88})`;
-      ctx.fillRect(0, 0, vw, vh);
-    }
+    this.drawFades(ctx, vw, vh);
 
     // Cozy wooden-framed corner minimap (delegated to ./minimap)
     drawWorldMinimap(ctx, {
@@ -6573,6 +6762,25 @@ export class WildHearthEngine {
       viewH,
       monsters: this.monsters,
     });
+  }
+
+  private drawFades(ctx: CanvasRenderingContext2D, vw: number, vh: number) {
+    if (this.vignetteCanvas) ctx.drawImage(this.vignetteCanvas, 0, 0);
+    if (this.doorFade > 0) {
+      ctx.fillStyle = `rgba(23, 16, 12, ${this.doorFade})`;
+      ctx.fillRect(0, 0, vw, vh);
+    }
+
+    // Cozy golden-white morning fade overlay when waking up from sleeping at cottage
+    if (this.sleepFade > 0) {
+      ctx.fillStyle = `rgba(255, 244, 212, ${Math.min(1, this.sleepFade) * 0.92})`;
+      ctx.fillRect(0, 0, vw, vh);
+    }
+    // Gentle dark fade when waking back up in town after knocking out
+    if (this.knockoutFade > 0) {
+      ctx.fillStyle = `rgba(22, 12, 10, ${Math.min(1, this.knockoutFade) * 0.88})`;
+      ctx.fillRect(0, 0, vw, vh);
+    }
   }
 
   /** Paint the whole world, scenery included, onto the map screen's canvas. */
@@ -6607,8 +6815,9 @@ export class WildHearthEngine {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
+  /** Where the hero is on the map; indoors, that is the house. */
   public getHeroPosition(): { x: number; y: number } {
-    return { x: this.px, y: this.py };
+    return this.indoors ? this.indoors.door : { x: this.px, y: this.py };
   }
 
   private tr(en: string, vi: string): string {
@@ -6756,8 +6965,8 @@ export class WildHearthEngine {
     }
   }
 
-  private getShadowCasters(isVisible: (x: number, y: number) => boolean): Caster[] {
-    const casters: Caster[] = [];
+  private getShadowCasters(isVisible: (x: number, y: number) => boolean): Array<Caster | BarCaster> {
+    const casters: Array<Caster | BarCaster> = getStructureCasters(isVisible);
     const add = (sprite: HTMLCanvasElement | null, x: number, y: number, size: { w?: number; h?: number }) => {
       if (!sprite || !isVisible(x, y)) return;
       const ratio = sprite.width / sprite.height;
@@ -6777,6 +6986,25 @@ export class WildHearthEngine {
       if (prop.kind === 'shell' || getCave(prop.x, prop.y)) continue;
       const image = getPropImage(prop);
       add(image, prop.x, prop.y + 2, { h: image.height * 2 });
+    }
+    for (const [x, y] of BENCHES) add(getLoadedSprite('bench'), x, y + 4, { w: 64 });
+    for (const p of VILLAGE_PROPS) {
+      const sprite = p.kind === 'pot' ? 'flowerPot' : p.kind === 'bench' ? 'bench' : p.kind === 'barrel' ? 'barrel' : 'crate';
+      add(getLoadedSprite(sprite), p.x, p.y + 4, { w: p.kind === 'bench' ? 64 : p.kind === 'pot' ? 24 : p.kind === 'barrel' ? 30 : 36 });
+    }
+    add(getLoadedSprite('well'), 558, 772, { h: 70 });
+    for (const [x, y] of BUSHES) add(getLoadedSprite('bush'), x, y + 8, { h: 36 });
+    for (const plant of FRUIT_PLANTS) if (plant.kind === 'bush') add(getLoadedSprite('bush'), plant.x, plant.y + 8, { h: 38 });
+
+    // Everyone on their feet; caves have no sun
+    const outside = (x: number, y: number) => !getCave(x, y);
+    for (const npc of this.npcs) add(getNpcImage(npc), npc.x, npc.y + 13, { h: npc.height ?? 50 });
+    if (outside(this.px, this.py)) add(getLoadedSprite('hero'), this.px, this.py + 13, { h: 56 });
+    const pet = this.getActivePet();
+    if (pet && outside(this.petX, this.petY)) add(getMonsterImage(pet.species, { variant: pet.variant, time: this.elapsed }), this.petX, this.petY + 11, { h: 34 });
+    for (const m of this.monsters) {
+      if (HOVER[m.species] || !outside(m.x, m.y)) continue;
+      add(getMonsterImage(m.species, { variant: m.variant, bossId: m.bossId, time: this.elapsed + m.id * 0.13 }), m.x, m.y + 13, { h: this.getMonsterHeight(m) });
     }
     return casters;
   }
@@ -7001,16 +7229,20 @@ export class WildHearthEngine {
       ctx.fillRect(Math.round(sx), Math.round(sy), w, 2.2);
     }
 
-    // 4. Warm golden sunset reflection ribbon near the ocean horizon
+    // 4. Sunset on the water: rows of short gold dashes, thinning out towards the shore
     if (sunsetPeak > 0.05) {
-      const reflGrad = ctx.createLinearGradient(WORLD_MIN_X, 355, -205, 355);
-      reflGrad.addColorStop(0, `rgba(255, 218, 122, ${sunsetPeak * 0.52})`);
-      reflGrad.addColorStop(0.6, `rgba(255, 146, 86, ${sunsetPeak * 0.26})`);
-      reflGrad.addColorStop(1, 'rgba(255, 120, 72, 0)');
-      ctx.fillStyle = reflGrad;
-      ctx.beginPath();
-      ctx.ellipse(-380, 355, 190, 96, 0, 0, Math.PI * 2);
-      ctx.fill();
+      const top = Math.floor(this.camY / 12) * 12;
+      const bottom = Math.min(WORLD_HEIGHT, this.camY + this.canvas.height / this.camZoom);
+      for (let y = Math.max(0, top); y < bottom; y += 12) {
+        const reach = getShorelineX(y) - WORLD_MIN_X - 30;
+        for (let i = 0; i < 9; i += 1) {
+          const at = (i * 61 + y * 7.3 + t * 5) % 400;
+          if (at > reach) continue;
+          const glint = Math.sin(t * 1.8 + i * 2.3 + y * 0.6) * 0.5 + 0.5;
+          ctx.fillStyle = `rgba(255, 206, 120, ${sunsetPeak * glint * 0.6 * (1 - at / (reach + 40))})`;
+          ctx.fillRect(Math.round(WORLD_MIN_X + at), y + ((i * 5) % 10), 8 + ((i * 7) % 14), 2);
+        }
+      }
     }
 
     // 5. Cozy crackling beach bonfire near the sandy cove
@@ -7074,7 +7306,7 @@ export class WildHearthEngine {
         ctx.fill();
         ctx.fillStyle = '#6D965B';
         ctx.fillRect(pos.x - 20, pos.y - 20, 40, 6);
-        ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
+        ctx.font = '13px "VT323", monospace';
         ctx.textAlign = 'center';
         ctx.fillStyle = 'rgba(255,248,225,0.75)';
         ctx.fillText(this.tr('Locked', 'Chưa mở'), pos.x, pos.y + 3);
@@ -7510,7 +7742,7 @@ export class WildHearthEngine {
       const ey = this.petY - 38 - (1 - ratio) * 14;
       ctx.save();
       ctx.globalAlpha = Math.min(1, ratio * 2.2);
-      ctx.font = 'bold 13px "Plus Jakarta Sans", sans-serif';
+      ctx.font = '17px "VT323", monospace';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#2A170C';
       ctx.fillText(this.petEmote.glyph, Math.round(this.petX + 1), Math.round(ey + 1));
@@ -8073,7 +8305,7 @@ export class WildHearthEngine {
     for (const t of this.texts) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, t.life / t.maxLife);
-      ctx.font = t.big ? '800 13px "Plus Jakarta Sans", sans-serif' : '700 11px "Plus Jakarta Sans", sans-serif';
+      ctx.font = t.big ? '19px "VT323", monospace' : '16px "VT323", monospace';
       ctx.textAlign = 'center';
       ctx.lineWidth = 3;
       ctx.strokeStyle = 'rgba(20, 14, 10, 0.92)';

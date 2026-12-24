@@ -739,6 +739,13 @@ class SoundFX {
     this.tone(320, 210, 0.18, 'triangle', 0.06);
   }
 
+  /** A latch, then the hinge. */
+  door() {
+    this.tone(190, 90, 0.07, 'square', 0.03);
+    this.noiseBurst(0.05, 1500, 700, 'bandpass', 0.03, 1.2);
+    this.tone(150, 210, 0.22, 'triangle', 0.028, 0.08);
+  }
+
   pickup() {
     this.tone(620, 920, 0.09, 'sine', 0.05);
   }

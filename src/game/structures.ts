@@ -1,3 +1,4 @@
+import { BarCaster } from './groundCover';
 import { getZoneLabel } from './i18n';
 import { drawFenceSegmentH, drawFenceSegmentV } from './sprites';
 import { LanguageCode, ZoneId } from './types';
@@ -61,6 +62,24 @@ function drawSign(ctx: CanvasRenderingContext2D, x: number, y: number, text: str
   ctx.fillStyle = '#2A170C';
   ctx.fillText(text, x, y - 5);
   drawSnowLine(ctx, x - 48, y - 20, 96, snow);
+}
+
+/** Shadows of the fences and signposts. */
+export function getStructureCasters(isVisible: (x: number, y: number) => boolean): BarCaster[] {
+  const list: BarCaster[] = [];
+  for (const [x1, x2, y] of FENCES_H) {
+    if (!isVisible((x1 + x2) / 2, y) && !isVisible(x1, y) && !isVisible(x2, y)) continue;
+    const bars: BarCaster['bars'] = [[0, x2 - x1, 5, 9], [0, x2 - x1, 14, 18]];
+    for (let x = x1; x <= x2; x += POST_GAP_H) bars.push([x - x1 - 4, 8, 0, 25]);
+    list.push({ x: x1, y: y + 7, bars });
+  }
+  for (const [x, y1, y2] of FENCES_V) {
+    for (let y = y1; y <= y2; y += POST_GAP_V) if (isVisible(x, y)) list.push({ x, y: y + 7, bars: [[-4, 8, 0, 22]] });
+  }
+  for (const sign of SIGNS) {
+    if (isVisible(sign.x, sign.y)) list.push({ x: sign.x, y: sign.y + 22, bars: [[-3, 6, 0, 22], [-48, 96, 18, 42]] });
+  }
+  return list;
 }
 
 export interface Standing {

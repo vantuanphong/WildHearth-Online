@@ -54,7 +54,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
   {
-    id: 'maple', name: 'Maple', role: ['village elder', 'trưởng làng'], service: 'quests', x: 158, y: 994, sprite: 'merchant',
+    id: 'maple', name: 'Maple', role: ['village elder', 'trưởng làng'], service: 'quests', x: 92, y: 1000, sprite: 'merchant',
     tint: [hair('#D9D3C7'), dress('#75518C')],
     lines: [
       ['There is work, if you want it.', 'Có việc cho cháu đây.'],

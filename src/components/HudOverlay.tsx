@@ -172,7 +172,9 @@ export function HudOverlay({
   }, [hpPct, hpTrail]);
 
   const preset = save.presets[save.activePreset];
-  const slots = Array.from({ length: hud.comboSlotCount }, (_, slot) => {
+  // One free slot is enough to show there is room for more
+  const lastUsed = preset.reduce((last, uid, i) => (uid ? i : last), -1);
+  const slots = Array.from({ length: Math.min(hud.comboSlotCount, lastUsed + 2) }, (_, slot) => {
     const uid = preset[slot];
     const card: ComboCard | null = (uid && save.cards.find((c) => c.uid === uid)) || null;
     return { slot, card };
@@ -319,13 +321,13 @@ export function HudOverlay({
 
       {/* Hero */}
       <div className={`absolute ${touch ? 'top-1.5 left-1.5' : 'top-3 left-3'}`}>
-        <div className={`hud-frame flex w-max gap-2 p-1.5 ${hud.hurtFlash > 0.7 ? 'rpg-hurt-shake' : ''}`}>
+        <div className={`hud-frame flex w-max gap-2 p-2 ${hud.hurtFlash > 0.7 ? 'rpg-hurt-shake' : ''}`}>
           <button
             type="button"
             onClick={() => onOpenModal('profile')}
             title={t(lang, 'Hero', 'Nhân vật')}
             aria-label={t(lang, 'Hero', 'Nhân vật')}
-            className={`pointer-events-auto relative shrink-0 border-2 border-[#2A170C] bg-[#E9D3A4] ${touch ? 'h-11 w-11' : 'h-14 w-14'}`}
+            className={`pointer-events-auto hud-slot hud-portrait ${touch ? 'h-11 w-11' : 'h-14 w-14'}`}
           >
             <HeroPortrait />
             {hud.freePoints > 0 && (
@@ -429,10 +431,10 @@ export function HudOverlay({
         onClick={() => onOpenModal('map')}
         aria-label={t(lang, 'Open map', 'Mở bản đồ')}
         title={`${t(lang, 'Map', 'Bản đồ')}${touch ? '' : ' (M)'}`}
-        className="pointer-events-auto absolute cursor-pointer"
-        style={{ top: minimap.y - 5, right: minimap.y - 5, width: minimap.w + 10, height: minimap.h + 10 }}
+        className={`map-frame pointer-events-auto absolute cursor-pointer ${hud.indoors ? 'hidden' : ''}`}
+        style={{ top: minimap.y - 10, right: minimap.y - 10, width: minimap.w + 20, height: minimap.h + 20 }}
       />
-      <div className="absolute flex flex-col items-end" style={{ top: minimap.y + minimap.h + 8, right: minimap.y - 5 }}>
+      <div className="absolute flex flex-col items-end" style={{ top: hud.indoors ? 10 : minimap.y + minimap.h + 14, right: minimap.y - 8 }}>
         <p className="hud-outline text-[13px] font-semibold">
           {t(lang, 'Day', 'Ngày')} {hud.dayCount}, {getWeatherLabel(hud.weather, lang).toLowerCase()}
           {!touch && `, ${getDayPhaseLabel(hud.dayPhaseLabel, lang).toLowerCase()}`}
@@ -501,10 +503,10 @@ export function HudOverlay({
         <>
           <div className="absolute inset-x-0 bottom-[222px] flex justify-center sm:bottom-20">{prompt}</div>
           <div className="hud-skill-strip pointer-events-auto absolute right-3 bottom-[158px] left-3 flex gap-1.5 overflow-x-auto sm:right-[216px] sm:bottom-4 sm:left-[144px]">
-            {skillSlots}
+            {!hud.indoors && skillSlots}
           </div>
           <Joystick onMove={onJoystick} />
-          <div className="pointer-events-auto absolute right-4 bottom-4 grid grid-cols-[48px_48px_72px] items-end gap-2">
+          <div className={`pointer-events-auto absolute right-4 bottom-4 grid grid-cols-[48px_48px_72px] items-end gap-2 ${hud.indoors ? 'hidden' : ''}`}>
             {orbSlot}
             {potionSlot}
             <div className="justify-self-end">{blockSlot}</div>
@@ -523,13 +525,13 @@ export function HudOverlay({
       ) : (
         <div className="absolute inset-x-0 bottom-3 flex flex-col items-center gap-2">
           {prompt}
-          <div className="pointer-events-auto flex gap-3">
+          <div className="hud-frame pointer-events-auto flex gap-3 p-2">
             {weaponSlot}
-            <div className="flex gap-1">{skillSlots}</div>
+            {!hud.indoors && <div className="flex gap-1">{skillSlots}</div>}
             <div className="flex gap-1">
-              {blockSlot}
-              {dashSlot}
-              {orbSlot}
+              {!hud.indoors && blockSlot}
+              {!hud.indoors && dashSlot}
+              {!hud.indoors && orbSlot}
               {potionSlot}
             </div>
           </div>

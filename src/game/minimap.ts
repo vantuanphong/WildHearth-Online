@@ -33,13 +33,6 @@ export function drawWorldMinimap(ctx: CanvasRenderingContext2D, params: MinimapP
   };
 
   ctx.save();
-  ctx.fillStyle = '#2A170C';
-  ctx.fillRect(x - 5, y - 5, w + 10, h + 10);
-  ctx.fillStyle = '#A8713F';
-  ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
-  ctx.fillStyle = '#2A170C';
-  ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
-
   ctx.beginPath();
   ctx.rect(x, y, w, h);
   ctx.clip();
