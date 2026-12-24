@@ -1,10 +1,10 @@
 import { addOrbs } from './orbs';
 import { FishId, LanguageCode, PlayerSave, WeatherType } from './types';
 
-export type FishPlace = 'lake' | 'spring' | 'sea';
-export const FISH_PLACES: FishPlace[] = ['lake', 'spring', 'sea'];
+export type FishPlace = 'lake' | 'river' | 'spring' | 'sea';
+export const FISH_PLACES: FishPlace[] = ['lake', 'river', 'spring', 'sea'];
 export const PLACE_NAME: Record<FishPlace, [string, string]> = {
-  lake: ['Lake and pond', 'Hồ và ao'], spring: ['Frost spring', 'Suối băng'], sea: ['Sea', 'Biển'],
+  lake: ['Lake and pond', 'Hồ và ao'], river: ['River', 'Sông'], spring: ['Frost spring', 'Suối băng'], sea: ['Sea', 'Biển'],
 };
 
 export interface FishKind {
@@ -39,6 +39,12 @@ export const FISH_META: Record<FishId, FishKind> = {
   forest_eel: { name: 'Forest Eel', sellPrice: 48, color: '#7AE09B', petXp: 28, place: 'lake', common: 9, fight: 0.65, size: [40, 95], weather: ['rain'] },
   moon_fish: { name: 'Moon Fish', sellPrice: 62, color: '#9AD4FF', petXp: 35, place: 'lake', common: 7, fight: 0.55, size: [20, 48], hours: NIGHT, weather: ['fog'] },
   old_snakehead: { name: 'Old Snakehead', sellPrice: 220, color: '#C79A62', petXp: 70, place: 'lake', common: 0.7, fight: 0.9, size: [90, 140], king: true },
+
+  river_goby: { name: 'River Goby', sellPrice: 22, color: '#A9794C', petXp: 14, place: 'river', common: 10, fight: 0.25, size: [8, 22] },
+  stone_crab: { name: 'Stone Crab', sellPrice: 40, color: '#8494A0', petXp: 24, place: 'river', common: 6, fight: 0.3, size: [7, 20], hours: NIGHT, weather: ['rain'] },
+  river_pike: { name: 'River Pike', sellPrice: 54, color: '#8CB45A', petXp: 31, place: 'river', common: 6, fight: 0.75, size: [40, 110] },
+  red_salmon: { name: 'Red Salmon', sellPrice: 70, color: '#E8604C', petXp: 40, place: 'river', common: 5, fight: 0.8, size: [45, 95], hours: [4, 12], weather: ['autumn'] },
+  falls_arowana: { name: 'Falls Arowana', sellPrice: 420, color: '#F2B03C', petXp: 90, place: 'river', common: 0.6, fight: 1, size: [110, 210], king: true },
 
   ice_minnow: { name: 'Ice Minnow', sellPrice: 20, color: '#D8F2FF', petXp: 13, place: 'spring', common: 10, fight: 0.25, size: [6, 14] },
   crystal_char: { name: 'Crystal Char', sellPrice: 58, color: '#6FD8D0', petXp: 34, place: 'spring', common: 7, fight: 0.55, size: [24, 60], hours: MORNING, weather: ['snow'] },
@@ -89,10 +95,11 @@ export function getWait(save: PlayerSave, place: FishPlace, bait: BaitId | null,
   return (2.5 + roll * 3.5) * (bait === 'worm' ? 0.5 : 1) * (getBitesToday(save, place) >= BITES_A_DAY ? 3 : 1);
 }
 
-export function pickFish(place: FishPlace, hour: number, weather: WeatherType, rod: number, bait: BaitId | null, roll = Math.random()): FishId {
+/** `deep` is the pool under the falls, the only place its king lives. */
+export function pickFish(place: FishPlace, hour: number, weather: WeatherType, rod: number, bait: BaitId | null, roll = Math.random(), deep = false): FishId {
   const weigh = (id: FishId) => {
     const f = FISH_META[id];
-    if (!isBiting(id, hour, weather) || (f.king && rod < 2)) return 0;
+    if (!isBiting(id, hour, weather) || (f.king && rod < 2) || (id === 'falls_arowana' && !deep)) return 0;
     return f.common * (f.king && rod >= 3 ? 2 : 1) * (bait === 'shiny' && f.common <= 5 ? (f.king ? 1.4 : 3) : 1);
   };
   const all = listFishOf(place);
@@ -119,6 +126,7 @@ export const getPulls = (id: FishId): number => (FISH_META[id].king ? 3 : FISH_M
 
 const SET_PRIZE: Record<FishPlace, { text: [string, string]; gold: number; orbs: number }> = {
   lake: { text: ['300 gold and a Golden Orb', '300 vàng và 1 Cầu Vàng'], gold: 300, orbs: 1 },
+  river: { text: ['400 gold and a Golden Orb', '400 vàng và 1 Cầu Vàng'], gold: 400, orbs: 1 },
   spring: { text: ['250 gold and a Golden Orb', '250 vàng và 1 Cầu Vàng'], gold: 250, orbs: 1 },
   sea: { text: ['500 gold and 2 Golden Orbs', '500 vàng và 2 Cầu Vàng'], gold: 500, orbs: 2 },
 };
@@ -156,6 +164,7 @@ const WEATHER_WORD: Record<WeatherType, [string, string]> = {
 export function getFishHint(id: FishId, lang: LanguageCode): string {
   const f = FISH_META[id];
   const vi = lang === 'vi';
+  if (id === 'falls_arowana') return vi ? 'Vực dưới Thác Bạc. Cần gỗ sồi trở lên' : 'The pool under Silver Falls. Needs an oak rod';
   if (f.king) return vi ? 'Rất hiếm. Cần gỗ sồi trở lên' : 'Very rare. Needs an oak rod';
   const when: string[] = [];
   if (f.hours) when.push(f.hours === NIGHT ? (vi ? 'ban đêm' : 'at night') : `${f.hours[0]}:00–${f.hours[1] % 24}:00`);

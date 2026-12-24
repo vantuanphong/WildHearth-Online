@@ -4,7 +4,7 @@ import type { HazardKind } from './bestiary';
 import { SONGS, SongId, Voice, midiToHz, readBar, readChord } from './music';
 import type { MonsterSpecies, WeatherType } from './types';
 
-export type SurfaceType = 'grass' | 'cobble' | 'wood' | 'sand' | 'snow' | 'stone';
+export type SurfaceType = 'water' | 'grass' | 'cobble' | 'wood' | 'sand' | 'snow' | 'stone';
 
 export interface Soundscape {
   song: SongId;
@@ -533,6 +533,10 @@ class SoundFX {
   }
 
   footstep(surface: SurfaceType) {
+    if (surface === 'water') {
+      this.noiseBurst(0.16, 1100, 500, 'bandpass', 0.024, 0.9);
+      return;
+    }
     const now = performance.now();
     if (now - this.lastFootstepAt < 210) return;
     this.lastFootstepAt = now;

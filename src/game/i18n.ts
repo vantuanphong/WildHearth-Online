@@ -12,6 +12,9 @@ export function getZoneLabel(zone: ZoneId, lang: LanguageCode = 'en'): string {
     if (zone === 'lakeside') return 'Xóm Hồ';
     if (zone === 'forest') return 'Rừng Săn';
     if (zone === 'cavern') return 'Hang Lửa';
+    if (zone === 'meadow') return 'Đồng Hoa';
+    if (zone === 'pinewood') return 'Rừng Thông';
+    if (zone === 'falls') return 'Thác Bạc';
     return 'Hang Băng';
   }
   if (zone === 'beach') return 'Sunset Beach';
@@ -20,6 +23,9 @@ export function getZoneLabel(zone: ZoneId, lang: LanguageCode = 'en'): string {
   if (zone === 'lakeside') return 'Lakeside';
   if (zone === 'forest') return 'Hunting Woods';
   if (zone === 'cavern') return 'Ember Cavern';
+  if (zone === 'meadow') return 'Flower Fields';
+  if (zone === 'pinewood') return 'Pinewood';
+  if (zone === 'falls') return 'Silver Falls';
   return 'Frost Cavern';
 }
 

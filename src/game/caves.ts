@@ -53,7 +53,7 @@ const frostLeft = (y: number) => 1128 + (noise(y * 0.4, 150) - 0.5) * 40;
 export type CaveKind = 'ember' | 'frost';
 
 export function getCave(x: number, y: number): CaveKind | null {
-  if (x < CAVE_X) return null;
+  if (x < CAVE_X || y < 0) return null;
   if (y > frostTop(x)) return x > frostLeft(y) ? 'frost' : null;
   return x > emberEdge(y) ? 'ember' : null;
 }
@@ -118,7 +118,7 @@ function getSolid(): Uint8Array {
 
 /** Calls back with every solid block close enough to touch a body of this size. */
 export function eachCaveBlock(x: number, y: number, radius: number, push: (x1: number, y1: number, x2: number, y2: number) => void) {
-  if (x + radius < CAVE_X) return;
+  if (x + radius < CAVE_X || y < 0) return;
   const grid = getSolid();
   const x0 = Math.max(0, Math.floor((x - radius - CAVE_X) / CELL));
   const x1 = Math.min(solidW - 1, Math.floor((x + radius - CAVE_X) / CELL));
@@ -292,7 +292,7 @@ export function getCaveAir(): HTMLCanvasElement {
 
 /** 0 under the open sky, 1 well inside a cave. */
 export function getShelter(x: number, y: number): number {
-  if (x < CAVE_X) return 0;
+  if (x < CAVE_X || y < 0) return 0;
   const below = y - frostTop(x);
   const depth = below > 0 ? Math.min(x - frostLeft(y), below + (x > 1560 ? 90 : 0)) : x - emberEdge(y);
   return Math.max(0, Math.min(1, depth / 90));
@@ -300,7 +300,7 @@ export function getShelter(x: number, y: number): number {
 
 /** Moves a point that ended up inside rock or lava to the closest open ground. */
 export function escapeRock(x: number, y: number): { x: number; y: number } {
-  if (x < CAVE_X) return { x, y };
+  if (x < CAVE_X || y < 0) return { x, y };
   const grid = getSolid();
   const open = (cx: number, cy: number) => cx >= 0 && cy >= 0 && cx < solidW && cy < solidH && !grid[cy * solidW + cx];
   const cx = Math.floor((x - CAVE_X) / CELL);

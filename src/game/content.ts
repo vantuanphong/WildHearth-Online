@@ -74,6 +74,7 @@ const VI: Record<string, string> = {
   'Wild Berry': 'Dâu Rừng', 'Blueberry': 'Việt Quất', 'Apple': 'Táo', 'Orange': 'Cam',
   'Moon Berry': 'Dâu Trăng', 'Gold Shroom': 'Nấm Vàng', 'Ember Flower': 'Hoa Lửa', 'Moss Fruit': 'Quả Rêu',
   'Golden Carp': 'Cá Chép Vàng', 'Blossom Koi': 'Cá Koi Hoa', 'Moon Fish': 'Cá Trăng',
+  'River Goby': 'Cá Bống', 'Stone Crab': 'Cua Đá', 'River Pike': 'Cá Chó', 'Red Salmon': 'Cá Hồi Đỏ', 'Falls Arowana': 'Cá Rồng Thác',
   'Forest Eel': 'Lươn Rừng', 'Frost Koi': 'Cá Koi Băng', 'Coral Bream': 'Cá Tráp San Hô',
   Perch: 'Cá Rô', Catfish: 'Cá Trê', 'River Prawn': 'Tôm Càng', 'Old Snakehead': 'Cá Lóc Cụ',
   'Ice Minnow': 'Cá Bống Băng', 'Crystal Char': 'Cá Hồi Pha Lê', 'Glacier Sturgeon': 'Cá Tầm Băng',

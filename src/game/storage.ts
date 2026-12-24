@@ -159,6 +159,8 @@ export function parseSave(raw: string): PlayerSave | null {
       trough: Number.isFinite(parsed.trough) ? Math.max(0, Math.min(TROUGH_ROOM, Math.floor(parsed.trough as number))) : 0,
       wool: count(parsed.wool),
       saddle: parsed.saddle === true,
+      camps: Array.isArray(parsed.camps) ? parsed.camps.filter((id) => typeof id === 'string') : [],
+      chests: Array.isArray(parsed.chests) ? parsed.chests.filter((id) => typeof id === 'string') : [],
       activePreset,
       presets: [
         sanitizePreset(parsed.presets?.[0]),

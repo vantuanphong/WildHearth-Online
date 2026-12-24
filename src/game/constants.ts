@@ -1,3 +1,4 @@
+import { NORTH_BUSHES, NORTH_TREES } from './north';
 import { MonsterSpecies } from './types';
 
 export interface TreeProp {
@@ -9,7 +10,7 @@ export interface TreeProp {
 export const TREES: TreeProp[] = [
   // Town cherry blossoms & sunlit accents
   { x: 110, y: 120, kind: 'cherry' },
-  { x: 370, y: 115, kind: 'cherry' },
+  { x: 256, y: 92, kind: 'cherry' },
   { x: 605, y: 145, kind: 'cherry' },
   { x: 96, y: 268, kind: 'cherry' },
   { x: 106, y: 446, kind: 'cherry' },
@@ -63,6 +64,7 @@ export const TREES: TreeProp[] = [
   { x: 860, y: 1858, kind: 'pine' },
   { x: 990, y: 1846, kind: 'autumn' },
   { x: 1090, y: 1862, kind: 'pine' },
+  ...NORTH_TREES,
 ];
 
 export const LANTERNS = [
@@ -112,6 +114,7 @@ export const BUSHES: Array<[number, number, boolean]> = [
   [250, 936, true], [448, 940, true], [252, 1500, false], [446, 1496, true], [262, 1350, true], [474, 1350, false],
   [530, 1792, true], [286, 1812, false], [372, 1830, true], [452, 1822, false], [96, 1130, true], [90, 1540, true],
   [790, 1120, true], [960, 1090, false], [812, 1530, true], [980, 1560, false], [786, 1772, true],
+  ...NORTH_BUSHES,
 ];
 
 export const SPAWN_POINTS: Array<{
@@ -135,6 +138,17 @@ export const SPAWN_POINTS: Array<{
   { x: 985, y: 1390, species: ['fox', 'sheep'], zone: 'forest', level: [5, 9] },
   { x: 815, y: 1570, species: ['mushroom', 'slime'], zone: 'forest', level: [6, 10] },
   { x: 990, y: 1750, species: ['golem', 'fox'], zone: 'forest', level: [7, 11] },
+  // The valley north of the village
+  { x: 780, y: -420, species: ['slime', 'mushroom'], zone: 'forest', level: [2, 5] },
+  { x: 260, y: -760, species: ['slime', 'sheep'], zone: 'forest', level: [2, 6] },
+  { x: 900, y: -960, species: ['sheep', 'fox'], zone: 'forest', level: [3, 7] },
+  { x: 560, y: -1860, species: ['mushroom', 'fox'], zone: 'forest', level: [4, 8] },
+  { x: 1060, y: -2160, species: ['fox', 'golem'], zone: 'forest', level: [5, 9] },
+  { x: 610, y: -2890, species: ['slime', 'mushroom'], zone: 'forest', level: [5, 10] },
+  { x: 1240, y: -3080, species: ['golem', 'sheep'], zone: 'forest', level: [6, 11] },
+  { x: 780, y: -3640, species: ['fox', 'mushroom'], zone: 'forest', level: [7, 12] },
+  { x: 1440, y: -3880, species: ['golem', 'fox'], zone: 'forest', level: [8, 13] },
+  { x: 800, y: -4360, species: ['wisp', 'slime'], zone: 'forest', level: [9, 14] },
   // Ember Cavern
   { x: 1690, y: 250, species: ['bat', 'slime'], zone: 'cavern', level: [8, 14] },
   { x: 1715, y: 660, species: ['golem', 'mushroom'], zone: 'cavern', level: [9, 16] },

@@ -1,5 +1,6 @@
 import { BRAZIERS } from './caves';
 import { hash2, noise } from './noise';
+import { NORTH_ROCKS } from './north';
 
 /** Small hand-shaped props, drawn pixel by pixel at half the world's resolution. */
 type Shader = (x: number, y: number) => string | null;
@@ -194,6 +195,10 @@ const small = (kind: PropKind, spots: Array<[number, number]>, solid?: number): 
   spots.map(([x, y]) => ({ x, y, kind, solid }));
 
 export const SCENERY: Prop[] = [
+  ...NORTH_ROCKS.map(({ x, y, r }): Prop => {
+    if (r < 0.5) return { x, y, kind: 'boulder', ground: 'forest', variant: r < 0.25 ? 0 : 1, solid: r < 0.25 ? 15 : 19 };
+    return r < 0.68 ? { x, y, kind: 'log', solid: 15 } : r < 0.84 ? { x, y, kind: 'stump', solid: 13 } : { x, y, kind: 'mushrooms' };
+  }),
   ...BRAZIERS.map((b): Prop => ({ ...b, kind: 'brazier', solid: 10 })),
   ...spires('ember', [[1622, 246, 1], [1700, 118, 2], [1840, 330, 0], [2056, 160, 1], [2070, 640, 2], [1968, 772, 1], [1742, 600, 1], [1658, 646, 0], [2024, 238, 0]]),
   ...boulders('ember', [[1740, 180, 1], [1664, 420, 0], [1966, 640, 1], [1796, 560, 0], [2050, 730, 0], [1990, 118, 0], [1720, 776, 1]]),

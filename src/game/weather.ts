@@ -26,11 +26,12 @@ function drawDrift(ctx: CanvasRenderingContext2D, v: WeatherView, texture: HTMLC
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.imageSmoothingEnabled = true;
-  const x0 = v.camX - mod(v.camX - v.elapsed * speedX, size);
-  const y0 = v.camY - mod(v.camY - v.elapsed * speedY, size);
-  for (let y = y0; y < v.camY + v.viewH; y += size) {
-    for (let x = x0; x < v.camX + v.viewW; x += size) ctx.drawImage(texture, x, y, size + 1, size + 1);
-  }
+  // One repeating fill: separate squares leave a thin line wherever two of them meet
+  const pattern = ctx.createPattern(texture, 'repeat')!;
+  const scale = size / texture.width;
+  pattern.setTransform(new DOMMatrix([scale, 0, 0, scale, mod(v.elapsed * speedX, size), mod(v.elapsed * speedY, size)]));
+  ctx.fillStyle = pattern;
+  ctx.fillRect(v.camX - 20, v.camY - 20, v.viewW + 40, v.viewH + 40);
   ctx.restore();
 }
 

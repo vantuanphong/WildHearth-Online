@@ -113,7 +113,8 @@ export type WeatherType = 'sunny' | 'rain' | 'autumn' | 'snow' | 'fog';
 export type FishId =
   | 'perch' | 'golden_carp' | 'catfish' | 'river_prawn' | 'koi_flower' | 'forest_eel' | 'moon_fish' | 'old_snakehead'
   | 'ice_minnow' | 'crystal_char' | 'frost_koi' | 'glacier_sturgeon'
-  | 'mackerel' | 'crab' | 'octopus' | 'pufferfish' | 'coral_bream' | 'seahorse' | 'baby_shark' | 'swordfish';
+  | 'mackerel' | 'crab' | 'octopus' | 'pufferfish' | 'coral_bream' | 'seahorse' | 'baby_shark' | 'swordfish'
+  | 'river_goby' | 'stone_crab' | 'river_pike' | 'red_salmon' | 'falls_arowana';
 
 /** What the farm hands put aside until the player opens the chest. */
 export interface FarmBox {
@@ -207,6 +208,9 @@ export interface PlayerSave {
   wool?: number;
   /** Made by Otto, fits any pet big enough. */
   saddle?: boolean;
+  /** Camp fires lit and chests opened in the northern valley. */
+  camps?: string[];
+  chests?: string[];
   seeds: Record<CropId, number>;
   harvested: Record<CropId, number>;
   /** Picked from wild bushes and trees. */
@@ -237,9 +241,9 @@ export interface PlayerSave {
   /** The longest of each kind so far, in centimetres. */
   fishBest?: Partial<Record<FishId, number>>;
   /** Catches made today in each water. */
-  fishDay?: { day: number; lake?: number; spring?: number; sea?: number };
+  fishDay?: { day: number; lake?: number; river?: number; spring?: number; sea?: number };
   /** Waters whose every fish has been caught and rewarded. */
-  fishSets?: Array<'lake' | 'spring' | 'sea'>;
+  fishSets?: Array<'lake' | 'river' | 'spring' | 'sea'>;
   rod?: number;
   bait?: { worm: number; shiny: number };
   baitOn?: 'worm' | 'shiny' | null;
@@ -258,7 +262,7 @@ export interface PlayerSave {
   stats?: { str: number; vit: number; agi: number; spi: number };
 }
 
-export type ZoneId = 'beach' | 'town' | 'farm' | 'lakeside' | 'forest' | 'cavern' | 'frost_cavern';
+export type ZoneId = 'beach' | 'town' | 'farm' | 'lakeside' | 'forest' | 'cavern' | 'frost_cavern' | 'meadow' | 'pinewood' | 'falls';
 
 export interface LiveHudSnapshot {
   hp: number;
@@ -298,6 +302,7 @@ export interface LiveHudSnapshot {
   giftTo: string | null;
   /** Set while the pet at the hero's side could carry them, or already does. */
   ride: 'up' | 'down' | null;
+  swimming: boolean;
   /** The worn-out or tied monster in reach, and what it would be fed next. */
   tame: { name: string; tied: boolean; opening: boolean; food: { id: FoodId; count: number; liked: boolean } | null; choices: number } | null;
   tutorial: TutorialStep | null;
