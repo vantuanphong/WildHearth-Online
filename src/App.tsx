@@ -16,6 +16,7 @@ import { useGamepad } from './components/useGamepad';
 import { sfx } from './game/audio';
 import { WildHearthEngine } from './game/engine';
 import { prepareGround } from './game/groundCover';
+import { prepareWorld } from './game/worldGround';
 import {
   AudioPrefs,
   hasSavedGame,
@@ -54,6 +55,7 @@ export default function App() {
   const engineRef = useRef<WildHearthEngine | null>(null);
 
   useEffect(prepareGround, []);
+  useEffect(prepareWorld, []);
   useGamepad(engineRef, screen === 'title' || activeModal !== null);
 
   useEffect(() => {

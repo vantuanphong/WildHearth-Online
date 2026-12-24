@@ -5,6 +5,7 @@ import { getHighCover, getHighTrail, getMountainDetail } from './mountainGround'
 import { hash2, noise, noiseTexture } from './noise';
 import { BRIDGE, CLIFF_Y, FALLS, FAR_TREES, NORTH_TOP, getRiverDepth, getSeaEdge, getTrailDistance, getValley } from './north';
 import { getGrassTile } from './sprites';
+import { getAverage } from './tileAverage';
 import { WOODS_LIGHT, getForestBorderX } from './terrain';
 import { addDapples, drawPlant, growWoods } from './undergrowth';
 
@@ -159,21 +160,6 @@ interface Chunk {
   y: number;
   snow?: HTMLCanvasElement;
   puddles?: HTMLCanvasElement;
-}
-
-const averages = new WeakMap<HTMLCanvasElement, Rgb>();
-function getAverage(tile: HTMLCanvasElement): Rgb {
-  const known = averages.get(tile);
-  if (known) return known;
-  const c = document.createElement('canvas');
-  c.width = 1;
-  c.height = 1;
-  const ctx = c.getContext('2d')!;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(tile, 0, 0, 1, 1);
-  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
-  averages.set(tile, [r, g, b]);
-  return [r, g, b];
 }
 
 let clouds: [HTMLCanvasElement, HTMLCanvasElement] | null = null;

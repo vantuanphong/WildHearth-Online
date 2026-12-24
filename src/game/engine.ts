@@ -72,6 +72,7 @@ import {
 } from './sprites';
 import { writeSave } from './storage';
 import { getShorelineX, paintWorldGround } from './terrain';
+import { getWorldGround } from './worldGround';
 import {
   ActiveMonster,
   BossMaterialId,
@@ -3567,25 +3568,10 @@ export class WildHearthEngine {
   }
 
   private bakeGround() {
-    const off = document.createElement('canvas');
-    off.width = WORLD_WIDTH - WORLD_MIN_X;
-    off.height = WORLD_HEIGHT;
-    const gctx = off.getContext('2d')!;
-    gctx.imageSmoothingEnabled = false;
-    gctx.save();
-    gctx.translate(-WORLD_MIN_X, 0);
-    paintWorldGround(gctx);
-    gctx.restore();
-    this.groundCanvas = off;
-
-    const mini = document.createElement('canvas');
-    mini.width = 368;
-    mini.height = Math.round((368 * off.height) / off.width);
-    const mctx = mini.getContext('2d')!;
-    mctx.imageSmoothingQuality = 'high';
-    mctx.drawImage(off, 0, 0, mini.width, mini.height);
+    const { ground, mini, tiles } = getWorldGround();
+    this.groundCanvas = ground;
     this.minimapGround = mini;
-    this.bakedTileRev = getTileRevision();
+    this.bakedTileRev = tiles;
   }
 
   private bakeVignette(w: number, h: number) {

@@ -6,6 +6,7 @@ import { addDapples, growWoods } from './undergrowth';
 import { HOUSES, LAKE } from './village';
 import { WORLD_HEIGHT, WORLD_MIN_X, WORLD_WIDTH } from './data';
 import { getCobbleTile, getGrassTile } from './sprites';
+import { getAverage } from './tileAverage';
 
 function hash(n: number): number {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
@@ -284,14 +285,7 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D): void {
     }
   }
   // The tile is busy up close: pull it towards its own average, then add slow light and dark patches
-  const average = document.createElement('canvas');
-  average.width = 1;
-  average.height = 1;
-  const actx = average.getContext('2d')!;
-  actx.imageSmoothingQuality = 'high';
-  actx.drawImage(forestImg ?? forestFallback, 0, 0, 1, 1);
-  const [ar, ag, ab] = actx.getImageData(0, 0, 1, 1).data;
-  fctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, 0.46)`;
+  fctx.fillStyle = `rgba(${getAverage(forestImg ?? forestFallback).join()}, 0.46)`;
   fctx.fillRect(0, 0, fLayer.width, WORLD_HEIGHT);
   const sunlit = noiseTexture([150, 190, 84], 0.52, 0.86);
   const shaded = noiseTexture([16, 46, 40], 0.5, 0.88);

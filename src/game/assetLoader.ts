@@ -1,3 +1,5 @@
+import { rememberOriginal } from './tileAverage';
+
 // Sprites and terrain tiles, already cut out and sized by tools/bakeSprites.ts.
 // To add one: put the picture in src/assets/images, list it in that tool, and run it.
 
@@ -94,6 +96,7 @@ const tileCache = new Map<LoadedTileKey, HTMLCanvasElement>();
 const listeners = new Set<() => void>();
 let tileRevision = 0;
 let started = false;
+let left = Object.keys(spriteUrls).length + Object.keys(tileUrls).length;
 
 function loadAll(urls: Record<string, string>, done: (key: string, canvas: HTMLCanvasElement) => void) {
   for (const [path, url] of Object.entries(urls)) {
@@ -103,7 +106,13 @@ function loadAll(urls: Record<string, string>, done: (key: string, canvas: HTMLC
       canvas.width = img.width;
       canvas.height = img.height;
       canvas.getContext('2d')!.drawImage(img, 0, 0);
+      rememberOriginal(canvas, img);
       done(path.slice(path.lastIndexOf('/') + 1, -4), canvas);
+      left -= 1;
+      listeners.forEach((cb) => cb());
+    };
+    img.onerror = () => {
+      left -= 1;
       listeners.forEach((cb) => cb());
     };
     img.src = url;
@@ -127,6 +136,9 @@ export function getLoadedSprite(key: LoadedSpriteKey | LoadedPoseKey): HTMLCanva
 export function getLoadedTile(key: LoadedTileKey): HTMLCanvasElement | null {
   return tileCache.get(key) ?? null;
 }
+
+/** How many pictures are still on their way. */
+export const getSpritesLeft = () => left;
 
 export function getTileRevision(): number {
   return tileRevision;
