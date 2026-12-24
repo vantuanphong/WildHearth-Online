@@ -1,4 +1,4 @@
-import { ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { sfx } from '../game/audio';
 import { localize } from '../game/content';
 import { BOSS_MATERIAL_META, COOKING_RECIPES, CROP_META, FISH_META, RELIC_WEAPONS } from '../game/data';
@@ -7,16 +7,19 @@ import { t } from '../game/i18n';
 import { FoodChoice, feedPet, getFoodBond, takeItem } from '../game/petFood';
 import { BossMaterialId, CropId, FishId, PlayerSave, RelicWeaponId } from '../game/types';
 import { PixelItemIcon, PixelItemKind } from './CardArt';
-import { Chips, Detail, Panel, Price, useNotice } from './Panel';
+import { Shelf } from './Counter';
+import { Detail, Panel, Price, useNotice } from './Panel';
 
 type Group = 'gear' | 'crops' | 'fruit' | 'fish' | 'seeds' | 'cores';
+type Pocket = 'all' | 'use' | 'food' | 'farm';
+const POCKET: Record<Group, Pocket> = { gear: 'use', cores: 'use', crops: 'food', fruit: 'food', fish: 'food', seeds: 'farm' };
 
 interface Item {
   id: string;
   group: Group;
   name: string;
   qty: number;
-  icon: ReactNode;
+  icon: PixelItemKind;
   /** What it is for, one line each. */
   notes: string[];
   food?: FoodChoice;
@@ -34,40 +37,12 @@ interface BagModalProps {
   onClose: () => void;
 }
 
-/** A boss core: one crystal in the core's own colour. */
-function CoreIcon({ color }: { color: string }) {
-  return (
-    <svg viewBox="0 0 12 12" shapeRendering="crispEdges" aria-hidden="true">
-      <path d="M5 0h2v1h1v1h1v2h1v4H9v2H8v1H7v1H5v-1H4v-1H3V8H2V4h1V2h1V1h1z" fill="#2B180A" />
-      <path d="M5 1h2v1h1v2h1v4H8v2H7v1H5v-1H4V8H3V4h1V2h1z" fill={color} />
-      <path d="M5 2h1v6H5V6H4V4h1z" fill="#FFF6E0" opacity="0.75" />
-      <path d="M8 5h1v3H8v2H7V8h1z" fill="#2B180A" opacity="0.3" />
-    </svg>
-  );
-}
-
-/** Seeds: a paper packet with a picture of what grows from them. */
-function SeedIcon({ crop }: { crop: CropId }) {
-  return (
-    <span className="relative block">
-      <svg viewBox="0 0 12 12" shapeRendering="crispEdges" className="absolute inset-0 h-full w-full" aria-hidden="true">
-        <path d="M2 0h8v1h1v10h-1v1H2v-1H1V1h1z" fill="#2B180A" />
-        <path d="M2 1h8v10H2z" fill="#FFF6E0" />
-        <path d="M2 1h8v2H2z" fill="#6FA85A" />
-      </svg>
-      <span className="absolute inset-x-[22%] top-[28%] bottom-[10%]">
-        <PixelItemIcon kind={crop} className="h-full w-full" />
-      </span>
-    </span>
-  );
-}
-
 export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClose }: BagModalProps) {
   const lang = save.language ?? 'en';
   const tr = (en: string, vi: string) => t(lang, en, vi);
   const loc = (text: string) => localize(text, lang);
   const touch = window.matchMedia('(pointer: coarse)').matches;
-  const [group, setGroup] = useState<'all' | Group>('all');
+  const [pocket, setPocket] = useState<Pocket>('all');
   const [picked, setPicked] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [notice, flash] = useNotice();
@@ -79,18 +54,18 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
     const dishes = usedIn(food.id);
     return {
       id: food.id, group, name: loc(name), qty, price, food, cooks: dishes.length > 0,
-      icon: <PixelItemIcon kind={food.id as PixelItemKind} />,
+      icon: food.id,
       notes: dishes.length ? [tr(`Cooks into ${dishes.join(', ')}`, `Nấu được ${dishes.join(', ')}`)] : [],
     };
   };
 
   const items: Item[] = ([
     {
-      id: 'potion', group: 'gear', name: tr('Healing potion', 'Bình máu'), qty: save.potions, icon: <PixelItemIcon kind="potion" />,
+      id: 'potion', group: 'gear', name: tr('Healing potion', 'Bình máu'), qty: save.potions, icon: 'potion',
       notes: [tr('Restores 45% of your health', 'Hồi 45% máu'), ...(touch ? [] : [tr('Shortcut: R', 'Phím tắt: R')])],
     },
     {
-      id: 'heart_orb', group: 'gear', name: tr('Heart Orb', 'Cầu Tim'), qty: save.heartOrbs, icon: <PixelItemIcon kind="heart_orb" />,
+      id: 'heart_orb', group: 'gear', name: tr('Heart Orb', 'Cầu Tim'), qty: save.heartOrbs, icon: 'heart_orb',
       notes: [tr('Throw it at a weakened monster to catch it', 'Ném vào quái đã yếu để bắt nó'), ...(touch ? [] : [tr('Shortcut: F', 'Phím tắt: F')])],
     },
     ...(Object.keys(CROP_META) as CropId[]).map((id) => goods({ kind: 'crop', id }, 'crops', CROP_META[id].name, save.harvested[id] ?? 0, CROP_META[id].sellPrice)),
@@ -98,7 +73,7 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
     ...(Object.keys(FISH_META) as FishId[]).map((id) => goods({ kind: 'fish', id }, 'fish', FISH_META[id].name, save.fishCaught[id] ?? 0, FISH_META[id].sellPrice)),
     ...(Object.keys(CROP_META) as CropId[]).map((id): Item => ({
       id: `seed_${id}`, group: 'seeds', name: tr(`${CROP_META[id].name} seeds`, `Hạt ${loc(CROP_META[id].name)}`), qty: save.seeds[id] ?? 0,
-      icon: <SeedIcon crop={id} />,
+      icon: `seed_${id}`,
       notes: [
         tr('Plant it in an empty plot on the farm', 'Gieo vào ô đất trống ở Nông Trại'),
         tr(`The harvest sells for ${CROP_META[id].sellPrice} gold`, `Thu hoạch bán được ${CROP_META[id].sellPrice} vàng`),
@@ -108,7 +83,7 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
       const m = BOSS_MATERIAL_META[id];
       const relics = (Object.keys(RELIC_WEAPONS) as RelicWeaponId[]).filter((r) => RELIC_WEAPONS[r].materials[id]).map((r) => tr(RELIC_WEAPONS[r].name, RELIC_WEAPONS[r].nameVi));
       return {
-        id, group: 'cores', name: tr(m.name, m.nameVi), qty: save.bossMaterials?.[id] ?? 0, icon: <CoreIcon color={m.color} />,
+        id, group: 'cores', name: tr(m.name, m.nameVi), qty: save.bossMaterials?.[id] ?? 0, icon: id,
         notes: [
           tr(`Dropped by ${m.source}`, `Rơi ra từ ${loc(m.source)}`),
           ...(relics.length ? [tr(`Forges ${relics.join(', ')}`, `Rèn được ${relics.join(', ')}`)] : []),
@@ -117,15 +92,7 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
     }),
   ] as Item[]).filter((i) => i.qty > 0);
 
-  const GROUPS: Array<[Group, string]> = [
-    ['gear', tr('Supplies', 'Đồ dùng')], ['crops', tr('Crops', 'Nông sản')], ['fruit', tr('Fruit', 'Trái cây')],
-    ['fish', tr('Fish', 'Cá')], ['seeds', tr('Seeds', 'Hạt giống')], ['cores', tr('Boss cores', 'Lõi boss')],
-  ];
-  const present = GROUPS.filter(([g]) => items.some((i) => i.group === g));
-  // The last of a kind may just have been sold
-  const shownGroup = group !== 'all' && present.some(([g]) => g === group) ? group : 'all';
-  const shown = present.filter(([g]) => shownGroup === 'all' || g === shownGroup);
-  const visible = items.filter((i) => shownGroup === 'all' || i.group === shownGroup);
+  const visible = items.filter((i) => pocket === 'all' || POCKET[i.group] === pocket);
   const item = visible.find((i) => i.id === picked) ?? visible[0] ?? null;
 
   const sell = (i: Item, qty: number) => {
@@ -147,55 +114,49 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
   };
 
   return (
-    <Panel title={tr('Bag', 'Túi đồ')} lang={lang} purse={{ gold: save.gold, dust: save.dust }} notice={notice} onClose={onClose}>
-      {items.length === 0 ? (
-        <p className="text-soft">{tr('Your bag is empty. Pick some berries or harvest a crop.', 'Túi đang trống. Đi hái dâu hoặc thu hoạch cây nhé.')}</p>
-      ) : (
-        <div className="panel-split">
-          <div className="min-w-0">
-            <Chips
-              label={tr('Kind of item', 'Loại đồ')}
-              value={shownGroup}
-              options={[['all', tr('All', 'Tất cả')], ...present]}
-              onChange={(g) => {
-                setGroup(g);
-                setPicked(null);
-              }}
-            />
-            {shown.map(([g, title]) => (
-              <section key={g} className="mt-4">
-                {shownGroup === 'all' && <h3 className="font-display mb-1.5 text-xl leading-none">{title}</h3>}
-                <div className="tile-grid">
-                  {items.filter((i) => i.group === g).map((i) => (
-                    <button
-                      key={i.id}
-                      type="button"
-                      className="tile"
-                      aria-pressed={item?.id === i.id}
-                      onClick={() => {
-                        setPicked(i.id);
-                        setOpen(true);
-                      }}
-                    >
-                      <span className="panel-icon">{i.icon}</span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block leading-tight font-bold">{i.name}</span>
-                        <span className="text-soft block text-[13px] tabular-nums">x{i.qty}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            ))}
-          </div>
+    <Panel
+      title={tr('Bag', 'Túi đồ')}
+      lang={lang}
+      purse={{ gold: save.gold, dust: save.dust }}
+      tabs={[
+        { id: 'all', label: tr('All', 'Tất cả') },
+        { id: 'use', label: tr('Gear', 'Đồ dùng') },
+        { id: 'food', label: tr('Food', 'Đồ ăn') },
+        { id: 'farm', label: tr('Seeds', 'Hạt giống') },
+      ]}
+      tab={pocket}
+      onTab={(next) => {
+        setPocket(next);
+        setPicked(null);
+        setOpen(false);
+      }}
+      notice={notice}
+      counter
+      fit
+      onClose={onClose}
+    >
+      <div className="panel-split">
+        <div className="min-w-0">
+          <Shelf
+            label={tr('Bag', 'Túi đồ')}
+            items={visible}
+            picked={item?.id}
+            least={24}
+            onPick={(id) => {
+              setPicked(id);
+              setOpen(true);
+            }}
+          />
+          {visible.length === 0 && (
+            <p className="text-soft mt-3">{tr('Nothing here yet.', 'Ngăn này đang trống.')}</p>
+          )}
+        </div>
           {item && (
             <Detail open={open} lang={lang} onClose={() => setOpen(false)}>
-              <div className="flex items-center gap-3 panel-detail-head">
-                <span className="panel-icon panel-icon-big">{item.icon}</span>
-                <div>
-                  <h3 className="font-display text-2xl leading-none">{item.name}</h3>
-                  <p className="text-soft mt-1">{tr(`You have ${item.qty}`, `Đang có ${item.qty}`)}</p>
-                </div>
+              <div className="good">
+                <span className="good-art"><PixelItemIcon kind={item.icon} /></span>
+                <h3 className="font-display text-2xl leading-none">{item.name}</h3>
+                <p className="text-soft">{tr(`You have ${item.qty}`, `Đang có ${item.qty}`)}</p>
               </div>
               <ul className="mt-3 space-y-1">
                 {item.notes.map((note) => <li key={note}>{note}</li>)}
@@ -234,8 +195,7 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
               </div>
             </Detail>
           )}
-        </div>
-      )}
+      </div>
     </Panel>
   );
 }

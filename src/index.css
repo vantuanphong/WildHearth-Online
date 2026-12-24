@@ -214,12 +214,14 @@ h2, h3, h4 { font-weight: 400; }
 }
 @media (min-width: 640px) {
   .panel { height: min(680px, 100%); padding: 18px; border-image-width: 36px; }
+  .panel-fit { height: auto; max-height: min(680px, 100%); }
 }
 @media (max-height: 480px) {
   .panel { padding: 8px; border-image-width: 18px; }
 }
 .panel-tabs {
   display: flex;
+  flex: none;
   gap: 4px;
   padding: 0 4px;
   overflow-x: auto;
@@ -314,6 +316,11 @@ h2, h3, h4 { font-weight: 400; }
     max-height: calc(min(680px, 100dvh - 32px) - 190px);
     overflow-y: auto;
   }
+  .panel-counter .panel-detail {
+    padding: 14px;
+    border: 4px solid transparent;
+    border-image: url('./assets/ui/paper.png') 8 fill / 16px round;
+  }
 }
 @media (max-width: 767px) {
   .combo-row { grid-template-columns: repeat(5, minmax(0, 1fr)); row-gap: 8px; }
@@ -340,6 +347,95 @@ h2, h3, h4 { font-weight: 400; }
   .panel-detail-head { padding-right: 44px; }
   .btn.panel-detail-close { position: absolute; top: 8px; right: 8px; z-index: 1; display: inline-flex; }
 }
+
+.item-art { object-fit: contain; image-rendering: pixelated; }
+
+/* A shop counter or an open bag: things on dark wood, writing on paper notes */
+.panel-counter {
+  border-image: none;
+  border-color: #2A170C;
+  background: linear-gradient(rgba(35, 18, 8, 0.62), rgba(35, 18, 8, 0.62)), url('./assets/ui/planks.png') 0 0 / 192px 96px;
+  box-shadow: inset 0 6px 0 rgba(20, 10, 4, 0.45);
+  color: #FFF1D0;
+  image-rendering: pixelated;
+}
+.panel-counter .text-soft { color: #DDBE8C; }
+.note {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 4px solid transparent;
+  border-image: url('./assets/ui/paper.png') 8 fill / 16px round;
+  color: #2A170C;
+  image-rendering: pixelated;
+}
+.note .text-soft, .panel-counter .panel-detail .text-soft { color: #6E4A29; }
+.panel-counter .panel-detail { color: #2A170C; image-rendering: pixelated; }
+.note-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--note, 220px), 1fr)); gap: 10px; }
+.good { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.good > .btn { width: 100%; margin-top: auto; }
+.good-art { display: flex; align-items: center; justify-content: center; width: 96px; height: 96px; }
+.good-art > * { width: 96px; height: 96px; }
+
+.shelf { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+@media (max-width: 767px) { .shelf { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-height: 480px) { .shelf { max-width: 500px; } }
+.shelf-slot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  min-width: 0;
+  border: 4px solid transparent;
+  border-image: url('./assets/ui/slot.png') 6 fill / 12px round;
+}
+.shelf-slot-empty { border-image-source: url('./assets/ui/slotEmpty.png'); }
+.shelf-slot:not(.shelf-slot-empty):hover { filter: brightness(1.08); }
+.shelf-slot[aria-pressed='true'] { border-image-source: url('./assets/ui/slotNext.png'); }
+.shelf-slot > .item-art { width: 48px; height: 48px; }
+.shelf-count {
+  position: absolute;
+  right: 3px;
+  bottom: 0;
+  color: #FFF6E0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.1;
+  text-shadow: 1px 0 #2A170C, -1px 0 #2A170C, 0 1px #2A170C, 0 -1px #2A170C, 1px 1px #2A170C, -1px -1px #2A170C, 1px -1px #2A170C, -1px 1px #2A170C;
+}
+
+.keeper { display: flex; align-items: stretch; gap: 10px; margin-bottom: 16px; }
+.keeper-face {
+  display: flex;
+  flex: none;
+  width: 80px;
+  height: 80px;
+  border: 4px solid transparent;
+  border-image: url('./assets/ui/slot.png') 6 fill / 12px round;
+  image-rendering: pixelated;
+}
+.keeper-face canvas { width: 72px; height: 72px; image-rendering: pixelated; }
+.keeper-says { flex: 1; align-self: center; }
+
+.home-steps { display: flex; flex-direction: column; gap: 10px; }
+.home-steps li { display: flex; gap: 10px; }
+.home-step {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 4px solid transparent;
+  border-image: url('./assets/ui/slotEmpty.png') 6 fill / 12px round;
+  color: #E8CF9E;
+  font-weight: 700;
+}
+.home-step[data-done] { border-image-source: url('./assets/ui/slotNext.png'); color: #2A170C; }
+
+.needs { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
+.needs li { display: flex; align-items: center; gap: 5px; }
+.needs .item-art { width: 32px; height: 32px; }
 
 .panel-pick {
   display: flex;

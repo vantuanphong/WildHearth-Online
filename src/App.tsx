@@ -31,6 +31,7 @@ export default function App() {
   const [save, setSave] = useState<PlayerSave>(() => loadSave());
   const [hud, setHud] = useState<LiveHudSnapshot | null>(null);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [host, setHost] = useState<string | null>(null);
   const [audioPrefs, setAudioPrefs] = useState<AudioPrefs>(() => {
     const prefs = loadAudioPrefs();
     sfx.setMuted(prefs.muted);
@@ -55,7 +56,10 @@ export default function App() {
         setSave({ ...nextSave });
         setHasSave(true);
       },
-      onOpenModal: setActiveModal,
+      onOpenModal: (modal, npcId) => {
+        setHost(npcId ?? null);
+        setActiveModal(modal);
+      },
     });
     engineRef.current = engine;
     engine.setScreenShake(screenShake);
@@ -153,7 +157,10 @@ export default function App() {
           hud={hud}
           save={save}
           covered={activeModal !== null}
-          onOpenModal={setActiveModal}
+          onOpenModal={(modal) => {
+            setHost(null);
+            setActiveModal(modal);
+          }}
           onSetWeapon={(w) => engineRef.current?.setWeapon(w)}
           onAttackHeld={(held) => engineRef.current?.setAttackHeld(held)}
           onManualCard={(slot) => engineRef.current?.triggerManualCard(slot)}
@@ -190,7 +197,10 @@ export default function App() {
           maxHp={hud.maxHp}
           onUpdate={handleSaveUpdate}
           onUsePotion={() => engineRef.current?.triggerPotion()}
-          onOpen={setActiveModal}
+          onOpen={(modal) => {
+            setHost(null);
+            setActiveModal(modal);
+          }}
           onClose={() => setActiveModal(null)}
         />
       )}
@@ -217,6 +227,7 @@ export default function App() {
           key={activeModal}
           save={save}
           initialTab={TOWN_TAB[activeModal]}
+          host={host}
           onUpdate={handleSaveUpdate}
           onSleep={() => engineRef.current?.sleepUntilMorning()}
           onClose={() => setActiveModal(null)}

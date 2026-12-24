@@ -1,16 +1,18 @@
-import { useState } from 'react';
+import { CSSProperties, useState } from 'react';
+import cottageUrl from '../assets/sprites/cottage.png';
 import { sfx } from '../game/audio';
 import { localize } from '../game/content';
 import {
   BOSS_MATERIAL_META, CARD_ACTIONS, COOKING_RECIPES, COTTAGE_UPGRADES, CROP_META, CookingRecipe, FISH_META,
   MAX_WEAPON_LEVEL, RELIC_WEAPONS, TIER_META, generateCard, getWeaponDamageBonus, getWeaponUpgradeCost,
 } from '../game/data';
-import { FRUITS, FRUIT_META, readFruits } from '../game/fruit';
+import { FRUITS, FRUIT_META } from '../game/fruit';
 import { getQuestTitle, getWeaponLabel, t } from '../game/i18n';
-import { BossMaterialId, CookingRecipeId, CropId, DailyQuestKind, FishId, FruitId, PlayerSave, RelicWeaponId, WeaponType } from '../game/types';
+import { FoodChoice, takeItem } from '../game/petFood';
+import { BossMaterialId, CookingRecipeId, CropId, DailyQuestKind, FishId, PlayerSave, RelicWeaponId, WeaponType } from '../game/types';
 import { PixelItemIcon, PixelItemKind, WeaponGlyph } from './CardArt';
-import { HudIcon } from './HudIcons';
-import { Panel, Price, Row, Section, useNotice } from './Panel';
+import { Keeper, Needs, Shelf } from './Counter';
+import { Detail, Panel, Price, Section, useNotice } from './Panel';
 
 export type TownTab = 'market' | 'forge' | 'kitchen' | 'home' | 'quests';
 
@@ -22,6 +24,8 @@ export const TOWN_TAB: Record<string, TownTab> = {
 interface TownModalProps {
   save: PlayerSave;
   initialTab?: TownTab;
+  /** The villager being talked to, if any. */
+  host?: string | null;
   onUpdate: (next: PlayerSave) => void;
   onSleep: () => void;
   onClose: () => void;
@@ -38,6 +42,8 @@ const FISHES = Object.keys(FISH_META) as FishId[];
 const RELICS = Object.keys(RELIC_WEAPONS) as RelicWeaponId[];
 const MATERIALS = Object.keys(BOSS_MATERIAL_META) as BossMaterialId[];
 
+const KEEPER: Record<TownTab, string> = { market: 'mina', forge: 'bram', kitchen: 'hana', home: 'otto', quests: 'maple' };
+
 const QUEST_ICON: Record<DailyQuestKind, PixelItemKind | 'sword'> = {
   defeat_monsters: 'sword',
   harvest_crops: 'moon_berry',
@@ -45,12 +51,14 @@ const QUEST_ICON: Record<DailyQuestKind, PixelItemKind | 'sword'> = {
 };
 
 export function TownModal({
-  save, initialTab = 'market', onUpdate, onSleep, onClose, onClaimQuest, onUpgradeWeapon, onCookRecipe, onCraftRelic, onEquipRelic,
+  save, initialTab = 'market', host, onUpdate, onSleep, onClose, onClaimQuest, onUpgradeWeapon, onCookRecipe, onCraftRelic, onEquipRelic,
 }: TownModalProps) {
   const lang = save.language ?? 'en';
   const tr = (en: string, vi: string) => t(lang, en, vi);
   const loc = (text: string) => localize(text, lang);
   const [tab, setTab] = useState<TownTab>(initialTab);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
   const [notice, flash] = useNotice();
   const purse = { gold: save.gold, dust: save.dust };
 
@@ -67,24 +75,19 @@ export function TownModal({
   };
 
   const goods = [
-    ...CROPS.map((id) => ({ id, field: 'harvested' as const, meta: CROP_META[id], qty: save.harvested[id] ?? 0 })),
-    ...FRUITS.map((id) => ({ id, field: 'fruits' as const, meta: FRUIT_META[id], qty: save.fruits?.[id] ?? 0 })),
-    ...FISHES.map((id) => ({ id, field: 'fishCaught' as const, meta: FISH_META[id], qty: save.fishCaught[id] ?? 0 })),
+    ...CROPS.map((id) => ({ food: { kind: 'crop' as const, id }, meta: CROP_META[id], qty: save.harvested[id] ?? 0 })),
+    ...FRUITS.map((id) => ({ food: { kind: 'fruit' as const, id }, meta: FRUIT_META[id], qty: save.fruits?.[id] ?? 0 })),
+    ...FISHES.map((id) => ({ food: { kind: 'fish' as const, id }, meta: FISH_META[id], qty: save.fishCaught[id] ?? 0 })),
   ].filter((g) => g.qty > 0);
-  const worth = (list: typeof goods) => list.reduce((sum, g) => sum + g.qty * g.meta.sellPrice, 0);
+  const good = goods.find((g) => g.food.id === picked) ?? goods[0] ?? null;
+  const worth = goods.reduce((sum, g) => sum + g.qty * g.meta.sellPrice, 0);
 
-  const sell = (list: typeof goods) => {
-    const harvested = { ...save.harvested };
-    const fishCaught = { ...save.fishCaught };
-    const fruits = readFruits(save.fruits);
-    for (const g of list) {
-      if (g.field === 'harvested') harvested[g.id as CropId] = 0;
-      else if (g.field === 'fruits') fruits[g.id as FruitId] = 0;
-      else fishCaught[g.id as FishId] = 0;
-    }
+  const sell = (list: Array<{ food: FoodChoice; meta: { sellPrice: number }; qty: number }>) => {
+    let next = save;
+    for (const g of list) next = { ...next, ...takeItem(next, g.food, g.qty), gold: next.gold + g.meta.sellPrice * g.qty };
     sfx.pickup();
-    onUpdate({ ...save, gold: save.gold + worth(list), harvested, fruits, fishCaught });
-    flash(tr(`+${worth(list)} gold`, `+${worth(list)} vàng`));
+    onUpdate(next);
+    flash(tr(`+${next.gold - save.gold} gold`, `+${next.gold - save.gold} vàng`));
   };
 
   const ingredientsOf = (recipe: CookingRecipe) => [
@@ -113,7 +116,7 @@ export function TownModal({
       buy: () => buy(25, (s) => ({ ...s, potions: s.potions + 2 })),
     },
     {
-      id: 'seed', icon: 'moon_berry', cost: 18,
+      id: 'seed', icon: 'seed_moon_berry', cost: 18,
       name: tr('2 Moon Berry seeds', '2 hạt Dâu Trăng'),
       detail: tr(`You have ${save.seeds.moon_berry ?? 0}`, `Đang có ${save.seeds.moon_berry ?? 0}`),
       buy: () => buy(18, (s) => ({ ...s, seeds: { ...s.seeds, moon_berry: (s.seeds.moon_berry ?? 0) + 2 } })),
@@ -139,113 +142,130 @@ export function TownModal({
         { id: 'quests', label: tr('Quests', 'Nhiệm vụ'), count: readyQuests },
       ]}
       tab={tab}
-      onTab={setTab}
+      onTab={(next) => {
+        setTab(next);
+        setOpen(false);
+      }}
       notice={notice}
+      counter
       onClose={onClose}
     >
+      <Keeper key={tab} id={host && tab === initialTab ? host : KEEPER[tab]} lang={lang} />
+
       {tab === 'market' && (
-        <div className="grid gap-x-10 md:grid-cols-2">
-          <Section title={tr('Buy', 'Mua')}>
-            <ul>
-              {shopItems.map((item) => (
-                <Row key={item.id} icon={<PixelItemIcon kind={item.icon} />} name={item.name} detail={item.detail}>
-                  <button type="button" className="btn" disabled={save.gold < item.cost} onClick={item.buy} aria-label={`${tr('Buy', 'Mua')} ${item.name}`}>
-                    <Price gold={item.cost} have={purse} />
-                  </button>
-                </Row>
-              ))}
-            </ul>
-          </Section>
-          <Section
-            title={tr('Sell', 'Bán')}
-            aside={
-              goods.length > 1 && (
-                <button type="button" className="btn btn-main" onClick={() => sell(goods)}>
-                  {tr('Sell all', 'Bán hết')} <Price gold={worth(goods)} />
-                </button>
-              )
-            }
-          >
-            {goods.length === 0 ? (
-              <p className="text-soft border-t border-[#C9A56B] py-3">
-                {tr('Your bag is empty. Mina buys crops and fish.', 'Túi đang trống. Mina mua nông sản và cá.')}
-              </p>
-            ) : (
-              <ul>
-                {goods.map((g) => (
-                  <Row
-                    key={g.id}
-                    icon={<PixelItemIcon kind={g.id} />}
-                    name={`${loc(g.meta.name)} ×${g.qty}`}
-                    detail={tr(`${g.meta.sellPrice} gold each`, `${g.meta.sellPrice} vàng mỗi cái`)}
-                  >
-                    <button type="button" className="btn" onClick={() => sell([g])} aria-label={`${tr('Sell', 'Bán')} ${loc(g.meta.name)}`}>
-                      <Price gold={worth([g])} />
+        <>
+            <Section title={tr('Buy', 'Mua')}>
+              <div className="note-row" style={{ '--note': '116px' } as CSSProperties}>
+                {shopItems.map((item) => (
+                  <div key={item.id} className="note good">
+                    <span className="good-art"><PixelItemIcon kind={item.icon} /></span>
+                    <b className="leading-tight">{item.name}</b>
+                    <span className="text-soft mb-1 text-[13px]">{item.detail}</span>
+                    <button type="button" className="btn btn-main" disabled={save.gold < item.cost} onClick={item.buy} aria-label={`${tr('Buy', 'Mua')} ${item.name}`}>
+                      <Price gold={item.cost} have={purse} />
                     </button>
-                  </Row>
+                  </div>
                 ))}
-              </ul>
+              </div>
+            </Section>
+        <div className="panel-split">
+          <div className="min-w-0">
+            <Section
+              title={tr('Sell', 'Bán')}
+              aside={
+                goods.length > 1 && (
+                  <button type="button" className="btn" onClick={() => sell(goods)}>
+                    {tr('Sell everything', 'Bán hết túi')} <Price gold={worth} />
+                  </button>
+                )
+              }
+            >
+              <Shelf
+                label={tr('Sell', 'Bán')}
+                items={goods.map((g) => ({ id: g.food.id, icon: g.food.id, name: loc(g.meta.name), qty: g.qty }))}
+                picked={good?.food.id}
+                least={12}
+                onPick={(id) => {
+                  setPicked(id);
+                  setOpen(true);
+                }}
+              />
+            </Section>
+          </div>
+          <Detail open={open && !!good} lang={lang} onClose={() => setOpen(false)}>
+            {good ? (
+              <>
+                <div className="good">
+                  <span className="good-art"><PixelItemIcon kind={good.food.id} /></span>
+                  <h3 className="font-display text-2xl leading-none">{loc(good.meta.name)}</h3>
+                  <p className="text-soft">{tr(`You have ${good.qty}`, `Đang có ${good.qty}`)}</p>
+                </div>
+                <div className="mt-3 grid gap-2">
+                  <button type="button" className="btn btn-main" onClick={() => sell([good])}>
+                    {tr(`Sell all ${good.qty}`, `Bán cả ${good.qty}`)} <Price gold={good.qty * good.meta.sellPrice} />
+                  </button>
+                  {good.qty > 1 && (
+                    <button type="button" className="btn" onClick={() => sell([{ ...good, qty: 1 }])}>
+                      {tr('Sell 1', 'Bán 1')} <Price gold={good.meta.sellPrice} />
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <p>{tr('You have nothing to sell yet. Crops, fruit and fish all fetch gold here.', 'Bạn chưa có gì để bán. Nông sản, trái cây và cá đều bán được ở đây.')}</p>
             )}
-          </Section>
+          </Detail>
         </div>
+        </>
       )}
 
       {tab === 'forge' && (
         <>
           <Section title={tr('Weapons', 'Vũ khí')}>
-            <ul>
+            <div className="note-row">
               {WEAPONS.map((w) => {
                 const level = save.weaponLevels?.[w] ?? 1;
                 const cost = getWeaponUpgradeCost(level);
                 const maxed = level >= MAX_WEAPON_LEVEL;
                 const gain = getWeaponDamageBonus(level + 1) - getWeaponDamageBonus(level);
                 return (
-                  <Row
-                    key={w}
-                    icon={<WeaponGlyph weapon={w} className="h-7 w-7" />}
-                    name={`${getWeaponLabel(w, lang)} Lv.${level}`}
-                    detail={
-                      maxed
-                        ? tr('Highest level', 'Đã đạt cấp tối đa')
-                        : tr(`Next level: +${gain} damage`, `Cấp sau: +${gain} sát thương`)
-                    }
-                  >
-                    {save.weapon !== w && (
+                  <div key={w} className="note good">
+                    <span className="good-art"><WeaponGlyph weapon={w} /></span>
+                    <b>{getWeaponLabel(w, lang)} Lv.{level}</b>
+                    <span className="text-soft mb-2 text-[13px]">
+                      {maxed ? tr('Highest level', 'Đã đạt cấp tối đa') : tr(`Next level: +${gain} damage`, `Cấp sau: +${gain} sát thương`)}
+                    </span>
+                    <div className="mt-auto grid w-full gap-1.5">
+                      {!maxed && (
+                        <button
+                          type="button"
+                          className="btn btn-main"
+                          disabled={save.gold < cost.gold || save.dust < cost.dust}
+                          onClick={() => onUpgradeWeapon(w)}
+                          aria-label={`${tr('Upgrade', 'Nâng cấp')} ${getWeaponLabel(w, lang)}`}
+                        >
+                          {tr('Upgrade', 'Nâng')} <Price gold={cost.gold} dust={cost.dust} have={purse} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn"
+                        disabled={save.weapon === w}
                         onClick={() => {
                           sfx.pickup();
                           onUpdate({ ...save, weapon: w });
                         }}
                       >
-                        {tr('Use', 'Dùng')}
+                        {save.weapon === w ? tr('In hand', 'Đang cầm') : tr('Use', 'Dùng')}
                       </button>
-                    )}
-                    {!maxed && (
-                      <button
-                        type="button"
-                        className="btn btn-main"
-                        disabled={save.gold < cost.gold || save.dust < cost.dust}
-                        onClick={() => onUpgradeWeapon(w)}
-                        aria-label={`${tr('Upgrade', 'Nâng cấp')} ${getWeaponLabel(w, lang)}`}
-                      >
-                        <Price gold={cost.gold} dust={cost.dust} have={purse} />
-                      </button>
-                    )}
-                  </Row>
+                    </div>
+                  </div>
                 );
               })}
-            </ul>
+            </div>
           </Section>
           <Section title={tr('Relic weapons', 'Thần khí')}>
-            <p className="text-soft mb-2 text-sm">
-              {MATERIALS.map((id) => {
-                const m = BOSS_MATERIAL_META[id];
-                return `${tr(m.name, m.nameVi)} ×${save.bossMaterials?.[id] ?? 0} (${loc(m.source)})`;
-              }).join(', ')}
-            </p>
-            <ul>
+            <div className="note-row">
               {RELICS.map((id) => {
                 const relic = RELIC_WEAPONS[id];
                 const unlocked = (save.unlockedRelics ?? []).includes(id);
@@ -253,35 +273,39 @@ export function TownModal({
                 const needs = Object.entries(relic.materials) as Array<[BossMaterialId, number]>;
                 const ready = save.gold >= relic.goldCost && needs.every(([m, n]) => (save.bossMaterials?.[m] ?? 0) >= n);
                 return (
-                  <Row
-                    key={id}
-                    icon={<WeaponGlyph weapon={relic.weapon} className="h-7 w-7" />}
-                    name={tr(relic.name, relic.nameVi)}
-                    detail={
-                      <>
-                        +{relic.dmgBonus} {tr('damage', 'sát thương')}, +{relic.critBonus}% {tr('crit', 'chí mạng')}. {tr(relic.passiveText, relic.passiveTextVi)}.
-                        {!unlocked && (
-                          <span className="block">
-                            {tr('Needs', 'Cần')}{' '}
-                            {needs.map(([m, n]) => `${n} ${tr(BOSS_MATERIAL_META[m].name, BOSS_MATERIAL_META[m].nameVi)}`).join(', ')}
-                          </span>
-                        )}
-                      </>
-                    }
-                  >
-                    {unlocked ? (
-                      <button type="button" className="btn" onClick={() => onEquipRelic(relic.weapon, equipped ? null : id)}>
-                        {equipped ? tr('Take off', 'Tháo') : tr('Equip', 'Trang bị')}
-                      </button>
-                    ) : (
-                      <button type="button" className="btn btn-main" disabled={!ready} onClick={() => onCraftRelic(id)} aria-label={`${tr('Forge', 'Rèn')} ${tr(relic.name, relic.nameVi)}`}>
-                        <Price gold={relic.goldCost} have={purse} />
-                      </button>
-                    )}
-                  </Row>
+                  <div key={id} className="note good">
+                    <span className="good-art"><WeaponGlyph weapon={`relic_${relic.weapon}`} /></span>
+                    <b>{tr(relic.name, relic.nameVi)}</b>
+                    <span className="text-[13px]">+{relic.dmgBonus} {tr('damage', 'sát thương')}, +{relic.critBonus}% {tr('crit', 'chí mạng')}</span>
+                    <span className="text-soft mb-2 text-[13px]">{tr(relic.passiveText, relic.passiveTextVi)}</span>
+                    <div className="mt-auto w-full">
+                      {!unlocked && (
+                        <div className="mb-2 text-left">
+                          <Needs items={needs.map(([m, need]) => ({
+                            id: m, icon: m, need, have: save.bossMaterials?.[m] ?? 0, name: tr(BOSS_MATERIAL_META[m].name, BOSS_MATERIAL_META[m].nameVi),
+                          }))} />
+                        </div>
+                      )}
+                      {unlocked ? (
+                        <button type="button" className="btn w-full" onClick={() => onEquipRelic(relic.weapon, equipped ? null : id)}>
+                          {equipped ? tr('Take off', 'Tháo') : tr('Equip', 'Trang bị')}
+                        </button>
+                      ) : (
+                        <button type="button" className="btn btn-main w-full" disabled={!ready} onClick={() => onCraftRelic(id)} aria-label={`${tr('Forge', 'Rèn')} ${tr(relic.name, relic.nameVi)}`}>
+                          {tr('Forge', 'Rèn')} <Price gold={relic.goldCost} have={purse} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 );
               })}
-            </ul>
+            </div>
+            <p className="text-soft mt-3 text-sm">
+              {MATERIALS.map((id) => {
+                const m = BOSS_MATERIAL_META[id];
+                return tr(`${m.name}: from ${m.source}.`, `${m.nameVi}: hạ ${loc(m.source)}.`);
+              }).join(' ')}
+            </p>
           </Section>
         </>
       )}
@@ -296,73 +320,56 @@ export function TownModal({
                 )
               : tr('One meal works at a time.', 'Mỗi lần chỉ một món có tác dụng.')}
           </p>
-          <ul>
+          <div className="note-row" style={{ '--note': '290px' } as CSSProperties}>
             {COOKING_RECIPES.map((recipe) => {
               const ingredients = ingredientsOf(recipe);
               const ready = ingredients.every((i) => i.have >= i.need);
               return (
-                <Row
-                  key={recipe.id}
-                  icon={<PixelItemIcon kind={ingredients[0].id} />}
-                  name={loc(recipe.name)}
-                  detail={
-                    <>
-                      {loc(recipe.desc)}, {tr(`${recipe.durationSec}s`, `${recipe.durationSec} giây`)}
-                      <span className="mt-1 flex flex-wrap gap-x-3">
-                        {ingredients.map((i) => (
-                          <span key={i.id} className={`inline-flex items-center gap-1 tabular-nums ${i.have < i.need ? 'text-short' : ''}`}>
-                            <PixelItemIcon kind={i.id} className="h-4 w-4" />
-                            {loc(i.name)} {i.have}/{i.need}
-                          </span>
-                        ))}
-                      </span>
-                    </>
-                  }
-                >
-                  <button type="button" className="btn btn-main" disabled={!ready} onClick={() => onCookRecipe(recipe.id)}>
-                    {tr('Cook', 'Nấu')}
-                  </button>
-                </Row>
+                <div key={recipe.id} className="note flex gap-3">
+                  <span className="good-art shrink-0"><PixelItemIcon kind={recipe.id} /></span>
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <b className="leading-tight">{loc(recipe.name)}</b>
+                    <span className="text-soft mb-1.5 text-[13px]">{loc(recipe.desc)}, {tr(`${recipe.durationSec}s`, `${recipe.durationSec} giây`)}</span>
+                    <Needs items={ingredients.map((i) => ({ ...i, icon: i.id, name: loc(i.name) }))} />
+                    <button type="button" className="btn btn-main mt-2" disabled={!ready} onClick={() => onCookRecipe(recipe.id)}>
+                      {tr('Cook', 'Nấu')}
+                    </button>
+                  </div>
+                </div>
               );
             })}
-          </ul>
+          </div>
         </>
       )}
 
       {tab === 'home' && (
-        <>
-          <Section
-            title={tr('Home', 'Nhà')}
-            aside={
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  onSleep();
-                  onClose();
-                }}
-              >
-                {tr('Sleep until morning', 'Ngủ tới sáng')}
-              </button>
-            }
-          >
-            <ul>
-              {COTTAGE_UPGRADES.map((home) => (
-                <Row
-                  key={home.level}
-                  icon={
-                    <span className={home.level > save.cottageLevel ? 'brightness-0 opacity-40' : ''}>
-                      <HudIcon name="house" className="h-7 w-7" />
-                    </span>
-                  }
-                  name={loc(home.name)}
-                  detail={loc(home.bonus)}
-                >
-                  {home.level === save.cottageLevel && <span className="text-sm font-bold">{tr('You live here', 'Đang ở')}</span>}
+        <div className="note-row" style={{ '--note': '290px' } as CSSProperties}>
+          <div className="note good">
+            <img src={cottageUrl} alt="" className="item-art w-[228px] max-w-full" />
+            <h3 className="font-display text-2xl leading-none">{loc(COTTAGE_UPGRADES[save.cottageLevel - 1].name)}</h3>
+            <p className="text-soft mb-3">{loc(COTTAGE_UPGRADES[save.cottageLevel - 1].bonus)}</p>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                onSleep();
+                onClose();
+              }}
+            >
+              {tr('Sleep until morning', 'Ngủ tới sáng')}
+            </button>
+          </div>
+          <ol className="note home-steps">
+            {COTTAGE_UPGRADES.map((home) => (
+              <li key={home.level} className={home.level > save.cottageLevel + 1 ? 'opacity-60' : ''}>
+                <span className="home-step" data-done={home.level <= save.cottageLevel || undefined}>{home.level}</span>
+                <div className="min-w-0 flex-1">
+                  <b>{loc(home.name)}</b>
+                  <p className="text-soft text-[13px]">{loc(home.bonus)}</p>
                   {home === nextHome && (
                     <button
                       type="button"
-                      className="btn btn-main"
+                      className="btn btn-main mt-1.5"
                       disabled={save.gold < home.cost}
                       aria-label={`${tr('Build', 'Xây')} ${loc(home.name)}`}
                       onClick={() => {
@@ -370,49 +377,49 @@ export function TownModal({
                         onUpdate({ ...save, gold: save.gold - home.cost, cottageLevel: home.level });
                       }}
                     >
-                      <Price gold={home.cost} have={purse} />
+                      {tr('Build', 'Xây')} <Price gold={home.cost} have={purse} />
                     </button>
                   )}
-                </Row>
-              ))}
-            </ul>
-          </Section>
-        </>
+                </div>
+                {home.level === save.cottageLevel && <b className="text-sm">{tr('You live here', 'Đang ở')}</b>}
+              </li>
+            ))}
+          </ol>
+        </div>
       )}
 
       {tab === 'quests' && (
-        <Section title={tr(`Day ${save.dayCount}`, `Ngày ${save.dayCount}`)}>
-          <ul>
+        <Section title={tr(`Day ${save.dayCount}`, `Ngày ${save.dayCount}`)} aside={<span className="text-soft text-sm">{tr('New quests every morning', 'Mỗi sáng có việc mới')}</span>}>
+          <div className="note-row">
             {save.dailyQuests.map((q) => {
               const icon = QUEST_ICON[q.kind];
               const done = q.progress >= q.target;
               return (
-                <Row
-                  key={q.id}
-                  icon={icon === 'sword' ? <WeaponGlyph weapon="sword" className="h-7 w-7" /> : <PixelItemIcon kind={icon} />}
-                  name={`${getQuestTitle(q.kind, lang)} ${q.progress}/${q.target}`}
-                  detail={
-                    <span className="mt-0.5 inline-flex items-center gap-2.5">
-                      <Price gold={q.rewardGold} dust={q.rewardDust} />
-                      <span className="inline-flex items-center gap-1 tabular-nums">
-                        <PixelItemIcon kind="heart_orb" className="h-4 w-4" />
-                        {q.rewardOrbs}
-                      </span>
+                <div key={q.id} className="note good">
+                  <span className="good-art">{icon === 'sword' ? <WeaponGlyph weapon="sword" /> : <PixelItemIcon kind={icon} />}</span>
+                  <b>{getQuestTitle(q.kind, lang)}</b>
+                  <div className="hud-bar my-1 h-4 w-full">
+                    <div className="h-full bg-[#7FA848]" style={{ width: `${Math.min(100, (q.progress / q.target) * 100)}%` }} />
+                  </div>
+                  <span className="tabular-nums">{q.progress}/{q.target}</span>
+                  <span className="mb-2 flex flex-wrap items-center justify-center gap-2.5 font-bold">
+                    <Price gold={q.rewardGold} dust={q.rewardDust} />
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <PixelItemIcon kind="heart_orb" className="h-5 w-5" />
+                      {q.rewardOrbs}
                     </span>
-                  }
-                >
+                  </span>
                   {q.claimed ? (
-                    <span className="text-soft text-sm font-bold">{tr('Claimed', 'Đã nhận')}</span>
+                    <span className="text-soft mt-auto min-h-9 font-bold">{tr('Claimed', 'Đã nhận')}</span>
                   ) : (
                     <button type="button" className="btn btn-main" disabled={!done} onClick={() => onClaimQuest(q.id)}>
-                      {tr('Claim', 'Nhận')}
+                      {done ? tr('Claim', 'Nhận') : tr('Not done yet', 'Chưa xong')}
                     </button>
                   )}
-                </Row>
+                </div>
               );
             })}
-          </ul>
-          <p className="text-soft mt-3 text-sm">{tr('New quests arrive every morning.', 'Mỗi sáng có nhiệm vụ mới.')}</p>
+          </div>
         </Section>
       )}
     </Panel>
