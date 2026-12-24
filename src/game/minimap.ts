@@ -15,6 +15,8 @@ export interface MinimapParams {
   viewH: number;
   monsters: ActiveMonster[];
   npcs: Array<{ x: number; y: number }>;
+  /** Where the story goes on. */
+  goal: { x: number; y: number } | null;
 }
 
 const BOSS_COLORS: Record<string, string> = {
@@ -26,7 +28,7 @@ const BOSS_COLORS: Record<string, string> = {
 };
 
 export function drawWorldMinimap(ctx: CanvasRenderingContext2D, params: MinimapParams): void {
-  const { rect, ground, north, px, py, camX, camY, viewW, viewH, monsters, npcs } = params;
+  const { rect, ground, north, px, py, camX, camY, viewW, viewH, monsters, npcs, goal } = params;
   const { x, y, w, h } = rect;
   const scale = w / (WORLD_WIDTH - WORLD_MIN_X);
   const mx = (wx: number) => Math.round(x + (wx - WORLD_MIN_X) * scale);
@@ -58,6 +60,23 @@ export function drawWorldMinimap(ctx: CanvasRenderingContext2D, params: MinimapP
     if (m.boss) {
       dot(m.x, m.y, 6, '#2A170C');
       dot(m.x, m.y, 4, BOSS_COLORS[m.bossId ?? 'forest']);
+    }
+  }
+  if (goal) {
+    // On the rim, pointing outward, while it is off the map
+    const gx = Math.max(x + 7, Math.min(x + w - 7, mx(goal.x)));
+    const gy = Math.max(y + 7, Math.min(y + h - 7, my(goal.y)));
+    const off = Math.abs(gx - mx(goal.x)) + Math.abs(gy - my(goal.y)) > 2;
+    const a = Math.atan2(my(goal.y) - gy, mx(goal.x) - gx);
+    const [dx, dy] = off ? [Math.round(Math.cos(a)), Math.round(Math.sin(a))] : [0, 0];
+    for (const [size, color] of [[9, '#2A170C'], [5, '#FFD166']] as const) {
+      ctx.fillStyle = color;
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillRect(-size / 2, -size / 2, size, size);
+      ctx.restore();
+      if (off) ctx.fillRect(gx + dx * 6 - (size >> 2), gy + dy * 6 - (size >> 2), size >> 1, size >> 1);
     }
   }
   dot(px, py, 6, '#2A170C');

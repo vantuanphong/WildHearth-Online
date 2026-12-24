@@ -7,6 +7,7 @@ import { TUTORIAL } from './tutorial';
 import { LanguageCode, PlayerSave } from './types';
 import { ROPE_KINDS } from './ropes';
 import { TROUGH_ROOM, readBox } from './petWork';
+import { readStory } from './story';
 import { TEAM_SIZE, TRAITS, pickActive, sizeFromUid, traitsFromUid } from './pets';
 
 const STORAGE_KEY = 'wildhearth_online_save_v1';
@@ -161,6 +162,7 @@ export function parseSave(raw: string): PlayerSave | null {
       wool: count(parsed.wool),
       saddle: parsed.saddle === true,
       lessons: readLessons(parsed.lessons),
+      story: readStory(parsed.story),
       practice: readPractice(parsed.practice),
       baitBox: parsed.baitBox === true,
       camps: Array.isArray(parsed.camps) ? parsed.camps.filter((id) => typeof id === 'string') : [],

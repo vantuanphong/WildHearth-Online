@@ -120,6 +120,12 @@ export type FishId =
   | 'river_goby' | 'stone_crab' | 'river_pike' | 'red_salmon' | 'falls_arowana';
 
 /** What the farm hands put aside until the player opens the chest. */
+/** Which step of the main story comes next, and how much of it is done. */
+export interface StoryState {
+  step: number;
+  count: number;
+}
+
 export interface FarmBox {
   crops: Partial<Record<CropId, number>>;
   fruits: Partial<Record<FruitId, number>>;
@@ -217,6 +223,7 @@ export interface PlayerSave {
   camps?: string[];
   /** How far the hero is with each water teacher, and seconds spent practising what they taught. */
   lessons?: Partial<Record<WaterSkill, number>>;
+  story?: StoryState;
   practice?: Partial<Record<WaterSkill, number>>;
   /** Carrying Finn's bait box. */
   baitBox?: boolean;
@@ -319,6 +326,8 @@ export interface LiveHudSnapshot {
   lessons: string[];
   /** Nothing but the view is wanted now. */
   quiet: boolean;
+  /** Told at the foot of the screen while something happens. */
+  caption: string | null;
   /** The worn-out or tied monster in reach, and what it would be fed next. */
   tame: { name: string; tied: boolean; opening: boolean; food: { id: FoodId; count: number; liked: boolean } | null; choices: number; ropes: number; } | null;
   tutorial: TutorialStep | null;

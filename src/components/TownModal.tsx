@@ -15,6 +15,7 @@ import { getFriendPrice, isClose } from '../game/friends';
 import { ROPES, ROPE_NOTES, ROPE_RECIPES, canMakeRope, countRopes, listNeeds, makeRope } from '../game/ropes';
 import { WOOL_PRICE } from '../game/petWork';
 import { getThingName } from '../game/things';
+import { CHAPTERS, getStoryLine, getStoryStep } from '../game/story';
 import { BossMaterialId, CookingRecipeId, CropId, DailyQuestKind, FishId, PlayerSave, RelicWeaponId, WeaponType } from '../game/types';
 import { SADDLE } from '../game/riding';
 import { TOWN_NPCS, WorldNpc } from '../game/village';
@@ -516,6 +517,20 @@ export function TownModal({
       )}
 
       {tab === 'quests' && (
+        <>
+        <Section title={tr('The hearth', 'Chuyện bếp lửa')}>
+          <ol className="grid gap-2">
+            {CHAPTERS.slice(0, (getStoryStep(save)?.chapter ?? CHAPTERS.length - 1) + 1).map((c, i) => {
+              const now = getStoryStep(save)?.chapter === i;
+              return (
+                <li key={c.name[0]} className={`note ${now ? '' : 'opacity-75'}`}>
+                  <b className="block">{tr(`Chapter ${i + 1}: ${c.name[0]}`, `Chương ${i + 1}: ${c.name[1]}`)}</b>
+                  {now ? getStoryLine(save, lang === 'vi') : tr(...c.told)}
+                </li>
+              );
+            })}
+          </ol>
+        </Section>
         <Section title={tr(`Day ${save.dayCount}`, `Ngày ${save.dayCount}`)} aside={<span className="text-soft text-sm">{tr('New quests every morning', 'Mỗi sáng có việc mới')}</span>}>
           <div className="note-row">
             {save.dailyQuests.map((q) => {
@@ -548,6 +563,7 @@ export function TownModal({
             })}
           </div>
         </Section>
+        </>
       )}
     </Panel>
   );

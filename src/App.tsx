@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BagModal } from './components/BagModal';
 import { ComboDeckModal } from './components/ComboDeckModal';
 import { LessonModal } from './components/LessonModal';
+import { StoryModal } from './components/StoryModal';
 import { GiftModal } from './components/GiftModal';
 import { HeroProfileModal } from './components/HeroProfileModal';
 import { HudOverlay } from './components/HudOverlay';
@@ -29,7 +30,7 @@ import {
 } from './game/storage';
 import { LanguageCode, LiveHudSnapshot, PlayerSave } from './game/types';
 
-type ActiveModal = null | 'bag' | 'deck' | 'pets' | 'shop' | 'forge' | 'kitchen' | 'home' | 'profile' | 'settings' | 'quests' | 'map' | 'tv' | 'gift' | 'lesson';
+type ActiveModal = null | 'bag' | 'deck' | 'pets' | 'shop' | 'forge' | 'kitchen' | 'home' | 'profile' | 'settings' | 'quests' | 'map' | 'tv' | 'gift' | 'lesson' | 'story';
 
 export default function App() {
   const [screen, setScreen] = useState<'title' | 'playing'>('title');
@@ -251,6 +252,21 @@ export default function App() {
           teacher={host}
           onUpdate={handleSaveUpdate}
           onShop={() => setActiveModal('shop')}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal === 'story' && (
+        <StoryModal
+          save={save}
+          onAnswer={() => {
+            setActiveModal(null);
+            engineRef.current?.answerStory();
+          }}
+          onService={(service, who) => {
+            setHost(who);
+            setActiveModal(service as ActiveModal);
+          }}
           onClose={() => setActiveModal(null)}
         />
       )}

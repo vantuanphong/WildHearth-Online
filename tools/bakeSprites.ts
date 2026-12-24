@@ -4,7 +4,7 @@
 import type { DrawnPlantKey, FarmSpriteKey, FurnitureSpriteKey, LoadedSpriteKey, LoadedTileKey } from '../src/game/assetLoader';
 
 // tools/cut_poses.py makes the monsters' poses (and their standing pictures, now cut at the same scale), and cut_plants.py the plants that bear fruit.
-const ASSET_CONFIG: Record<Exclude<LoadedSpriteKey, 'golem' | 'slime' | 'fox' | 'mushroom' | 'sheep' | 'otter' | 'goat' | 'hawk' | DrawnPlantKey | FurnitureSpriteKey | FarmSpriteKey>, { url: string; maxDim: number }> = {
+const ASSET_CONFIG: Record<Exclude<LoadedSpriteKey, 'golem' | 'slime' | 'fox' | 'mushroom' | 'sheep' | 'otter' | 'goat' | 'hawk' | 'hearth' | DrawnPlantKey | FurnitureSpriteKey | FarmSpriteKey>, { url: string; maxDim: number }> = {
   hero: { url: '/src/assets/images/sprite_hero_rpg_1797710119280.jpg', maxDim: 84 },
   heroWalk: { url: '/src/assets/images/sprite_hero_walk_1797780070104.jpg', maxDim: 84 },
   heroAttack: { url: '/src/assets/images/sprite_hero_attack_1797780067991.jpg', maxDim: 88 },

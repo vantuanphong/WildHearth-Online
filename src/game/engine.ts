@@ -134,7 +134,10 @@ import { drawBaitBox, drawBuoy, drawShower } from './lessonScene';
 import { hash2 } from './noise';
 import { POINTS_PER_LEVEL, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getStatBonus } from './stats';
 import { FENCES_H, FENCES_V, getStructureCasters, getStructures } from './structures';
-import { SCENERY, drawFlame, drawProp, getCrystalImage, getPropImage } from './scenery';
+import {
+  FEAST, FEAST_LINE, HEARTH, CHAPTERS, advanceStory, getHearthLevel, getReward, getStory, getStoryLine, getStoryPlace, getStoryStep,
+} from './story';
+import { SCENERY, drawFlame, drawHearthFire, drawProp, getCrystalImage, getPropImage } from './scenery';
 import { drawCloudShadows, drawWeather } from './weather';
 
 /** Ground areas are seen at an angle: their height on screen relative to their width. */
@@ -1373,7 +1376,16 @@ export class WildHearthEngine {
   }
 
   public triggerInteract() {
+    if (this.feast) {
+      // On to the next line
+      if (this.feast.t % FEAST_LINE > 0.5) this.updateFeast(FEAST_LINE - (this.feast.t % FEAST_LINE) + 0.01);
+      return;
+    }
     if (this.standUp()) return;
+    if (this.getStoryNow()?.kind === 'hearth' && this.isByHearth()) {
+      this.callbacks.onOpenModal('story');
+      return;
+    }
     if (this.canLookOut()) {
       this.sitDown();
       return;
@@ -1512,6 +1524,8 @@ export class WildHearthEngine {
       this.pushLight(camp.x, camp.y - 10, 220, '#FFB059', 0.9, 1);
       for (let i = 0; i < 18; i += 1) this.spawnParticle(camp.x, camp.y - 8, (Math.random() - 0.5) * 70, -50 - Math.random() * 80, i % 2 ? '#FFD873' : '#F58A2E', 4, 0.9, 'circle', { glow: true });
       this.showToast(this.tr(`${camp.name[0]} is lit. You can come back here from the map (M).`, `Đã nhóm lửa ${camp.name[1]}. Từ giờ mở bản đồ (M) là về đây được.`), 'gold');
+      const told = this.getStoryNow();
+      if (told?.kind === 'camp' && told.camp === camp.id) this.moveStory();
     } else {
       this.save.hp = this.getEffectiveMaxHp();
       this.stamina = getHeroMaxStamina(this.save);
@@ -1694,9 +1708,136 @@ export class WildHearthEngine {
     this.npcSpeech[npc.id] = { text: this.tr(en, vi), timer: 3.8 };
   }
 
+  /** The main story waits until the first five minutes are over. */
+  private getStoryNow() {
+    return getTutorialStep(this.save.tutorial) ? null : getStoryStep(this.save);
+  }
+
+  private isStoryWith(npcId: string): boolean {
+    const step = this.getStoryNow();
+    return step?.kind === 'talk' && step.who === npcId;
+  }
+
+  private isByHearth(reach = 98): boolean {
+    return !this.indoors && Math.hypot(this.px - HEARTH.x, (this.py - HEARTH.y) / 0.8) < reach;
+  }
+
+  private getStoryGoal(): { x: number; y: number } | null {
+    if (!this.getStoryNow()) return null;
+    const place = getStoryPlace(this.save);
+    return place && 'who' in place ? this.npcs.find((n) => n.id === place.who) ?? null : place;
+  }
+
+  /** The answer given in the story window. */
+  public answerStory() {
+    const step = this.getStoryNow();
+    if (step?.kind !== 'talk' && step?.kind !== 'hearth') return;
+    const last = getHearthLevel(this.save);
+    this.moveStory();
+    if (getHearthLevel(this.save) > last) {
+      sfx.levelUp();
+      this.pushLight(HEARTH.x, HEARTH.y - 20, 320, '#FFB059', 1, 1.2);
+      this.triggerShake(3, 0.3);
+    }
+    if (getHearthLevel(this.save) === 4) this.beginFeast();
+  }
+
+  private moveStory(word?: [string, string]) {
+    const { save, ended, skipped } = advanceStory(this.save);
+    this.save = save;
+    if (ended !== null) {
+      const { gold, dust, card } = getReward(ended);
+      this.showToast(this.tr(
+        `Chapter ${ended + 1} done: ${CHAPTERS[ended].name[0]}. ${gold} gold, ${dust} dust and ${card === 'legend' ? 'a legendary' : 'an epic'} card`,
+        `Xong chương ${ended + 1}: ${CHAPTERS[ended].name[1]}. Nhận ${gold} vàng, ${dust} bụi và 1 thẻ ${card === 'legend' ? 'huyền thoại' : 'sử thi'}`
+      ), 'gold');
+    } else if (skipped ?? word) this.showToast(this.tr(...(skipped ?? word)!), 'gold');
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  /** One more of what the story asks for. */
+  private countForStory(kind: 'embers' | 'ice_fish') {
+    const step = this.getStoryNow();
+    if (step?.kind !== kind) return;
+    const { count, step: at } = getStory(this.save);
+    this.save.story = { step: at, count: count + 1 };
+    if (count + 1 < step.need) {
+      this.callbacks.onSaveChange({ ...this.save });
+      return;
+    }
+    this.moveStory(kind === 'embers' ? ['That is enough coals. Bram is waiting.', 'Đủ than rồi. Bram đang đợi đó.'] : ['Its scales shine in a strange way. Show it to Iris.', 'Vảy con này sáng lạ lắm. Đem cho Iris xem.']);
+  }
+
+  /** The night the fire is woken: everybody stands round it until the last line is told. */
+  private feast: { t: number; before: Array<Pick<Villager, 'id' | 'x' | 'y' | 'asleep' | 'wayHome' | 'walking'>> } | null = null;
+
+  private beginFeast() {
+    this.dismount();
+    this.feast = { t: 0, before: this.npcs.map(({ id, x, y, asleep, wayHome, walking }) => ({ id, x, y, asleep, wayHome, walking })) };
+    this.save.timeOfDay = 0.86;
+    // Not tonight
+    this.nightMiniBossSpawnedNight = this.save.dayCount;
+    this.doorFade = 1;
+    this.toast = null;
+    this.npcSpeech = {};
+    this.npcs.forEach((npc, i) => {
+      // An open place at the front, where you stand
+      const a = Math.PI * (0.72 + (i / (this.npcs.length - 1)) * 1.56);
+      npc.asleep = false;
+      npc.walking = false;
+      npc.facingLeft = Math.cos(a) > 0;
+      npc.x = HEARTH.x + Math.cos(a) * (i % 2 ? 128 : 104);
+      npc.y = HEARTH.y + 10 + Math.sin(a) * (i % 2 ? 82 : 62);
+    });
+    this.px = HEARTH.x + 6;
+    this.py = HEARTH.y + 84;
+    this.pFacing = -Math.PI / 2;
+    this.petX = this.px - 38;
+    this.petY = this.py + 4;
+    this.pMoveAmp = 0;
+    this.snapCamera();
+    this.pushHud();
+  }
+
+  private updateFeast(dt: number) {
+    const feast = this.feast!;
+    const line = Math.floor(feast.t / FEAST_LINE);
+    feast.t += dt;
+    this.doorFade = Math.max(0, this.doorFade - dt * 0.9);
+    if (Math.floor(feast.t / FEAST_LINE) === line) return;
+    if (line === 0) {
+      sfx.levelUp();
+      this.triggerShake(6, 0.5);
+      this.pushLight(HEARTH.x, HEARTH.y - 40, 620, '#FFB059', 1, 2.4);
+    }
+    if (line + 1 >= FEAST.length) this.endFeast();
+    this.pushHud();
+  }
+
+  private endFeast() {
+    for (const was of this.feast!.before) Object.assign(this.npcs.find((n) => n.id === was.id)!, was);
+    this.feast = null;
+    this.settleNpcs();
+    this.doorFade = 1;
+    const { gold, dust } = getReward(3);
+    this.showToast(this.tr(`Keeper of the Hearth. ${gold} gold, ${dust} dust and a legendary card`, `Bạn là Người Giữ Lửa. Nhận ${gold} vàng, ${dust} bụi và 1 thẻ huyền thoại`), 'gold');
+    this.callbacks.onSaveChange({ ...this.save });
+  }
+
+  private getFlare(): number {
+    if (!this.feast) return 0;
+    const t = this.feast.t - FEAST_LINE;
+    return t < 0 ? 0 : Math.min(1, t * 1.6) * (0.45 + 0.55 * Math.exp(-Math.max(0, t - 2.5) * 0.35));
+  }
+
   private talkTo(npc: Villager) {
     if (npc.id === 'mina') this.finishStep('sell');
     if (npc.id === 'maple') this.finishStep('elder');
+    if (this.isStoryWith(npc.id)) {
+      this.callbacks.onOpenModal('story', npc.id);
+      return;
+    }
     const taught = TEACHERS[npc.id];
     if (taught && !knows(this.save, taught)) {
       this.callbacks.onOpenModal('lesson', npc.id);
@@ -2070,6 +2211,9 @@ export class WildHearthEngine {
     if (here === 'breath') return this.tr('Hold your breath', 'Tập nín thở');
     if (here === 'balance') return this.tr('Stand under the falls', 'Đứng dưới thác');
     if (here === 'hop') return this.tr('Jump the stones', 'Nhảy qua đá');
+    if (this.feast) return this.tr('Go on', 'Tiếp');
+    const told = this.getStoryNow();
+    if (told?.kind === 'hearth' && this.isByHearth()) return this.tr(...told.hint);
     if (this.vista) return this.tr('Get up', 'Đứng dậy');
     if (this.canLookOut()) return this.tr('Sit and look at the view', 'Ngồi ngắm cảnh');
     return this.isByBaitBox() ? this.tr('Pick up the bait box', 'Nhặt hộp mồi') : null;
@@ -2319,6 +2463,7 @@ export class WildHearthEngine {
     if (pet) pet.bond = Math.min(100, pet.bond + (clean ? 7 : 4));
     this.heroEmote = { glyph: '★', color: '#FFE066', life: 1.3, maxLife: 1.3 };
     this.advanceQuest('catch_fish', 1);
+    if (fish.place === 'spring') this.countForStory('ice_fish');
     sfx.catchSuccess();
     const name = localize(fish.name, this.save.language);
     this.spawnText(this.px, this.py - 28, `${name} ${cm} cm`, clean ? '#FFD166' : fish.color, true);
@@ -3886,9 +4031,12 @@ export class WildHearthEngine {
       const bIdx = this.monsters.indexOf(m);
       if (bIdx >= 0) this.monsters.splice(bIdx, 1);
       this.dismissHelpers(m);
+      const told = this.getStoryNow();
+      if (told?.kind === 'boss' && told.boss === m.bossId) this.moveStory(told.got);
       this.callbacks.onSaveChange({ ...this.save });
       return;
     }
+    if (m.variant === 'ember') this.countForStory('embers');
     this.gainXp(Math.round(meta.xp * levelXp(m.level, this.save.level) * (m.elite ? 1.8 : 1)));
     const luckyCard = this.getEquippedPassiveCard('pas_lucky_harvest');
     const luckyMul = luckyCard ? 1 + Math.min(0.4, 0.18 * this.getPassiveScale(luckyCard)) : 1.0;
@@ -5213,6 +5361,7 @@ export class WildHearthEngine {
     // Circle colliders: fountain, well, tree trunks
     pushCircle(372, 366, 36);
     pushCircle(558, 752, 24);
+    pushCircle(HEARTH.x, HEARTH.y + 2, 40);
     for (const [fx, fy, fr] of FARM_SOLIDS) pushCircle(fx, fy, fr);
     for (const t of TREES) {
       pushCircle(t.x, t.y + 4, 13);
@@ -5511,6 +5660,10 @@ export class WildHearthEngine {
 
     if (this.indoors) {
       this.updateIndoors(dt, this.indoors);
+      return;
+    }
+    if (this.feast) {
+      this.updateFeast(dt);
       return;
     }
     if (this.vista) {
@@ -5939,6 +6092,8 @@ export class WildHearthEngine {
     setRubbleCleared(Boolean(this.save.openings?.includes('rubble')));
     this.updateSwim(dt);
     this.updateGust(dt);
+    // The better the fire burns, the more good it does to stand by it
+    if (this.isByHearth(120) && !this.getPrey(260).length) this.save.hp = Math.min(this.getEffectiveMaxHp(), this.save.hp + this.getEffectiveMaxHp() * 0.012 * getHearthLevel(this.save) * dt);
     this.waterRings = this.waterRings.filter((r) => (r.life -= dt * 1.3) > 0);
     // Resolve smooth solid collisions & clamp player within world bounds (including west Sunset Beach & pier)
     const pCol = this.resolveWorldCollisions(this.px, this.py, 15, false);
@@ -6905,8 +7060,9 @@ export class WildHearthEngine {
       giftTo: (!this.drill && this.getGiftTarget()?.name) || null,
       tame: this.getTameHud(),
       swimming: this.swimming,
-      quiet: this.vista !== null,
-      lessons: getLessonLines(this.save, curLang, this.floatsPassed.size),
+      quiet: this.vista !== null || this.feast !== null,
+      caption: this.feast ? this.tr(...FEAST[Math.min(FEAST.length - 1, Math.floor(this.feast.t / FEAST_LINE))]) : null,
+      lessons: [getStoryLine(this.save, curLang === 'vi'), ...getLessonLines(this.save, curLang, this.floatsPassed.size)].filter((l): l is string => l !== null),
       ride: this.riding ? 'down' : !this.indoors && this.getActivePet() && !whyNotRide(this.save, this.getActivePet()!) ? 'up' : null,
       orbKind: getRopeInHand(this.save),
       heartOrbs: countRopes(this.save, getRopeInHand(this.save)),
@@ -7964,6 +8120,7 @@ export class WildHearthEngine {
     if (getLessonStep(this.save, 'swim') === 3) {
       BUOYS.forEach((b, i) => renderList.push({ y: b.y, draw: () => drawBuoy(ctx, b.x, b.y, this.elapsed + i, this.floatsPassed.has(i)) }));
     }
+    if (isVisible(HEARTH.x, HEARTH.y)) renderList.push({ y: HEARTH.y + 14, draw: () => this.drawHearth(ctx) });
     if (isVisible(LOOKOUT.x, LOOKOUT.y)) {
       const bench = getLoadedSprite('bench');
       if (bench) {
@@ -8169,12 +8326,14 @@ export class WildHearthEngine {
 
     this.drawFades(ctx, vw, vh);
 
+    if (this.feast) return;
     // Cozy wooden-framed corner minimap (delegated to ./minimap)
     drawWorldMinimap(ctx, {
       rect: getMinimapRect(vw, this.touchLayout),
       ground: this.minimapGround,
       north: this.py < 420 ? getNorthOverview() : null,
       npcs: this.npcsOutside,
+      goal: this.getStoryGoal(),
       px: this.px,
       py: this.py,
       camX: this.camX,
@@ -8183,6 +8342,31 @@ export class WildHearthEngine {
       viewH,
       monsters: this.monsters,
     });
+  }
+
+  private drawDueMark(ctx: CanvasRenderingContext2D, x: number, y: number) {
+    const by = Math.round(y + Math.sin(this.elapsed * 3.4) * 2);
+    ctx.fillStyle = '#2A170C';
+    ctx.fillRect(x - 4, by - 2, 8, 20);
+    ctx.fillStyle = '#FFD166';
+    ctx.fillRect(x - 2, by, 4, 9);
+    ctx.fillRect(x - 2, by + 12, 4, 4);
+  }
+
+  private drawHearth(ctx: CanvasRenderingContext2D) {
+    const sprite = getLoadedSprite('hearth');
+    if (!sprite) return;
+    const w = 104;
+    const h = Math.round((sprite.height / sprite.width) * w);
+    ctx.fillStyle = 'rgba(20, 26, 20, 0.3)';
+    ctx.beginPath();
+    ctx.ellipse(HEARTH.x, HEARTH.y + 12, w * 0.52, 20, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.drawImage(sprite, HEARTH.x - w / 2, HEARTH.y + 28 - h, w, h);
+    // Dark for a breath, then higher than the roofs
+    const waking = this.feast && this.feast.t < FEAST_LINE;
+    drawHearthFire(ctx, HEARTH.x, HEARTH.y + 2, this.elapsed, waking ? 0 : getHearthLevel(this.save), this.getFlare());
+    if (this.getStoryNow()?.kind === 'hearth') this.drawDueMark(ctx, HEARTH.x, HEARTH.y - 82);
   }
 
   private drawFades(ctx: CanvasRenderingContext2D, vw: number, vh: number) {
@@ -8450,6 +8634,7 @@ export class WildHearthEngine {
     lights.push({ x: 136, y: 706, radius: 170, color: '#FFA24D', power: 0.9 * flicker(3) });
     for (const h of HOUSES) lights.push({ x: h.x, y: h.y - 14, radius: 150, color: '#FFA24D', power: 0.66 });
     for (const stall of VILLAGE_STALLS) lights.push({ x: stall.x, y: stall.y - 20, radius: 110, color: '#FFB765', power: 0.55 });
+    lights.push({ x: HEARTH.x, y: HEARTH.y - 16, radius: this.feast && this.feast.t < FEAST_LINE ? 54 : 84 + getHearthLevel(this.save) * 20 + this.getFlare() * 190, color: '#FF9440', power: flicker(7) * 0.85 });
     for (const c of CAMPS) if (this.save.camps?.includes(c.id)) lights.push({ x: c.x, y: c.y - 12, radius: 230, color: '#FF9440', power: flicker(c.y) });
     lights.push({ x: BEACH_BONFIRE.x, y: BEACH_BONFIRE.y - 8, radius: 210, color: '#FF8A3C', power: flicker(1) });
     // A little lantern light around the hero, so nobody walks blind
@@ -8480,6 +8665,11 @@ export class WildHearthEngine {
     for (const dl of this.dynamicLights) {
       const fade = Math.max(0, dl.life / dl.maxLife);
       lights.push({ x: dl.x, y: dl.y, radius: dl.radius * 1.3, color: dl.color, power: Math.min(1, dl.intensity * fade * 1.8), constant: true });
+    }
+    if (this.feast) {
+      // The village has put its own lamps out for this
+      const dim = this.feast.t < FEAST_LINE ? 0.1 : 0.22;
+      for (const l of lights) if (l.x !== HEARTH.x || l.y !== HEARTH.y - 16) l.power *= dim;
     }
     return lights;
   }
@@ -9154,14 +9344,8 @@ export class WildHearthEngine {
     }
 
     const speech = this.npcSpeech[npc.id];
-    if (!speech && isLessonDue(this.save, npc.id)) {
-      const by = y - height - (near ? 24 : 6) + Math.round(Math.sin(this.elapsed * 3.4) * 2);
-      ctx.fillStyle = '#2A170C';
-      ctx.fillRect(x - 4, by - 2, 8, 20);
-      ctx.fillStyle = '#FFD166';
-      ctx.fillRect(x - 2, by, 4, 9);
-      ctx.fillRect(x - 2, by + 12, 4, 4);
-    }
+    if (!speech && !this.feast && (this.isStoryWith(npc.id) || isLessonDue(this.save, npc.id))) this.drawDueMark(ctx, x, y - height - (near ? 24 : 6));
+    if (this.feast) return;
     if (!speech && !near) return;
     const text = speech ? speech.text : npc.name;
     ctx.save();

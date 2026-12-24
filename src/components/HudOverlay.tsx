@@ -567,6 +567,12 @@ export function HudOverlay({
         </div>
       </div>
 
+      {hud.caption && (
+        <p key={hud.caption} role="status" className="hud-note hud-caption absolute bottom-[22%] left-1/2 w-max max-w-[min(88vw,620px)] -translate-x-1/2 text-center">
+          {hud.caption}
+        </p>
+      )}
+
       {hud.hitCombo >= 3 && (
         <p className="hud-outline absolute top-[42%] right-4 text-right leading-none font-bold">
           <span key={hud.hitCombo} className="rpg-pop inline-block text-4xl tabular-nums">

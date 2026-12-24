@@ -42,6 +42,7 @@ export type LoadedSpriteKey =
   | 'slime'
   | 'fox'
   | 'fountain'
+  | 'hearth'
   | 'stall'
   | 'greenhouse'
   | 'merchant'

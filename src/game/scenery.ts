@@ -247,6 +247,36 @@ export function drawProp(ctx: CanvasRenderingContext2D, image: HTMLCanvasElement
 }
 
 /** Chunky flame, redrawn a dozen times a second like a sprite animation. */
+/** The village fire: `level` from 0, coals and a few licks, to 4; `flare` is for the night it is woken. */
+export function drawHearthFire(ctx: CanvasRenderingContext2D, x: number, y: number, elapsed: number, level: number, flare = 0) {
+  // With three stones and no wind it keeps losing its breath
+  const breath = level === 3 ? 0.55 + noise(elapsed * 26, 3) * 0.6 : 1;
+  const half = [7, 13, 18, 22, 24][level] + flare * 10;
+  const tall = ([9, 26, 42, 58, 66][level] + flare * 120) * breath;
+  const lean = level === 3 ? (noise(elapsed * 18, 90) - 0.5) * 30 : Math.sin(elapsed * 1.7) * 3;
+  const layers: Array<[string, number, number]> = [['#B8321A', 1, 1], ['#E8602A', 0.82, 0.84], ['#FFA63F', 0.6, 0.62], ['#FFE08A', 0.36, 0.36]];
+  layers.forEach(([color, wide, high], k) => {
+    ctx.fillStyle = color;
+    for (let row = 0; row < tall * high; row += 3) {
+      const up = row / (tall * high);
+      const edge = half * wide * (1 - up) ** 0.62 * (0.8 + noise(row * 3 + k * 40, elapsed * 210 - row * 2.6) * 0.55);
+      const sway = lean * up * up + (noise(row * 2.2, elapsed * 130 - row * 2) - 0.5) * 12 * up;
+      const x0 = Math.round((x + sway - edge) / 3) * 3;
+      const w = Math.max(3, Math.round((edge * 2) / 3) * 3);
+      ctx.fillRect(x0, Math.round(y - row), w, 3);
+    }
+  });
+  const sparks = 3 + level * 2 + Math.round(flare * 40);
+  for (let i = 0; i < sparks; i += 1) {
+    const t = (elapsed * (0.32 + hash2(i, 70) * 0.4) + hash2(i, 71)) % 1;
+    const reach = tall * 1.1 + 24 + flare * 90;
+    ctx.globalAlpha = 1 - t;
+    ctx.fillStyle = i % 3 ? '#FFB648' : '#FFE9A8';
+    ctx.fillRect(Math.round(x + (hash2(i, 72) - 0.5) * half * 2.4 + Math.sin(t * 6 + i) * (6 + flare * 26)), Math.round(y - t * reach), i % 4 ? 2 : 3, i % 4 ? 2 : 3);
+  }
+  ctx.globalAlpha = 1;
+}
+
 export function drawFlame(ctx: CanvasRenderingContext2D, x: number, y: number, elapsed: number, size = 1) {
   const frame = Math.floor(elapsed * 11 + x);
   const layers: Array<[string, number, number]> = [['#D9481F', 7, 13], ['#F58A2E', 5, 9], ['#FFD873', 3, 5]];
