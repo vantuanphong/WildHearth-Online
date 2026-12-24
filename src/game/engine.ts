@@ -8263,17 +8263,6 @@ export class WildHearthEngine {
             }
             ctx.drawImage(cottageSprite, dx, dy, cottageW, cottageH);
             drawSnowCap(ctx, cottageSprite, dx, dy, cottageW, cottageH, snow, 0.56);
-            // Cozy level badge plaque above cottage roof
-            if (this.save.cottageLevel >= 2) {
-              ctx.fillStyle = '#2A170C';
-              ctx.fillRect(cottageX - 24, dy - 12, 48, 14);
-              ctx.fillStyle = '#E5B44C';
-              ctx.fillRect(cottageX - 24, dy - 12, 48, 1.5);
-              ctx.font = '13px "VT323", monospace';
-              ctx.textAlign = 'center';
-              ctx.fillStyle = '#FFE082';
-              ctx.fillText(`Home Lv.${this.save.cottageLevel}`, cottageX, dy - 2);
-            }
           } else {
             drawCottagePixel(ctx, cottageX, cottageY, this.save.cottageLevel, evening);
           }

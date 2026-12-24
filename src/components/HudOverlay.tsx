@@ -455,7 +455,7 @@ export function HudOverlay({
         </div>
 
         {hud.tutorial && (
-          <div className={`border-l-[3px] border-[#C78E59] bg-[#2A1A12]/75 px-2 py-1 ${touch ? 'mt-1 w-[160px]' : 'mt-3 w-[260px]'}`}>
+          <div className="hud-tasks">
             <p key={hud.tutorial} className={`hud-outline rpg-pop leading-snug font-bold text-[#FFE082] ${touch ? 'text-[13px]' : 'text-[15px]'}`}>
               {getTutorialText(hud.tutorial, touch, lang)}
             </p>
@@ -468,13 +468,9 @@ export function HudOverlay({
             </button>
           </div>
         )}
-        {!hud.tutorial && hud.lessons.length > 0 && (
-          <ul className={`hud-outline pl-1 text-[13px] font-semibold tabular-nums text-[#FFE082] ${touch ? 'mt-1 w-[150px]' : 'mt-3 space-y-0.5'}`}>
-            {hud.lessons.map((line) => <li key={line}>{line}</li>)}
-          </ul>
-        )}
-        {!hud.tutorial && openQuests.length > 0 && (
-          <ul className={`hud-outline pl-1 text-[13px] font-semibold tabular-nums ${touch ? 'mt-1 w-[136px]' : 'mt-3 space-y-0.5'}`}>
+        {!hud.tutorial && hud.lessons.length + openQuests.length > 0 && (
+          <ul className="hud-tasks tabular-nums">
+            {hud.lessons.map((line) => <li key={line} className="text-[#FFE082]">{line}</li>)}
             {openQuests.map((q) => {
               const done = q.progress >= q.target;
               const title = getQuestTitle(q.kind, lang);
@@ -489,7 +485,7 @@ export function HudOverlay({
                     <button
                       type="button"
                       onClick={() => (done ? onClaimQuest(q.id) : onOpenModal('quests'))}
-                      className={`hud-outline pointer-events-auto text-left hover:text-white ${touch ? 'min-h-11' : ''} ${
+                      className={`pointer-events-auto text-left hover:text-white ${touch ? 'min-h-11' : ''} ${
                         done ? 'text-[#FFE082] underline underline-offset-2' : ''
                       }`}
                     >
