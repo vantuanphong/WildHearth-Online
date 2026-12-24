@@ -1,10 +1,11 @@
-import { ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ensureSpritesLoaded, getLoadedSprite, subscribeSpritesLoaded } from '../game/assetLoader';
+import { ReactNode, useEffect, useState, useSyncExternalStore } from 'react';
+import { localize } from '../game/content';
 import { CARD_ACTIONS, PASSIVE_SKILLS, TIER_META, isPassiveCardAction } from '../game/data';
 import { getDayPhaseLabel, getQuestTitle, getWeaponLabel, getWeatherLabel, getZoneLabel, t } from '../game/i18n';
 import { TOUCH_LAYOUT_QUERY, getMinimapRect, isTouchLayout } from '../game/layout';
 import { ComboCard, LiveHudSnapshot, PlayerSave, WeaponType } from '../game/types';
 import { CardSkillGlyph, PassiveSkillGlyph, PixelItemIcon, WeaponGlyph } from './CardArt';
+import { HeroPortrait } from './HeroPortrait';
 import { HudIcon } from './HudIcons';
 import { PixelPortrait } from './PixelPortrait';
 
@@ -13,6 +14,8 @@ export type HudModal = 'deck' | 'pets' | 'shop' | 'profile' | 'settings' | 'ques
 interface HudOverlayProps {
   hud: LiveHudSnapshot;
   save: PlayerSave;
+  /** A screen is open on top, so nothing in here may be used. */
+  covered: boolean;
   onOpenModal: (modal: HudModal) => void;
   onSetWeapon: (w: WeaponType) => void;
   onAttackHeld: (held: boolean) => void;
@@ -36,28 +39,6 @@ const subscribeLayout = (cb: () => void) => {
 };
 
 const percent = (value: number, max: number) => Math.max(0, Math.min(100, (value / Math.max(1, max)) * 100));
-
-function HeroPortrait() {
-  const ref = useRef<HTMLCanvasElement | null>(null);
-
-  useEffect(() => {
-    const paint = () => {
-      const ctx = ref.current?.getContext('2d');
-      const sprite = getLoadedSprite('hero');
-      if (!ctx || !sprite) return;
-      ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, 48, 48);
-      // Head and shoulders only
-      const side = Math.round(sprite.height * 0.56);
-      ctx.drawImage(sprite, Math.round((sprite.width - side) / 2), 0, side, side, 0, 0, 48, 48);
-    };
-    ensureSpritesLoaded();
-    paint();
-    return subscribeSpritesLoaded(paint);
-  }, []);
-
-  return <canvas ref={ref} width={48} height={48} className="h-full w-full" aria-hidden="true" />;
-}
 
 function Slot({
   label,
@@ -158,6 +139,7 @@ function Joystick({ onMove }: { onMove: (x: number, y: number) => void }) {
 export function HudOverlay({
   hud,
   save,
+  covered,
   onOpenModal,
   onSetWeapon,
   onAttackHeld,
@@ -223,7 +205,7 @@ export function HudOverlay({
     return (
       <Slot
         key={slot}
-        label={action.weaponNames[hud.weapon]}
+        label={localize(action.weaponNames[hud.weapon], lang)}
         hotkey={passive ? undefined : hotkey}
         cooldown={passive ? undefined : hud.slotCooldowns[slot]}
         cooldownMax={hud.slotMaxCooldowns[slot]}
@@ -324,6 +306,7 @@ export function HudOverlay({
   return (
     <div
       className={`pointer-events-none fixed inset-0 z-20 text-[#FFF1D0] select-none ${touch ? 'hud-touch' : ''}`}
+      inert={covered}
       onContextMenu={(e) => e.preventDefault()}
     >
       {lowHp && <div className="hud-hurt rpg-low-hp-pulse" aria-hidden="true" />}
@@ -374,7 +357,7 @@ export function HudOverlay({
             {hud.dust}
           </span>
           {aura && (
-            <span title={aura.name}>
+            <span title={localize(aura.name, lang)}>
               <PassiveSkillGlyph id={aura.id} className="h-4 w-4" color={aura.color} />
             </span>
           )}
@@ -451,7 +434,7 @@ export function HudOverlay({
       >
         {inWilds && hud.bossAlive && (
           <div className="w-60 text-center">
-            <p className="hud-outline text-sm font-bold">{hud.bossName}</p>
+            <p className="hud-outline text-sm font-bold">{localize(hud.bossName ?? '', lang)}</p>
             <div className="hud-bar mt-0.5 h-3">
               <div
                 className={`h-full ${hud.bossPhase2 ? 'bg-[#E0662B]' : 'bg-[#A82F3C]'}`}
@@ -462,7 +445,7 @@ export function HudOverlay({
         )}
         {inWilds && !hud.bossAlive && hud.bossRespawnSec > 0 && (
           <p className="hud-outline text-[13px] font-semibold tabular-nums">
-            {hud.bossName} {t(lang, 'returns in', 'trở lại sau')} {Math.floor(hud.bossRespawnSec / 60)}:
+            {localize(hud.bossName ?? '', lang)} {t(lang, 'returns in', 'trở lại sau')} {Math.floor(hud.bossRespawnSec / 60)}:
             {String(hud.bossRespawnSec % 60).padStart(2, '0')}
           </p>
         )}

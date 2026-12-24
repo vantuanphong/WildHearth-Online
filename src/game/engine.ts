@@ -39,7 +39,9 @@ import {
   getXpForNextLevel,
   isPassiveCardAction,
 } from './data';
-import { getBonusLabel, getNpcRoleLabel, getQuestTitle, getWeaponLabel, getWeatherLabel, t } from './i18n';
+import { localize } from './content';
+import { getNpcRoleLabel, getQuestTitle, getWeaponLabel, getWeatherLabel, t } from './i18n';
+import { SLAM_IMPACT_DELAY, drawVfx, isVfxKind, prewarmVfx, vfxDuration } from './vfx';
 import { getMinimapRect, isTouchLayout } from './layout';
 import { drawWorldMinimap } from './minimap';
 import {
@@ -91,10 +93,6 @@ import {
 } from './types';
 import { NightLightSource, drawWeatherAndLightingOverlay } from './weather';
 
-/** Seconds between casting a ground slam and the blow landing. The meteor, hero jump and damage all use it. */
-const SLAM_IMPACT_DELAY = 0.18;
-/** Share of the 'meteor' effect spent falling, before it hits the ground. */
-const METEOR_FALL_SHARE = 0.34;
 /** Ground areas are seen at an angle: their height on screen relative to their width. */
 const GROUND_SQUASH = 0.75;
 
@@ -122,6 +120,7 @@ export class WildHearthEngine {
   private hitstop = 0;
   private shakeTime = 0;
   private shakePower = 0;
+  private stopPrewarm = () => {};
   private shakeDuration = 0;
   private shakeEnabled = true;
   private saveTimer = 0;
@@ -400,6 +399,12 @@ export class WildHearthEngine {
   }
 
   public start() {
+    const { sweep, dash_strike, spirit_burst } = CARD_ACTIONS;
+    this.stopPrewarm = prewarmVfx([
+      ['arc', sweep.accent], ['hit', ''], ['crit', ''], ['thrust', ''], ['launch', ''], ['quake', ''], ['meteor', ''],
+      ['nova', ''], ['spin', ''], ['vine', ''], ['heal', ''], ['healSmall', ''], ['parry', ''], ['stun', ''],
+      ['arc', dash_strike.accent], ['spirit', spirit_burst.accent],
+    ]);
     this.lastTime = performance.now();
     const tick = (now: number) => {
       const rawDt = (now - this.lastTime) / 1000;
@@ -415,6 +420,7 @@ export class WildHearthEngine {
   }
 
   public destroy() {
+    this.stopPrewarm();
     cancelAnimationFrame(this.rafId);
     sfx.stopAmbience();
     this.unbindEvents();
@@ -557,7 +563,7 @@ export class WildHearthEngine {
       return;
     }
     if (isPassiveCardAction(card.actionId)) {
-      this.showToast(this.tr(`${CARD_ACTIONS[card.actionId].name} is always on while equipped`, `${CARD_ACTIONS[card.actionId].name} tự kích hoạt khi trang bị`), 'info');
+      this.showToast(this.tr(`${CARD_ACTIONS[card.actionId].name} is always on while equipped`, `${localize(CARD_ACTIONS[card.actionId].name, 'vi')} tự kích hoạt khi trang bị`), 'info');
       return;
     }
     const cd = this.cardCooldowns.get(card.uid) ?? 0;
@@ -565,7 +571,7 @@ export class WildHearthEngine {
       if (cd <= 0.2) {
         this.bufferedAction = { type: 'card', slot: slotIndex, timer: 0.2 };
       } else {
-        this.showToast(this.tr(`${CARD_ACTIONS[card.actionId].name} is not ready (${cd.toFixed(1)}s)`, `${CARD_ACTIONS[card.actionId].name} chưa hồi xong (${cd.toFixed(1)}s)`), 'warn');
+        this.showToast(this.tr(`${CARD_ACTIONS[card.actionId].name} is not ready (${cd.toFixed(1)}s)`, `${localize(CARD_ACTIONS[card.actionId].name, 'vi')} chưa hồi xong (${cd.toFixed(1)}s)`), 'warn');
       }
       return;
     }
@@ -706,7 +712,7 @@ export class WildHearthEngine {
     this.save.hp = Math.min(maxHp, this.save.hp + heal);
     sfx.farmPop();
     this.spawnText(this.px, this.py - 22, `+${heal} HP`, '#7CE68D', true);
-    this.slashes.push({
+    this.addSlash({
       id: this.entityId++,
       x: this.px,
       y: this.py,
@@ -714,7 +720,7 @@ export class WildHearthEngine {
       radius: 34,
       spread: Math.PI * 2,
       color: '#7CE68D',
-      kind: 'heal',
+      kind: 'healSmall',
       life: 0.45,
       maxLife: 0.45,
     });
@@ -781,13 +787,13 @@ export class WildHearthEngine {
     if (!recipe) return;
     for (const [cropId, qty] of Object.entries(recipe.crops ?? {})) {
       if ((this.save.harvested[cropId as CropId] ?? 0) < (qty ?? 0)) {
-        this.showToast(this.tr(`${recipe.name} needs ${CROP_META[cropId as CropId].name}`, `${recipe.name} còn thiếu ${CROP_META[cropId as CropId].name}`), 'warn');
+        this.showToast(this.tr(`${recipe.name} needs ${CROP_META[cropId as CropId].name}`, `${localize(recipe.name, 'vi')} còn thiếu ${localize(CROP_META[cropId as CropId].name, 'vi')}`), 'warn');
         return;
       }
     }
     for (const [fishId, qty] of Object.entries(recipe.fish ?? {})) {
       if ((this.save.fishCaught[fishId as FishId] ?? 0) < (qty ?? 0)) {
-        this.showToast(this.tr(`${recipe.name} needs ${FISH_META[fishId as FishId].name}`, `${recipe.name} còn thiếu ${FISH_META[fishId as FishId].name}`), 'warn');
+        this.showToast(this.tr(`${recipe.name} needs ${FISH_META[fishId as FishId].name}`, `${localize(recipe.name, 'vi')} còn thiếu ${localize(FISH_META[fishId as FishId].name, 'vi')}`), 'warn');
         return;
       }
     }
@@ -811,7 +817,7 @@ export class WildHearthEngine {
     sfx.farmPop();
     sfx.upgrade();
     this.spawnText(this.px, this.py - 28, `${recipe.name}!`, '#FFD166', true);
-    this.showToast(this.tr(`Ate ${recipe.name}: ${recipe.desc}`, `Đã ăn ${recipe.name}`), 'gold');
+    this.showToast(this.tr(`Ate ${recipe.name}: ${recipe.desc}`, `Đã ăn ${localize(recipe.name, 'vi')}`), 'gold');
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -1636,7 +1642,7 @@ export class WildHearthEngine {
       plot.progress = 0.05;
       plot.watered = true;
       sfx.farmPop();
-      this.spawnText(pos.x, pos.y - 18, this.tr(`Planted ${CROP_META[chosen].name}`, `Đã trồng ${CROP_META[chosen].name}`), '#9BF0BA');
+      this.spawnText(pos.x, pos.y - 18, this.tr(`Planted ${CROP_META[chosen].name}`, `Đã trồng ${localize(CROP_META[chosen].name, 'vi')}`), '#9BF0BA');
       this.callbacks.onSaveChange({ ...this.save });
       return;
     }
@@ -1647,7 +1653,7 @@ export class WildHearthEngine {
       this.save.dust += crop.dustReward;
       this.gainXp(14);
       sfx.pickup();
-      this.spawnText(pos.x, pos.y - 22, `+1 ${crop.name}`, '#FFD166', true);
+      this.spawnText(pos.x, pos.y - 22, `+1 ${localize(crop.name, this.save.language)}`, '#FFD166', true);
       this.spawnText(pos.x, pos.y - 6, this.tr(`+${crop.dustReward} dust`, `+${crop.dustReward} bụi`), '#D39BFF');
       for (let i = 0; i < 8; i += 1) {
         this.spawnParticle(pos.x, pos.y - 4, (Math.random() - 0.5) * 90, -Math.random() * 80, crop.color, 5, 0.45);
@@ -1809,7 +1815,7 @@ export class WildHearthEngine {
       synMul = meta.synergyFrom.dmgMul;
       critPct += meta.synergyFrom.critBonus;
       this.lastSynergy = meta.synergyFrom.bonusText;
-      this.spawnText(this.px, this.py - 46, getBonusLabel(meta.synergyFrom.bonusText, this.save.language), '#FFD166', true);
+      this.spawnText(this.px, this.py - 46, localize(meta.synergyFrom.bonusText, this.save.language), '#FFD166', true);
       sfx.synergy();
     } else {
       this.lastSynergy = null;
@@ -1928,7 +1934,7 @@ export class WildHearthEngine {
       const healAmt = Math.round((w === 'staff' ? 33 : 18) * getCardPowerMultiplier(card));
       this.save.hp = Math.min(maxHp, this.save.hp + healAmt);
       this.spawnText(this.px, this.py - 20, `+${healAmt} HP`, '#84D98E', true);
-      this.slashes.push({
+      this.addSlash({
         id: this.entityId++,
         x: this.px,
         y: this.py,
@@ -1979,7 +1985,7 @@ export class WildHearthEngine {
         });
       }
       // Speed ribbon behind dash path
-      this.slashes.push({
+      this.addSlash({
         id: this.entityId++,
         x: startX,
         y: startY,
@@ -2003,7 +2009,7 @@ export class WildHearthEngine {
     }
 
     if (card.actionId === 'spin') {
-      this.slashes.push({
+      this.addSlash({
         id: this.entityId++,
         x: this.px,
         y: this.py,
@@ -2040,9 +2046,8 @@ export class WildHearthEngine {
       const slamY = Math.max(60, Math.min(WORLD_HEIGHT - 48, this.py + Math.sin(angle) * slamDist));
       const delay = SLAM_IMPACT_DELAY;
       if (!isFire) {
-        // The meteor starts falling now so that it touches down on the frame the damage lands
-        const life = delay / METEOR_FALL_SHARE;
-        this.slashes.push({
+        // Starts with the cast; the effect itself lands together with the damage
+        this.addSlash({
           id: this.entityId++,
           x: slamX,
           y: slamY,
@@ -2050,9 +2055,9 @@ export class WildHearthEngine {
           radius: (w === 'sword' ? 98 : 88) * areaScale,
           spread: Math.PI * 2,
           color,
-          kind: 'meteor',
-          life,
-          maxLife: life,
+          kind: w === 'sword' ? 'quake' : 'meteor',
+          life: 1,
+          maxLife: 1,
           tierRank,
         });
       }
@@ -2096,10 +2101,10 @@ export class WildHearthEngine {
     }
 
     if (card.actionId === 'bind_vine') {
-      this.slashes.push({
+      this.addSlash({
         id: this.entityId++,
-        x: this.px,
-        y: this.py,
+        x: this.px + Math.cos(angle) * 48,
+        y: this.py + Math.sin(angle) * 40 + 10,
         angle,
         radius: 90 * areaScale,
         spread: 1.5,
@@ -2121,7 +2126,7 @@ export class WildHearthEngine {
 
     if (card.actionId === 'thrust') {
       if (w === 'sword') {
-        this.slashes.push({
+        this.addSlash({
           id: this.entityId++,
           x: this.px,
           y: this.py,
@@ -2143,7 +2148,7 @@ export class WildHearthEngine {
     }
 
     if (card.actionId === 'launch') {
-      this.slashes.push({
+      this.addSlash({
         id: this.entityId++,
         x: this.px + Math.cos(angle) * 34,
         y: this.py + Math.sin(angle) * 34,
@@ -2170,7 +2175,7 @@ export class WildHearthEngine {
     }
 
     if (card.actionId === 'spirit_burst') {
-      this.slashes.push({
+      this.addSlash({
         id: this.entityId++,
         x: this.px + Math.cos(angle) * 26,
         y: this.py + Math.sin(angle) * 26,
@@ -2210,6 +2215,15 @@ export class WildHearthEngine {
     }
   }
 
+  /** Baked effects run for their own length; the shapes still drawn by hand keep the life they are given. */
+  private addSlash(slash: SlashEffect) {
+    if (isVfxKind(slash.kind)) {
+      slash.life = vfxDuration(slash.kind);
+      slash.maxLife = slash.life;
+    }
+    this.slashes.push(slash);
+  }
+
   private spawnSlashArc(
     angle: number,
     radius: number,
@@ -2218,7 +2232,7 @@ export class WildHearthEngine {
     kind: SlashEffect['kind'] = 'arc',
     tierRank = 0
   ) {
-    this.slashes.push({
+    this.addSlash({
       id: this.entityId++,
       x: this.px,
       y: this.py,
@@ -2338,7 +2352,7 @@ export class WildHearthEngine {
         m.elementMark = null;
         m.elementMarkTimer = 0;
         this.lastSynergy = reaction.bonusText;
-        this.spawnText(m.x, m.y - 44, getBonusLabel(reaction.bonusText, this.save.language), reaction.color, true);
+        this.spawnText(m.x, m.y - 44, localize(reaction.bonusText, this.save.language), reaction.color, true);
         this.triggerEnvImpact(m.x, m.y, 76, reaction.impactKind, hitAngle, 2, element);
         this.pushLight(m.x, m.y, 128, reaction.color, 0.45, 0.38);
         sfx.elementReaction();
@@ -2417,26 +2431,18 @@ export class WildHearthEngine {
 
     sfx.hit(isCrit, this.hitCombo, knockback >= 170);
     this.spawnText(m.x + (Math.random() - 0.5) * 14, m.y - 20, `${dmg}${isCrit ? '!' : ''}`, isCrit ? '#FFD166' : '#FFFFFF', isCrit);
-    const sparkCount = isCrit ? 9 : 5;
-    for (let i = 0; i < sparkCount; i += 1) {
-      const spread = (Math.random() - 0.5) * (isCrit ? 1.5 : 1.05);
-      const sa = hitAngle + spread;
-      const spd = (isCrit ? 125 : 85) + Math.random() * (isCrit ? 130 : 80);
-      this.spawnParticle(
-        m.x,
-        m.y,
-        Math.cos(sa) * spd,
-        Math.sin(sa) * spd,
-        isCrit ? (i % 2 === 0 ? '#FFF7D0' : '#FFD166') : '#FFFFFF',
-        isCrit ? 5.5 : 4,
-        isCrit ? 0.28 : 0.2,
-        isCrit && i % 3 === 0 ? 'star' : 'ember',
-        { drag: 0.89, glow: isCrit || i === 0 }
-      );
-    }
-    if (isCrit) {
-      this.spawnParticle(m.x, m.y, 0, 0, '#FFF8D6', 18, 0.16, 'ring', { drag: 1, glow: true });
-    }
+    this.addSlash({
+      id: this.entityId++,
+      x: m.x,
+      y: m.y - 4,
+      angle: hitAngle,
+      radius: 0,
+      spread: 0,
+      color: '#FFFFFF',
+      kind: isCrit ? 'crit' : 'hit',
+      life: 1,
+      maxLife: 1,
+    });
 
     if (m.hp <= 0) {
       this.handleMonsterDefeated(m, seedDropBonus);
@@ -2708,7 +2714,7 @@ export class WildHearthEngine {
       this.heroEmote = { glyph: '♥', color: '#FF7AA8', life: 1.6, maxLife: 1.6 };
       this.gainXp(40);
       sfx.catchSuccess();
-      this.showToast(this.tr(`${meta.name} is now your pet`, `Đã thu phục ${meta.name}`), 'gold');
+      this.showToast(this.tr(`${meta.name} is now your pet`, `Đã thu phục ${localize(meta.name, 'vi')}`), 'gold');
       this.spawnText(m.x, m.y - 34, this.tr('Tamed!', 'Thu phục!'), '#FF9EC6', true);
       for (let i = 0; i < 14; i += 1) {
         this.spawnParticle(m.x, m.y, (Math.random() - 0.5) * 120, -40 - Math.random() * 80, '#FF7DA8', 7, 0.75, 'heart');
@@ -3533,7 +3539,7 @@ export class WildHearthEngine {
         this.triggerShake(5.5, 0.16);
         this.triggerEnvImpact(this.px, this.py, 76, 'wind', fromAngle + Math.PI);
         this.spawnText(this.px, this.py - 32, this.tr('Parry!', 'Phản đòn!'), '#FFE066', true);
-        this.slashes.push({
+        this.addSlash({
           id: this.entityId++,
           x: this.px,
           y: this.py,
@@ -3777,7 +3783,7 @@ export class WildHearthEngine {
       this.bossRespawnTimer -= dt;
       if (this.bossRespawnTimer <= 0) {
         this.spawnForestBoss();
-        this.showToast(t(curLang, 'Elder Moss Golem has awakened in the Hunting Woods!', 'Elder Moss Golem đã thức tỉnh trong Rừng Săn!'), 'warn');
+        this.showToast(t(curLang, 'Elder Moss Golem has awakened in the Hunting Woods!', 'Golem Rêu Cổ đã thức tỉnh trong Rừng Săn!'), 'warn');
         sfx.bossAlert();
       }
     }
@@ -3785,7 +3791,7 @@ export class WildHearthEngine {
       this.cavernBossRespawnTimer -= dt;
       if (this.cavernBossRespawnTimer <= 0) {
         this.spawnCavernBoss();
-        this.showToast(t(curLang, 'Emberclaw Behemoth has awakened in Ember Cavern!', 'Emberclaw Behemoth đã thức tỉnh trong Hang Lửa!'), 'warn');
+        this.showToast(t(curLang, 'Emberclaw Behemoth has awakened in Ember Cavern!', 'Quái Thú Vuốt Lửa đã thức tỉnh trong Hang Lửa!'), 'warn');
         sfx.bossAlert();
       }
     }
@@ -3793,7 +3799,7 @@ export class WildHearthEngine {
       this.frostBossRespawnTimer -= dt;
       if (this.frostBossRespawnTimer <= 0) {
         this.spawnFrostBoss();
-        this.showToast(t(curLang, 'Glacier Warden has awakened in Frost Cavern!', 'Glacier Warden đã thức tỉnh trong Hang Băng!'), 'warn');
+        this.showToast(t(curLang, 'Glacier Warden has awakened in Frost Cavern!', 'Kẻ Canh Băng đã thức tỉnh trong Hang Băng!'), 'warn');
         sfx.bossAlert();
       }
     }
@@ -3803,7 +3809,7 @@ export class WildHearthEngine {
       this.nightMiniBossSpawnedNight = this.save.dayCount;
       this.spawnNightMiniBoss();
       this.showToast(
-        t(curLang, 'Moonfang Alpha appeared in deep Hunting Woods!', 'Moonfang Alpha đã xuất hiện ở sâu Rừng Săn!'),
+        t(curLang, 'Moonfang Alpha appeared in deep Hunting Woods!', 'Sói Nanh Trăng đã xuất hiện trong Rừng Săn!'),
         'warn'
       );
       sfx.bossAlert();
@@ -3862,7 +3868,7 @@ export class WildHearthEngine {
         ps.delay -= dt;
         if (ps.delay <= 0) {
           if (ps.isFire) {
-            this.slashes.push({
+            this.addSlash({
               id: this.entityId++,
               x: ps.x,
               y: ps.y,
@@ -4246,7 +4252,7 @@ export class WildHearthEngine {
           this.save.hp = Math.min(maxHp, this.save.hp + heal);
           this.spawnText(this.px, this.py - 20, `+${heal} HP`, '#9BF0BA');
           if (stage >= 2) {
-            this.slashes.push({
+            this.addSlash({
               id: this.entityId++,
               x: this.px,
               y: this.py,
@@ -4254,7 +4260,7 @@ export class WildHearthEngine {
               radius: 56,
               spread: Math.PI * 2,
               color: '#9BF0BA',
-              kind: 'heal',
+              kind: 'healSmall',
               life: 0.4,
               maxLife: 0.4,
             });
@@ -4321,7 +4327,7 @@ export class WildHearthEngine {
             });
           }
         } else {
-          this.slashes.push({
+          this.addSlash({
             id: this.entityId++,
             x: target.x,
             y: target.y,
@@ -4483,13 +4489,13 @@ export class WildHearthEngine {
         this.triggerShake(7.5, 0.34);
         this.showToast(
           isCavernBoss
-            ? 'Emberclaw Behemoth erupts with magma! Dodge the fire ring!'
+            ? this.tr('Emberclaw Behemoth erupts! Dodge the fire ring!', 'Quái Thú Vuốt Lửa bùng nổ! Né vòng lửa!')
             : isFrostBoss
-              ? 'Glacier Warden unleashes a blizzard! Dodge the frost nova!'
-              : 'Elder Moss Golem rages! Dodge the shockwave!',
+              ? this.tr('Glacier Warden calls a blizzard! Dodge!', 'Kẻ Canh Băng gọi bão tuyết! Né đi!')
+              : this.tr('Elder Moss Golem rages! Dodge the shockwave!', 'Golem Rêu Cổ nổi giận! Né sóng chấn động!'),
           'warn'
         );
-        this.slashes.push({
+        this.addSlash({
           id: this.entityId++,
           x: m.x,
           y: m.y,
@@ -4562,7 +4568,7 @@ export class WildHearthEngine {
               });
             }
             if (this.cavernBossPhase2) {
-              this.slashes.push({
+              this.addSlash({
                 id: this.entityId++,
                 x: m.x,
                 y: m.y,
@@ -4604,7 +4610,7 @@ export class WildHearthEngine {
               });
             }
             if (this.frostBossPhase2) {
-              this.slashes.push({
+              this.addSlash({
                 id: this.entityId++,
                 x: m.x,
                 y: m.y,
@@ -4644,7 +4650,7 @@ export class WildHearthEngine {
             this.triggerShake(4.2, 0.16);
           } else if (m.boss && this.bossSummonedPhase2) {
             // Phase 2 shockwave stomp!
-            this.slashes.push({
+            this.addSlash({
               id: this.entityId++,
               x: m.x,
               y: m.y,
@@ -4875,11 +4881,11 @@ export class WildHearthEngine {
           this.spawnText(this.px, this.py - 18, this.tr(`+${d.value} dust`, `+${d.value} bụi`), '#D39BFF');
         } else if (d.kind === 'seed' && d.cropId) {
           this.save.seeds[d.cropId] = (this.save.seeds[d.cropId] ?? 0) + 1;
-          this.spawnText(this.px, this.py - 18, this.tr(`+1 ${CROP_META[d.cropId].name} seed`, `+1 hạt ${CROP_META[d.cropId].name}`), '#9BF0BA');
+          this.spawnText(this.px, this.py - 18, this.tr(`+1 ${CROP_META[d.cropId].name} seed`, `+1 hạt ${localize(CROP_META[d.cropId].name, 'vi')}`), '#9BF0BA');
         } else if (d.kind === 'card' && d.card) {
           this.save.cards.push(d.card);
-          this.showToast(this.tr(`New card: ${CARD_ACTIONS[d.card.actionId].name}`, `Thẻ mới: ${CARD_ACTIONS[d.card.actionId].name}`), 'gold');
-          this.spawnText(this.px, this.py - 28, `+${CARD_ACTIONS[d.card.actionId].name}`, '#FFE066', true);
+          this.showToast(this.tr(`New card: ${CARD_ACTIONS[d.card.actionId].name}`, `Thẻ mới: ${localize(CARD_ACTIONS[d.card.actionId].name, 'vi')}`), 'gold');
+          this.spawnText(this.px, this.py - 28, `+${localize(CARD_ACTIONS[d.card.actionId].name, this.save.language)}`, '#FFE066', true);
         } else if (d.kind === 'heart_orb') {
           this.save.heartOrbs += 1;
           this.spawnText(this.px, this.py - 18, this.tr('+1 Heart Orb', '+1 Cầu Tim'), '#FF9EC6');
@@ -4935,7 +4941,7 @@ export class WildHearthEngine {
         if (Math.hypot(pos.x - this.px, pos.y - this.py) < 58) {
           const plot = this.save.plots[i];
           if (!plot.cropId) hint = this.tr('Plant a seed', 'Gieo hạt');
-          else if (plot.progress >= 1) hint = this.tr(`Harvest ${CROP_META[plot.cropId].name}`, `Thu hoạch ${CROP_META[plot.cropId].name}`);
+          else if (plot.progress >= 1) hint = this.tr(`Harvest ${CROP_META[plot.cropId].name}`, `Thu hoạch ${localize(CROP_META[plot.cropId].name, 'vi')}`);
           else hint = this.tr(`Water (${Math.round(plot.progress * 100)}%)`, `Tưới (${Math.round(plot.progress * 100)}%)`);
           break;
         }
@@ -7471,10 +7477,7 @@ export class WildHearthEngine {
     }
 
     if (m.state === 'stunned') {
-      ctx.fillStyle = '#FFE066';
-      ctx.font = 'bold 12px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('✦', m.x + Math.cos(this.elapsed * 8) * 14, topY - (m.elite ? 22 : 14));
+      drawVfx(ctx, 'stun', { age: this.elapsed, x: m.x, y: topY - (m.elite ? 16 : 8), loop: true });
     }
 
     // Crisp Elemental Aura Mark diamond above marked enemies (signals next reaction!)
@@ -7575,8 +7578,11 @@ export class WildHearthEngine {
 
   private drawSlashes(ctx: CanvasRenderingContext2D) {
     for (const s of this.slashes) {
+      if (isVfxKind(s.kind)) {
+        drawVfx(ctx, s.kind, { age: s.maxLife - s.life, x: s.x, y: s.y, angle: s.angle, radius: s.radius, color: s.color });
+        continue;
+      }
       const alpha = Math.max(0, s.life / s.maxLife);
-      const prog = 1 - alpha;
       const tr = s.tierRank ?? 0;
       const isEpic = tr >= 2;
       const isLegend = tr >= 3;
@@ -7584,299 +7590,7 @@ export class WildHearthEngine {
       ctx.globalAlpha = alpha;
       ctx.translate(s.x, s.y);
 
-      if (s.kind === 'heal') {
-        // Multi-ring rotating lotus bloom (6 -> 10 petals on Epic/Legend)
-        const r = s.radius * (0.45 + prog * 0.65);
-        const petals = isLegend ? 10 : isEpic ? 8 : 6;
-        ctx.save();
-        ctx.rotate(s.angle + prog * 1.5);
-        if (isEpic) ctx.globalCompositeOperation = 'lighter';
-        for (let i = 0; i < petals; i += 1) {
-          const a = (i / petals) * Math.PI * 2;
-          ctx.fillStyle =
-            i % 3 === 0 && isLegend
-              ? 'rgba(255, 232, 132, 0.5)'
-              : i % 2 === 0
-              ? 'rgba(132, 232, 154, 0.48)'
-              : 'rgba(255, 198, 224, 0.48)';
-          ctx.beginPath();
-          ctx.ellipse(Math.cos(a) * r * 0.42, Math.sin(a) * r * 0.42, r * 0.36, r * 0.16, a, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-        ctx.strokeStyle = isLegend ? '#FFE885' : '#9CF0A6';
-        ctx.lineWidth = (3.5 + tr * 0.6) * alpha + 1;
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 0.9, 0, Math.PI * 2);
-        ctx.stroke();
-        if (isEpic) {
-          ctx.strokeStyle = '#FFFFFF';
-          ctx.lineWidth = 1.8;
-          ctx.setLineDash([7, 7]);
-          ctx.beginPath();
-          ctx.arc(0, 0, r * 1.08, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-      } else if (s.kind === 'spin') {
-        // Swirling vortex blades (3 -> 5 on Epic/Legend) + counter-rotating rune ring
-        const bladeCount = isLegend ? 5 : isEpic ? 4 : 3;
-        const baseRot = s.angle + prog * Math.PI * (2.6 + tr * 0.35);
-        if (isEpic) {
-          ctx.save();
-          ctx.globalCompositeOperation = 'lighter';
-          ctx.strokeStyle = isLegend ? 'rgba(255,220,120,0.45)' : `${s.color}66`;
-          ctx.lineWidth = 10 * alpha + 2;
-          ctx.beginPath();
-          ctx.arc(0, 0, s.radius * (0.76 + prog * 0.22), 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-        }
-        for (let i = 0; i < bladeCount; i += 1) {
-          const a = baseRot + (i / bladeCount) * Math.PI * 2;
-          ctx.strokeStyle = i === 0 ? '#FFFFFF' : isLegend && i % 2 === 1 ? '#FFE082' : s.color;
-          ctx.lineWidth = (9 - (i % 3) * 1.5 + tr * 0.8) * alpha + 2;
-          ctx.beginPath();
-          ctx.arc(0, 0, s.radius * (0.7 + prog * 0.26), a, a + 1.45);
-          ctx.stroke();
-        }
-        if (isEpic) {
-          ctx.save();
-          ctx.rotate(-prog * Math.PI * 1.8);
-          ctx.strokeStyle = isLegend ? '#FFE885' : '#FFFFFF';
-          ctx.lineWidth = 2.2;
-          ctx.setLineDash([10, 8]);
-          ctx.beginPath();
-          ctx.arc(0, 0, s.radius * (0.9 + prog * 0.16), 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.restore();
-        }
-      } else if (s.kind === 'meteor') {
-        // Falling boulder/seed meteor with blazing comet tail then double shockwave crater
-        const impactT = METEOR_FALL_SHARE;
-        if (prog < impactT) {
-          const fall = prog / impactT;
-          ctx.fillStyle = `rgba(38, 22, 12, ${0.2 + fall * 0.42})`;
-          ctx.beginPath();
-          ctx.ellipse(0, 0, s.radius * (0.95 - fall * 0.45), s.radius * 0.42 * (0.95 - fall * 0.45), 0, 0, Math.PI * 2);
-          ctx.fill();
-          const meteorY = -(1 - fall) * 175;
-          // Fiery comet tail
-          if (tr >= 1) {
-            ctx.save();
-            ctx.globalCompositeOperation = 'lighter';
-            const tailG = ctx.createLinearGradient(0, meteorY - 75, 0, meteorY + 6);
-            tailG.addColorStop(0, 'rgba(255,140,40,0)');
-            tailG.addColorStop(1, isLegend ? 'rgba(255,228,120,0.9)' : 'rgba(255,130,50,0.75)');
-            ctx.fillStyle = tailG;
-            ctx.beginPath();
-            ctx.moveTo(-18, meteorY);
-            ctx.lineTo(0, meteorY - 82 - tr * 14);
-            ctx.lineTo(18, meteorY);
-            ctx.closePath();
-            ctx.fill();
-            ctx.restore();
-          }
-          ctx.fillStyle = isLegend ? '#FFD166' : '#FF9C4D';
-          ctx.beginPath();
-          ctx.arc(0, meteorY, 18 + tr * 1.8, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#5C3A21';
-          ctx.beginPath();
-          ctx.arc(-2, meteorY - 1, 13 + tr * 1.2, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#FFF2A8';
-          ctx.beginPath();
-          ctx.arc(-5, meteorY - 4, 5 + tr * 0.6, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          const boomP = (prog - impactT) / (1 - impactT);
-          ctx.globalAlpha = Math.max(0, 1 - boomP);
-          if (isEpic && boomP < 0.3) {
-            ctx.save();
-            ctx.globalCompositeOperation = 'lighter';
-            const fg = ctx.createRadialGradient(0, 0, 4, 0, 0, s.radius * 0.85);
-            fg.addColorStop(0, 'rgba(255,232,160,0.48)');
-            fg.addColorStop(1, 'rgba(255,140,40,0)');
-            ctx.fillStyle = fg;
-            ctx.beginPath();
-            ctx.arc(0, 0, s.radius * 0.9, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
-          }
-          ctx.strokeStyle = isLegend ? '#FFF2A8' : '#FFD166';
-          ctx.lineWidth = (7 + tr * 1.4) * (1 - boomP) + 1.5;
-          ctx.beginPath();
-          ctx.ellipse(0, 0, s.radius * (0.3 + boomP * 0.85), s.radius * 0.62 * (0.3 + boomP * 0.85), 0, 0, Math.PI * 2);
-          ctx.stroke();
-          if (tr >= 1) {
-            ctx.strokeStyle = '#FF9C4D';
-            ctx.lineWidth = 4 * (1 - boomP) + 1;
-            ctx.beginPath();
-            ctx.ellipse(0, 0, s.radius * (0.15 + boomP * 1.1), s.radius * 0.72 * (0.15 + boomP * 1.1), 0, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-          ctx.fillStyle = 'rgba(217, 167, 74, 0.34)';
-          ctx.beginPath();
-          ctx.ellipse(0, 0, s.radius * (0.25 + boomP * 0.65), s.radius * 0.48 * (0.25 + boomP * 0.65), 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else if (s.kind === 'nova') {
-        // Jagged flame star ring + counter-rotating white-gold core + heatwave ring
-        const outerR = s.radius * (0.35 + prog * (0.82 + tr * 0.08));
-        const innerR = outerR * 0.56;
-        if (isEpic) {
-          ctx.save();
-          ctx.globalCompositeOperation = 'lighter';
-          ctx.strokeStyle = 'rgba(255, 160, 60, 0.65)';
-          ctx.lineWidth = 8 * alpha + 2;
-          ctx.beginPath();
-          ctx.arc(0, 0, outerR * 1.12, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-        }
-        ctx.save();
-        ctx.rotate((s.seed ?? 0) * 0.1 + prog * 0.55);
-        ctx.fillStyle = s.color;
-        ctx.beginPath();
-        const spikes = isLegend ? 18 : 14;
-        for (let i = 0; i < spikes * 2; i += 1) {
-          const rr = i % 2 === 0 ? outerR : innerR;
-          const a = (i / (spikes * 2)) * Math.PI * 2;
-          if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
-          else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-        if (tr >= 1) {
-          ctx.save();
-          ctx.rotate(-prog * 1.2);
-          ctx.fillStyle = '#FFF2A8';
-          ctx.beginPath();
-          for (let i = 0; i < 16; i += 1) {
-            const rr = i % 2 === 0 ? innerR * 1.05 : innerR * 0.45;
-            const a = (i / 16) * Math.PI * 2;
-            if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
-            else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-          }
-          ctx.closePath();
-          ctx.fill();
-          ctx.restore();
-        } else {
-          ctx.fillStyle = '#FFF099';
-          ctx.beginPath();
-          ctx.arc(0, 0, innerR * (0.9 - prog * 0.4), 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else if (s.kind === 'vine') {
-        // Coiling green vine tendrils (3 -> 5 lanes on Epic/Legend) with glowing blossoms
-        ctx.rotate(s.angle);
-        const reach = s.radius * Math.min(1, prog * 2.1);
-        const halfLanes = isEpic ? 2 : 1;
-        for (let lane = -halfLanes; lane <= halfLanes; lane += 1) {
-          ctx.strokeStyle = lane === 0 ? '#358044' : isLegend && Math.abs(lane) === 2 ? '#FFE082' : '#5AB864';
-          ctx.lineWidth = lane === 0 ? 5.5 + tr * 0.5 : 3.5;
-          ctx.beginPath();
-          ctx.moveTo(6, lane * 5);
-          const steps = 6;
-          for (let k = 1; k <= steps; k += 1) {
-            const t = k / steps;
-            const px = 6 + reach * t;
-            const wave = Math.sin(t * Math.PI * 3 + lane * 1.4 + (s.seed ?? 0)) * (10 + lane * 2.5);
-            ctx.lineTo(px, lane * 13 * t + wave);
-          }
-          ctx.stroke();
-          ctx.fillStyle = isEpic && lane % 2 === 0 ? '#FFB8D6' : '#8CF096';
-          for (let k = 2; k <= 5; k += 2) {
-            const t = k / steps;
-            const lx = 6 + reach * t;
-            const ly = lane * 13 * t + Math.sin(t * Math.PI * 3 + lane * 1.4 + (s.seed ?? 0)) * 10;
-            ctx.beginPath();
-            ctx.ellipse(lx, ly - 5, 5 + (isEpic ? 1 : 0), 2.8, -0.5, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-      } else if (s.kind === 'spirit') {
-        // Radiant 8-point + counter-rotating 4-point arcane star + rune halo
-        const r = s.radius * (0.4 + prog * (0.74 + tr * 0.08));
-        if (isEpic) {
-          ctx.save();
-          ctx.globalCompositeOperation = 'lighter';
-          const sg = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 1.25);
-          sg.addColorStop(0, 'rgba(255,255,255,0.65)');
-          sg.addColorStop(1, 'rgba(118,181,255,0)');
-          ctx.fillStyle = sg;
-          ctx.beginPath();
-          ctx.arc(0, 0, r * 1.25, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-        }
-        ctx.save();
-        ctx.rotate(prog * 0.9);
-        ctx.fillStyle = isLegend ? '#FFE885' : s.color;
-        ctx.beginPath();
-        for (let i = 0; i < 8; i += 1) {
-          const rr = i % 2 === 0 ? r : r * 0.24;
-          const a = (i / 8) * Math.PI * 2;
-          if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
-          else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-        if (tr >= 1) {
-          ctx.save();
-          ctx.rotate(-prog * 1.3 + Math.PI / 4);
-          ctx.fillStyle = '#FFFFFF';
-          ctx.beginPath();
-          for (let i = 0; i < 8; i += 1) {
-            const rr = i % 2 === 0 ? r * 0.72 : r * 0.18;
-            const a = (i / 8) * Math.PI * 2;
-            if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
-            else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-          }
-          ctx.closePath();
-          ctx.fill();
-          ctx.restore();
-        }
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 0.88, 0, Math.PI * 2);
-        ctx.stroke();
-        if (isEpic) {
-          ctx.strokeStyle = isLegend ? '#FFE885' : s.color;
-          ctx.lineWidth = 2;
-          ctx.setLineDash([6, 6]);
-          ctx.beginPath();
-          ctx.arc(0, 0, r * 1.12, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-      } else if (s.kind === 'launch') {
-        // Layered erupting earth spikes + upward shockwave crescent
-        const spikeCount = isEpic ? 5 : 3;
-        const half = Math.floor(spikeCount / 2);
-        const spikeH = s.radius * (0.55 + tr * 0.08) * (1 - prog * 0.32);
-        for (let i = -half; i <= half; i += 1) {
-          const sx = i * (isEpic ? 15 : 20);
-          const h = i === 0 ? spikeH : spikeH * (Math.abs(i) === 1 ? 0.74 : 0.52);
-          ctx.fillStyle = i === 0 ? (isLegend ? '#FFE082' : '#C98F36') : '#8A6030';
-          ctx.beginPath();
-          ctx.moveTo(sx - 9, 8);
-          ctx.lineTo(sx, 8 - h);
-          ctx.lineTo(sx + 9, 8);
-          ctx.closePath();
-          ctx.fill();
-        }
-        ctx.strokeStyle = '#FFE082';
-        ctx.lineWidth = (4 + tr * 0.8) * alpha + 1.5;
-        ctx.beginPath();
-        ctx.arc(0, 4, s.radius * (0.68 + prog * 0.18), Math.PI * 1.15, Math.PI * 1.85);
-        ctx.stroke();
-      } else if (s.kind === 'dash') {
+      if (s.kind === 'dash') {
         // Speed ribbon streak + glowing wind chevrons for higher-tier cards
         ctx.rotate(s.angle);
         ctx.fillStyle = s.color;
@@ -7906,9 +7620,9 @@ export class WildHearthEngine {
             ctx.stroke();
           }
         }
-      } else if (s.kind === 'ring' || s.kind === 'parry') {
+      } else if (s.kind === 'ring') {
         ctx.strokeStyle = s.color;
-        ctx.lineWidth = s.kind === 'parry' ? 6 : 5;
+        ctx.lineWidth = 5;
         ctx.beginPath();
         ctx.arc(0, 0, s.radius * (1.15 - alpha * 0.25), 0, Math.PI * 2);
         ctx.stroke();
@@ -7917,86 +7631,6 @@ export class WildHearthEngine {
         ctx.beginPath();
         ctx.arc(0, 0, s.radius * (1.1 - alpha * 0.4), 0, Math.PI * 2);
         ctx.fill();
-      } else if (s.kind === 'thrust') {
-        // Sharp tapered lance flash + stacked expanding shock rings
-        ctx.rotate(s.angle);
-        if (isEpic) {
-          ctx.save();
-          ctx.globalCompositeOperation = 'lighter';
-          ctx.fillStyle = isLegend ? 'rgba(255, 224, 122, 0.45)' : `${s.color}55`;
-          ctx.beginPath();
-          ctx.moveTo(4, -18 * alpha - 2);
-          ctx.lineTo(s.radius + 24, 0);
-          ctx.lineTo(4, 18 * alpha + 2);
-          ctx.closePath();
-          ctx.fill();
-          ctx.restore();
-        }
-        ctx.fillStyle = s.color;
-        ctx.beginPath();
-        ctx.moveTo(8, -(10 + tr * 1.5) * alpha - 2);
-        ctx.lineTo(s.radius + 14 + tr * 4, 0);
-        ctx.lineTo(8, (10 + tr * 1.5) * alpha + 2);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.moveTo(12, -4.5 * alpha);
-        ctx.lineTo(s.radius + 8, 0);
-        ctx.lineTo(12, 4.5 * alpha);
-        ctx.closePath();
-        ctx.fill();
-        const ringCount = isLegend ? 3 : isEpic ? 2 : 1;
-        for (let r = 0; r < ringCount; r += 1) {
-          ctx.strokeStyle = r === 0 ? '#FFFFFF' : isLegend ? '#FFE885' : s.color;
-          ctx.lineWidth = 2.2;
-          ctx.beginPath();
-          ctx.ellipse(24 + r * 22 + prog * 30, 0, 5, 13 + prog * 9 - r * 2, 0, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-      } else {
-        // Dynamic sweeping crescent arc slash scaled by tierRank!
-        const startA = s.angle - s.spread / 2;
-        const headA = startA + s.spread * Math.min(1, prog * 2.4 + 0.35);
-        const tailA = startA + s.spread * Math.max(0, prog - 0.15) * 0.5;
-        if (isEpic) {
-          ctx.save();
-          ctx.globalCompositeOperation = 'lighter';
-          ctx.strokeStyle = isLegend ? 'rgba(255, 224, 122, 0.45)' : `${s.color}55`;
-          ctx.lineWidth = (18 + tr * 3) * alpha + 4;
-          ctx.beginPath();
-          ctx.arc(0, 0, s.radius * 0.86, tailA, headA);
-          ctx.stroke();
-          ctx.restore();
-        }
-        ctx.strokeStyle = s.color;
-        ctx.lineWidth = (11 + tr * 1.8) * alpha + 3;
-        ctx.beginPath();
-        ctx.arc(0, 0, s.radius * 0.85, tailA, headA);
-        ctx.stroke();
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = (3.5 + tr * 0.5) * alpha + 1;
-        ctx.beginPath();
-        ctx.arc(0, 0, s.radius * 0.88, tailA, headA);
-        ctx.stroke();
-        if (tr >= 1) {
-          ctx.globalAlpha = alpha * 0.55;
-          ctx.strokeStyle = isLegend ? '#FFE885' : s.color;
-          ctx.lineWidth = 4.5;
-          ctx.beginPath();
-          ctx.arc(0, 0, s.radius * 0.65, tailA, headA);
-          ctx.stroke();
-        }
-        // Bright star flash racing along the slash leading edge for Epic/Legend!
-        if (isEpic) {
-          const tipX = Math.cos(headA) * s.radius * 0.87;
-          const tipY = Math.sin(headA) * s.radius * 0.87;
-          ctx.fillStyle = '#FFFFFF';
-          ctx.globalAlpha = alpha;
-          ctx.beginPath();
-          ctx.arc(tipX, tipY, 5 + tr, 0, Math.PI * 2);
-          ctx.fill();
-        }
       }
       ctx.restore();
     }

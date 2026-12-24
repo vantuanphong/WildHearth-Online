@@ -134,7 +134,6 @@ export default function App() {
       <TitleScreen
         hasSave={hasSave}
         level={save.level}
-        petsCount={save.pets.length}
         language={save.language ?? 'en'}
         onToggleLanguage={handleToggleLanguage}
         onStart={handleStart}
@@ -155,6 +154,7 @@ export default function App() {
         <HudOverlay
           hud={hud}
           save={save}
+          covered={activeModal !== null}
           onOpenModal={setActiveModal}
           onSetWeapon={(w) => engineRef.current?.setWeapon(w)}
           onAttackHeld={(held) => engineRef.current?.setAttackHeld(held)}
@@ -205,12 +205,10 @@ export default function App() {
         <TownModal
           key={activeModal}
           save={save}
-          initialTab={activeModal === 'quests' ? 'quests' : 'village'}
+          initialTab={activeModal === 'quests' ? 'quests' : 'market'}
           onUpdate={handleSaveUpdate}
           onSleep={() => engineRef.current?.sleepUntilMorning()}
           onClose={() => setActiveModal(null)}
-          onOpenDeck={() => setActiveModal('deck')}
-          onOpenPets={() => setActiveModal('pets')}
           onClaimQuest={(id) => engineRef.current?.claimQuest(id)}
           onUpgradeWeapon={(w) => engineRef.current?.upgradeWeapon(w)}
           onCookRecipe={(r) => engineRef.current?.cookRecipe(r)}

@@ -63,19 +63,3 @@ export function getNpcRoleLabel(id: WorldNpc['id']): string {
   if (id === 'blacksmith') return 'thợ rèn';
   return 'nông dân';
 }
-
-const BONUS_LABELS_VI: Record<string, string> = {
-  'WILDFIRE! +35% DMG': 'Cháy rừng! +35% sát thương',
-  'FIRESTORM! +25% DMG': 'Bão lửa! +25% sát thương',
-  'SANDSTORM! +25% DMG': 'Bão cát! +25% sát thương',
-  'PIERCE! +30% CRIT': 'Xuyên thấu! +30% chí mạng',
-  'THORNBLOOM! +20% DMG': 'Gai nở! +20% sát thương',
-  'Chain strike +40% crit': 'Nối đòn +40% chí mạng',
-  'Vortex boost +35% dmg': 'Lốc xoáy +35% sát thương',
-  'Burst +35% dmg': 'Bùng nổ +35% sát thương',
-  'Wildfire +45% dmg': 'Cháy rừng +45% sát thương',
-};
-
-export function getBonusLabel(text: string, lang: LanguageCode = 'en'): string {
-  return lang === 'vi' ? BONUS_LABELS_VI[text] ?? text : text;
-}

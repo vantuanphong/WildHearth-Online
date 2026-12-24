@@ -1,3 +1,5 @@
+import type { VfxKind } from './vfx';
+
 export type WeaponType = 'sword' | 'bow' | 'staff';
 
 export type ControlMode = 'auto_combo' | 'manual' | 'rhythm';
@@ -325,21 +327,7 @@ export interface SlashEffect {
   radius: number;
   spread: number;
   color: string;
-  kind:
-    | 'arc'
-    | 'thrust'
-    | 'ring'
-    | 'parry'
-    | 'boom'
-    | 'heal'
-    | 'shield'
-    | 'spin'
-    | 'meteor'
-    | 'nova'
-    | 'vine'
-    | 'spirit'
-    | 'launch'
-    | 'dash';
+  kind: VfxKind | 'dash' | 'ring' | 'boom';
   life: number;
   maxLife: number;
   seed?: number;
