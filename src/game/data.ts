@@ -32,7 +32,7 @@ export function getUnlockedSlots(level: number): number {
 }
 
 export function getXpForNextLevel(level: number): number {
-  return Math.round(60 + (level - 1) * 45 + Math.pow(level - 1, 1.35) * 18);
+  return Math.round(80 + (level - 1) * 95 + Math.pow(level - 1, 1.5) * 26);
 }
 
 export function getMaxHp(level: number, cottageLevel: number, petBonusHp = 0, mealHpBonus = 0): number {

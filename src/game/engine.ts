@@ -1315,6 +1315,7 @@ export class WildHearthEngine {
   }
 
   public showToast(text: string, tone: 'info' | 'good' | 'gold' | 'warn' = 'info') {
+    if (this.toast?.text === text) return;
     this.toast = { id: this.toastId++, text, tone };
     this.toastTimer = 2.6;
     this.pushHud();
@@ -1608,7 +1609,10 @@ export class WildHearthEngine {
     this.camY = maxCamY > 0 ? Math.max(0, Math.min(maxCamY, this.py - viewH / 2)) : (WORLD_HEIGHT - viewH) / 2;
   }
 
+  private onLeave = () => writeSave(this.save);
+
   private bindEvents() {
+    window.addEventListener('pagehide', this.onLeave);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('resize', this.onResize);
@@ -1622,6 +1626,7 @@ export class WildHearthEngine {
   }
 
   private unbindEvents() {
+    window.removeEventListener('pagehide', this.onLeave);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('resize', this.onResize);
@@ -2549,12 +2554,7 @@ export class WildHearthEngine {
     }
   }
 
-  private handleMonsterDefeated(m: ActiveMonster, seedDropBonus = 0) {
-    const meta = MONSTER_META[m.species];
-    const lang = this.save.language ?? 'en';
-    const eveningBoost = this.getEveningGlow() > 0.4 ? 1.5 : 1.0;
-    this.save.monstersDefeated += 1;
-    sfx.monster(m.species, 'die', m.x - this.px, Boolean(m.boss));
+  private addFallen(m: ActiveMonster) {
     const image = getMonsterImage(m.species, { variant: m.variant, bossId: m.bossId, time: 0 });
     if (image) {
       const h = this.getMonsterHeight(m);
@@ -2563,6 +2563,15 @@ export class WildHearthEngine {
         image, x: m.x, y: m.y + 14 - (HOVER[m.species] ?? 0), vx: m.vx * push, vy: m.vy * push, h, w: (image.width / image.height) * h, flip: this.px < m.x, life: m.boss ? 2.2 : 1,
       });
     }
+  }
+
+  private handleMonsterDefeated(m: ActiveMonster, seedDropBonus = 0) {
+    const meta = MONSTER_META[m.species];
+    const lang = this.save.language ?? 'en';
+    const eveningBoost = this.getEveningGlow() > 0.4 ? 1.5 : 1.0;
+    this.save.monstersDefeated += 1;
+    sfx.monster(m.species, 'die', m.x - this.px, Boolean(m.boss));
+    this.addFallen(m);
     this.advanceQuest('defeat_monsters', 1);
     if (m.boss) {
       const isCavern = m.bossId === 'cavern';
@@ -2685,6 +2694,7 @@ export class WildHearthEngine {
       sfx.levelUp();
       const bIdx = this.monsters.indexOf(m);
       if (bIdx >= 0) this.monsters.splice(bIdx, 1);
+      this.dismissHelpers(m);
       this.callbacks.onSaveChange({ ...this.save });
       return;
     }
@@ -3005,6 +3015,16 @@ export class WildHearthEngine {
     this.monsters.push(m);
   }
 
+  private dismissHelpers(boss: ActiveMonster) {
+    const helpers = this.monsters.filter((h) => h.summoner === boss.id);
+    for (const h of helpers) {
+      this.addFallen(h);
+      // Marked dead so its spells go too
+      h.hp = 0;
+    }
+    if (helpers.length) this.monsters = this.monsters.filter((h) => h.summoner !== boss.id);
+  }
+
   private spawnBoss(bossId: BossId) {
     if (this.monsters.some((m) => m.bossId === bossId)) return;
     const { species, x, y, level } = BOSSES[bossId];
@@ -3158,6 +3178,11 @@ export class WildHearthEngine {
     }
     // In quickly, out slowly, so the drums do not stutter between two monsters
     this.fight = fighting ? Math.min(1, this.fight + dt * 1.6) : Math.max(0, this.fight - dt * 0.22);
+    // Catching your breath once the fight is over
+    if (this.fight === 0) {
+      const maxHp = this.getEffectiveMaxHp();
+      if (this.save.hp < maxHp) this.save.hp = Math.min(maxHp, this.save.hp + maxHp * 0.025 * dt);
+    }
     this.bossMusic = bossNear ? 3 : Math.max(0, this.bossMusic - dt);
 
     const zone = this.getZone();
@@ -3866,6 +3891,7 @@ export class WildHearthEngine {
         if (m.boss) {
           m.hp = m.maxHp;
           m.phase2 = false;
+          this.dismissHelpers(m);
         }
       }
       this.px = TOWN_SPAWN.x;
@@ -4793,7 +4819,9 @@ export class WildHearthEngine {
       }
 
       const distToPlayer = Math.hypot(this.px - m.x, this.py - m.y);
-      const playerInForest = this.px >= 630 && this.isSameGround(m);
+      // Nobody chases further than this from home
+      const inReach = Math.hypot(this.px - m.homeX, this.py - m.homeY) < (m.boss ? 360 : 520);
+      const playerInForest = this.px >= 630 && inReach && this.isSameGround(m);
       const meta = MONSTER_META[m.species];
 
       if (m.state === 'stunned') {
@@ -4827,6 +4855,7 @@ export class WildHearthEngine {
           helper.homeX = m.homeX;
           helper.homeY = m.homeY;
           helper.state = 'chase';
+          helper.summoner = m.id;
           this.monsters.push(helper);
         });
         continue;
@@ -4860,7 +4889,15 @@ export class WildHearthEngine {
         m.state = 'chase';
         const angle = Math.atan2(this.py - m.y, this.px - m.x);
         const next = this.pickMove(m, distToPlayer);
-        if (next) {
+        // Two at a time: the others wait for an opening
+        const busy = !m.boss && next !== null && this.monsters.filter((o) => o !== m && !o.boss && (o.state === 'windup' || o.state === 'attack')).length >= 2;
+        if (busy) {
+          // Circle around the hero, each to its own side
+          const side = m.id % 2 ? 1 : -1;
+          const away = distToPlayer < 90 ? -0.5 : 0;
+          m.x += (Math.cos(angle) * away - Math.sin(angle) * side) * chaseSpeed * 0.6 * dt;
+          m.y += (Math.sin(angle) * away + Math.cos(angle) * side) * chaseSpeed * 0.6 * dt;
+        } else if (next) {
           m.move = next;
           m.state = 'windup';
           m.stateTimer = MOVES[next].windup * (m.phase2 ? 0.82 : 1);
@@ -4884,7 +4921,10 @@ export class WildHearthEngine {
         m.state = 'idle';
         if (m.hp < m.maxHp) {
           m.hp = Math.min(m.maxHp, m.hp + m.maxHp * 0.06 * dt);
-          if (m.hp === m.maxHp) m.phase2 = false;
+          if (m.hp === m.maxHp && m.phase2) {
+            m.phase2 = false;
+            this.dismissHelpers(m);
+          }
         }
         // Gentle wandering near home
         const dh = Math.hypot(m.homeX - m.x, m.homeY - m.y);

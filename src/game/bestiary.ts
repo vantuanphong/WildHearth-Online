@@ -111,7 +111,7 @@ export function pickLevel([min, max]: [number, number], heroLevel: number): numb
 }
 
 export const levelHp = (level: number) => 1.8 * (1 + 0.35 * (level - 1) + 0.036 * (level - 1) ** 2);
-export const levelDmg = (level: number) => 1 + 0.13 * (level - 1);
+export const levelDmg = (level: number) => 0.65 + 0.15 * (level - 1);
 export const levelGold = (level: number) => 1 + 0.1 * (level - 1);
 
 /** Experience grows with the monster's level and dries up once the hero has outgrown it. */

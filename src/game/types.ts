@@ -275,6 +275,8 @@ export interface ActiveMonster {
   /** Seconds before it can be stunned or rooted again. */
   steady?: number;
   phase2?: boolean;
+  /** The boss that called it; it leaves together with that boss. */
+  summoner?: number;
   burnTimer?: number;
   burnTick?: number;
   wallSlamCd?: number;
