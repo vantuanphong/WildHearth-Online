@@ -102,6 +102,8 @@ import {
   WorldDrop,
   ZoneId,
   RopeKind,
+  YardId,
+  YardPiece,
 } from './types';
 import { BOSSES, BossId, HazardKind, MOVES, MoveId, SPECIES_MOVES, Variant, getVariantName, levelDmg, levelGold, levelHp, levelXp, pickLevel } from './bestiary';
 import { CAVE_X, LAVA_POOLS, eachCaveBlock, escapeRock, getCave, getShelter, isRock } from './caves';
@@ -148,6 +150,7 @@ import {
   CLOUD_GATES, Flight, LENT_SWORD, PartingSword, STEP_ON, TAKE_OFF_COST, drawCloudGate, drawFlyingSword, drawLentSword, drawPartingSword, getFlying, startFlight, steer, stepFlight,
 } from './flight';
 import { getDressedHero } from './heroLook';
+import { YARD, YARD_ROOM, addYard, countYard, drawGhost, getYardBars, getYardSolids, getYardStanding, isTaken, snapPiece } from './yard';
 import { GROW_DAYS, TreeStage, WOODS, WOOD_TREES, WoodTree, countSeeds, fell, getTreeStage, plantTree, readWoods, tidyTrees } from './wood';
 import { BITE, CHOP, CHOP_STAND, Chop, PUNCH, DOWN_AT, FALL_TIME, Falling, FlyingWood, drawAxe, drawFalling, drawFlyingWood, drawNotch, drawYoung, getChopPose, moveWood } from './woodScene';
 import { FEATHER_REACH, Flyover, LANDINGS, drawFeather, drawFlyover, hasLanded, isFlyoverDue, startFlyover } from './flyover';
@@ -1834,6 +1837,10 @@ export class WildHearthEngine {
       return;
     }
     if (this.standUp() || this.dig || this.chop || this.planting) return;
+    if (this.placing) {
+      this.putDown();
+      return;
+    }
     if (this.getStoryNow()?.kind === 'hearth' && this.isByHearth()) {
       this.callbacks.onOpenModal('story');
       return;
@@ -1976,6 +1983,11 @@ export class WildHearthEngine {
     }
     if (this.canFish()) {
       this.castLine();
+      return;
+    }
+    const piece = this.getPieceNear();
+    if (piece) {
+      this.pickUpPiece(piece);
       return;
     }
     this.showToast(this.tr('Nothing to do here', 'Ở đây không có gì để làm'), 'info');
@@ -2622,6 +2634,80 @@ export class WildHearthEngine {
     this.dig = null;
     this.chop = null;
     this.planting = null;
+    this.placing = null;
+  }
+
+  /** What the hero is about to set down. */
+  private placing: YardId | null = null;
+
+  public startPlacing(id: YardId) {
+    if (this.indoors || this.flight || this.swimming || countYard(this.save, id) < 1) {
+      this.showToast(this.tr('Step outside first', 'Ra ngoài đất trống đã nhé'), 'warn');
+      return;
+    }
+    this.dismount();
+    this.stopWork();
+    this.placing = id;
+    this.pushHud();
+  }
+
+  public stopPlacing() {
+    this.placing = null;
+    this.pushHud();
+  }
+
+  private getGhost(): YardPiece | null {
+    return this.placing && snapPiece(this.placing, this.px, this.py, this.pFacing);
+  }
+
+  /** Why it cannot stand there, or null when it can. */
+  private whyNotThere(piece: YardPiece): [string, string] | null {
+    const { x, y } = piece;
+    const zone = this.getZone(piece);
+    if (zone === 'town' || zone === 'lakeside' || (zone === 'farm' && Math.abs(x - 372) < 40)) return ['This ground belongs to the whole village', 'Chỗ này là đất chung của làng'];
+    if (zone === 'cavern' || zone === 'frost_cavern' || zone === 'peak' || getCave(x, y)) return ['The ground here is too hard', 'Đất ở đây cứng quá, không cắm được'];
+    if ((this.save.yard?.length ?? 0) >= YARD_ROOM) return [`That is ${YARD_ROOM} things already. Pick some up first.`, `Bạn đặt tới ${YARD_ROOM} món rồi. Cất bớt đã nhé.`];
+    if (this.getWater(x, y) || !this.canStandAt(x, y) || isTaken(this.save, piece) || getDoorAt(x, y)
+      || CAMPS.some((c) => Math.hypot(c.x - x, c.y - y) < 70) || ORE_ROCKS.some((r) => Math.hypot(r.x - x, r.y - y) < 44)) return ['There is no room here', 'Chỗ này vướng rồi'];
+    return null;
+  }
+
+  private putDown() {
+    const piece = this.getGhost();
+    if (!piece) return;
+    const why = this.whyNotThere(piece);
+    if (why) {
+      this.showToast(this.tr(...why), 'warn');
+      return;
+    }
+    this.save.yard = [...(this.save.yard ?? []), piece];
+    this.save.yardStock = addYard(this.save, piece.id, -1);
+    if (!countYard(this.save, piece.id)) this.placing = null;
+    sfx.chop();
+    for (let i = 0; i < 8; i += 1) this.spawnParticle(piece.x + (i - 3.5) * 6, piece.y + 8, (i - 3.5) * 18, -16 - Math.random() * 20, i % 2 ? '#D4C7B2' : '#A98B66', 4, 0.35, 'circle', { drag: 0.9 });
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  private getPieceNear(): YardPiece | null {
+    if (this.indoors || this.isAloft() || this.swimming) return null;
+    let near: YardPiece | null = null;
+    let best = 40;
+    for (const piece of this.save.yard ?? []) {
+      // The one the hero looks at, when several are in reach
+      const d = Math.hypot(piece.x - this.px - Math.cos(this.pFacing) * 14, piece.y - this.py - 8 - Math.sin(this.pFacing) * 14);
+      if (d < best) [near, best] = [piece, d];
+    }
+    return near;
+  }
+
+  private pickUpPiece(piece: YardPiece) {
+    this.save.yard = (this.save.yard ?? []).filter((p) => p !== piece);
+    this.save.yardStock = addYard(this.save, piece.id, 1);
+    sfx.pickup();
+    this.showToast(this.tr(`Back in the bag: ${YARD[piece.id].name[0].toLowerCase()}`, `Đã cất ${YARD[piece.id].one[1]} vào túi`));
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
   }
 
   private chop: Chop | null = null;
@@ -2644,7 +2730,9 @@ export class WildHearthEngine {
     // By the water the rod goes first; the tree has another side
     if (this.indoors || this.isAloft() || this.swimming || this.canFish()) return null;
     let near: WoodTree | null = null;
-    let best = 62;
+    // Something the hero set down goes before a tree further off
+    const piece = this.getPieceNear();
+    let best = piece ? Math.min(62, Math.hypot(piece.x - this.px, piece.y - this.py)) : 62;
     for (const tree of WOOD_TREES.values()) {
       const d = Math.hypot(tree.x - this.px, tree.y + 4 - this.py);
       if (d >= best || this.falling.some((f) => f.tree === tree)) continue;
@@ -3610,8 +3698,7 @@ export class WildHearthEngine {
     return { px: x, py: y };
   }
 
-  private getZone(): ZoneId {
-    const { x, y } = this.getHeroPosition();
+  private getZone({ x, y } = this.getHeroPosition()): ZoneId {
     if (y < CLIFFS[3].foot) return 'peak';
     if (y < CLIFFS[0].foot) return 'foothill';
     if (y < -4180) return 'falls';
@@ -3661,6 +3748,7 @@ export class WildHearthEngine {
     if (e.code === 'KeyG') this.cycleHeld();
     if (e.code === 'KeyH') this.toggleRide();
     if (e.code === 'KeyE') this.triggerInteract();
+    if (e.code === 'Escape' && this.placing) this.stopPlacing();
     if (e.code === 'KeyQ') this.cycleWeapon();
     if (e.code === 'KeyR') this.triggerPotion();
     if (e.code === 'KeyI') this.callbacks.onOpenModal('bag');
@@ -4033,6 +4121,12 @@ export class WildHearthEngine {
 
   private performAttack() {
     if (this.standUp()) return;
+    if (this.placing) {
+      if (this.attackCooldown > 0) return;
+      this.attackCooldown = 0.35;
+      this.putDown();
+      return;
+    }
     if (this.blocking || this.indoors || this.drill || this.isBusySwimming()) return;
     this.stopWork();
     this.dismount();
@@ -6369,6 +6463,7 @@ export class WildHearthEngine {
     if (!over && (_isMonster || !this.canLeap())) {
       for (const [x1, x2, y] of FENCES_H) pushRect(x1, y - 6, x2, y + 6);
       for (const [x, y1, y2] of FENCES_V) pushRect(x - 6, y1, x + 6, y2);
+      for (const [x1, y1, x2, y2] of getYardSolids(this.save)) pushRect(x1, y1, x2, y2);
     }
     for (const h of HOUSES) pushHouse(h.x - h.w * 0.44, h.y - 62, h.x + h.w * 0.44, h.y - 4);
     if (!below && over) this.slipping = slid;
@@ -8050,6 +8145,8 @@ export class WildHearthEngine {
     if (dear) hint = this.tr(`Stroke ${dear.pet.nickname}`, `Vuốt ve ${dear.pet.nickname}`);
     if (!hint && this.fishingState !== 'idle') hint = this.fishingState === 'bite' ? this.tr('Reel in!', 'Kéo cần!') : this.tr('Waiting for a bite...', 'Đang chờ cá cắn câu...');
     if (!hint && !this.indoors && this.canFish()) hint = this.tr('Fish here', 'Câu cá');
+    const piece = hint ? null : this.getPieceNear();
+    if (piece) hint = this.tr(`Pick up ${YARD[piece.id].one[0]}`, `Cất ${YARD[piece.id].one[1]}`);
 
     const curZone = this.getZone();
     const curLang = this.save.language ?? 'en';
@@ -8115,7 +8212,8 @@ export class WildHearthEngine {
       rhythmWindow: Math.min(1, this.rhythmElapsed / Math.max(0.1, this.rhythmPeriod)),
       rhythmActive: this.rhythmActive,
       dashCooldown: Math.max(0, Math.min(1, this.dashCooldown / dashCdMax)),
-      interactHint: hint,
+      interactHint: this.placing ? this.tr(`Set down ${YARD[this.placing].one[0]} (${countYard(this.save, this.placing)} left)`, `Đặt ${YARD[this.placing].one[1]} (còn ${countYard(this.save, this.placing)})`) : hint,
+      placing: Boolean(this.placing),
       tutorial: getTutorialStep(this.save.tutorial),
       toast: this.toast,
       activePet,
@@ -8861,6 +8959,16 @@ export class WildHearthEngine {
         },
       });
     }
+
+    renderList.push(...getYardStanding(ctx, this.save, isVisible, snow, (gx, gy) => {
+      const r = 38 + evening * 18 + Math.sin(this.elapsed * 3.4 + gx) * 3.5;
+      ctx.save();
+      ctx.globalAlpha = 0.24 + evening * 0.72;
+      ctx.drawImage(getLanternHalo(), Math.round(gx - r), Math.round(gy - r), r * 2, r * 2);
+      ctx.restore();
+    }));
+    const ghost = this.getGhost();
+    if (ghost) renderList.push({ y: ghost.y + 3, draw: () => drawGhost(ctx, ghost, !this.whyNotThere(ghost), this.elapsed) });
 
     const lanternSprite = getLoadedSprite('lanternPost');
     for (let li = 0; li < LANTERNS.length; li += 1) {
@@ -9682,6 +9790,8 @@ export class WildHearthEngine {
     });
     for (const tree of WALL_TREES) add(getLoadedSprite(`${tree.kind}Tree`), tree.x, tree.y + 10, { h: tree.h }, 0.5, true);
     for (const palm of PALM_TREES) add(getLoadedSprite('palmTree'), palm.x, palm.y + 8, { h: 142 * palm.scale }, 0.4, true);
+    casters.push(...getYardBars(this.save, isVisible));
+    for (const p of this.save.yard ?? []) if (p.id !== 'fence') add(getLoadedSprite(p.id === 'bench' ? 'bench' : 'lanternPost'), p.x, p.y + 6, p.id === 'bench' ? { w: 64 } : { h: 64 });
     for (const lantern of LANTERNS) add(getLoadedSprite('lanternPost'), lantern.x, lantern.y + 7, { h: 64 });
     for (const house of HOUSES) add(getHouseImage(house.roof), house.x, house.y - 3, { w: house.w });
     for (const stall of VILLAGE_STALLS) add(getStallImage(stall.awning), stall.x, stall.y + 5, { w: 120 });
@@ -9733,6 +9843,7 @@ export class WildHearthEngine {
     const lights: Light[] = [];
     const flicker = (seed: number) => 0.92 + Math.sin(this.elapsed * 9 + seed) * 0.04 + Math.sin(this.elapsed * 14.3 + seed * 2) * 0.04;
     for (const l of LANTERNS) lights.push({ x: l.x, y: l.y - 14, radius: 135, color: '#FFB059', power: 0.6 });
+    for (const p of this.save.yard ?? []) if (p.id === 'lamp') lights.push({ x: p.x, y: p.y - 14, radius: 150, color: '#FFB059', power: 0.66 });
     lights.push({ x: 136, y: 706, radius: 170, color: '#FFA24D', power: 0.9 * flicker(3) });
     for (const h of HOUSES) lights.push({ x: h.x, y: h.y - 14, radius: 150, color: '#FFA24D', power: 0.66 });
     for (const stall of VILLAGE_STALLS) lights.push({ x: stall.x, y: stall.y - 20, radius: 110, color: '#FFB765', power: 0.55 });

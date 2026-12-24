@@ -164,6 +164,8 @@ export type DailyQuestKind =
   | 'catch_fish' | 'clean_catch' | 'give_gift' | 'stroke_pet';
 
 export type TradeId = 'fish' | 'farm' | 'cook' | 'care' | 'mine' | 'wood';
+export type YardId = 'fence' | 'bench' | 'lamp';
+export interface YardPiece { id: YardId; x: number; y: number }
 export type WoodId = 'pine' | 'maple' | 'birch' | 'oak';
 export type OreId = 'copper' | 'iron' | 'crystal';
 export interface TradeState {
@@ -264,6 +266,9 @@ export interface PlayerSave {
   axe?: boolean;
   wood?: Record<WoodId, number>;
   treeSeeds?: Record<WoodId, number>;
+  /** Things made by Otto: still in the bag, and set down somewhere. */
+  yardStock?: Record<YardId, number>;
+  yard?: YardPiece[];
   /** Trees that were cut: when, or when they were planted again, as day + time of day. */
   felled?: Record<string, { at: number; planted: boolean; days?: number }>;
   /** The day each rock was last mined out. */
@@ -363,6 +368,8 @@ export interface LiveHudSnapshot {
   rhythmActive: boolean;
   dashCooldown: number; // 0..1
   interactHint: string | null;
+  /** Something in hand that is being set down. */
+  placing: boolean;
   /** The villager close enough to give something to. */
   giftTo: string | null;
   /** Set while the pet at the hero's side could carry them, or already does. */

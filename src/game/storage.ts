@@ -10,6 +10,7 @@ import { ROPE_KINDS } from './ropes';
 import { CHORES } from './daily';
 import { TROUGH_ROOM, readBox } from './petWork';
 import { readJuice, readPress } from './press';
+import { readYard, readYardStock } from './yard';
 import { readFelled, readWoods } from './wood';
 import { readStory } from './story';
 import { readFavors } from './favors';
@@ -175,6 +176,8 @@ export function parseSave(raw: string): PlayerSave | null {
       trades: readTrades(parsed.trades),
       ores: readOres(parsed.ores),
       axe: parsed.axe === true,
+      yardStock: readYardStock(parsed.yardStock),
+      yard: readYard(parsed.yard),
       wood: readWoods(parsed.wood),
       treeSeeds: readWoods(parsed.treeSeeds),
       felled: readFelled(parsed.felled, Number.isFinite(parsed.dayCount) ? (parsed.dayCount as number) : base.dayCount),

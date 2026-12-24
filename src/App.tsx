@@ -208,6 +208,7 @@ export default function App() {
           onSwitchHeld={() => engineRef.current?.cycleHeld()}
           onUsePotion={() => engineRef.current?.triggerPotion()}
           onInteract={() => engineRef.current?.triggerInteract()}
+          onStopPlacing={() => engineRef.current?.stopPlacing()}
           onClaimQuest={(id) => engineRef.current?.claimQuest(id)}
           onSkipTutorial={() => engineRef.current?.skipTutorial()}
           onJoystick={(x, y) => engineRef.current?.setJoystick(x, y)}
@@ -237,6 +238,10 @@ export default function App() {
           onUpdate={handleSaveUpdate}
           onUsePotion={() => engineRef.current?.triggerPotion()}
           onDrink={(id) => engineRef.current?.drinkJuice(id)}
+          onPlace={(id) => {
+            setActiveModal(null);
+            engineRef.current?.startPlacing(id);
+          }}
           onOpen={(modal) => {
             setHost(null);
             setActiveModal(modal);

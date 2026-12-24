@@ -40,3 +40,30 @@ trimmed(ROOT / 'art' / 'items' / 'axe.webp', 48, False).save(SPRITES / 'axe.png'
 for wood in ('pine', 'maple', 'birch', 'oak'):
     Image.open(ITEMS / f'wood_{wood}.png').save(SPRITES / f'woodBit_{wood}.png', optimize=True)
     Image.open(ITEMS / f'cone_{wood}.png').save(SPRITES / f'seedBit_{wood}.png', optimize=True)
+
+# Pictures for the bag of what Otto makes, from the sprites that stand in the world
+def boxed(im, size=48):
+    k = max(1, min(size / im.width, size / im.height)) if max(im.size) < size else min(size / im.width, size / im.height)
+    im = im.resize((round(im.width * k), round(im.height * k)), Image.NEAREST)
+    out = Image.new('RGBA', (size, size))
+    out.alpha_composite(im, ((size - im.width) // 2, (size - im.height) // 2))
+    return out
+
+
+for thing, name in (('bench', 'bench'), ('lamp', 'lanternPost')):
+    im = Image.open(SPRITES / f'{name}.png').convert('RGBA')
+    boxed(im.crop(im.getbbox())).save(ITEMS / f'yard_{thing}.png', optimize=True)
+
+# Two posts and their rails, as drawFenceSegmentH draws them
+fence = Image.new('RGBA', (48, 48))
+bar = lambda c, x, y, w, h: fence.paste(c, (x, y, x + w, y + h))
+for y in (18, 29):
+    bar('#2A1A12', 2, y, 44, 8)
+    bar('#9C6639', 3, y + 2, 42, 4)
+    bar('#C78E59', 3, y + 2, 42, 1)
+for x in (6, 30):
+    bar('#2A1A12', x, 8, 12, 34)
+    bar('#8F5930', x + 2, 10, 8, 30)
+    bar('#C9905B', x + 2, 10, 8, 3)
+    bar('#C9905B', x + 3, 13, 2, 24)
+fence.save(ITEMS / 'yard_fence.png', optimize=True)

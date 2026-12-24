@@ -20,6 +20,7 @@ import { FAVORS, getDoneFavors, getFavorLine, getOpenFavors } from '../game/favo
 import { CHAPTERS, getStoryLine, getStoryStep } from '../game/story';
 import { BossMaterialId, CookingRecipeId, CropId, DailyQuestKind, FishId, PlayerSave, RelicWeaponId, WeaponType } from '../game/types';
 import { JUICE_IDS, PRESS_COST, countJuice, getJuicePrice } from '../game/press';
+import { YARD, YARD_IDS, addYard, countYard } from '../game/yard';
 import { WOODS, WOOD_IDS, countWood, hasWood, payWood } from '../game/wood';
 import { SADDLE } from '../game/riding';
 import { TOWN_NPCS, WorldNpc } from '../game/village';
@@ -557,6 +558,31 @@ export function TownModal({
               </>
             )}
           </div>
+          {YARD_IDS.map((id) => {
+            const { name, about, gold, wood, makes } = YARD[id];
+            return (
+              <div key={id} className="note good">
+                <span className="good-art"><PixelItemIcon kind={`yard_${id}`} /></span>
+                <b>{tr(...name)}</b>
+                <p className="text-soft mb-3 text-[13px]">{tr(...about)} {countYard(save, id) > 0 && tr(`You carry ${countYard(save, id)}.`, `Trong túi đang có ${countYard(save, id)}.`)}</p>
+                <div className="mb-2 text-left">
+                  <Needs lang={lang} items={WOOD_IDS.filter((w) => wood[w]).map((w) => ({ id: w, icon: `wood_${w}` as const, name: tr(...WOODS[w].wood), have: countWood(save, w), need: wood[w]! }))} />
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-main"
+                  disabled={save.gold < gold || !hasWood(save, wood)}
+                  onClick={() => {
+                    sfx.upgrade();
+                    onUpdate({ ...save, gold: save.gold - gold, wood: payWood(save, wood), yardStock: addYard(save, id, makes) });
+                    flash(tr('In your bag. Take it out where you want it.', 'Để trong túi rồi đó, ra ngoài mở túi là đặt được'));
+                  }}
+                >
+                  {tr('Have it made', 'Đặt đóng')} <Price gold={gold} have={purse} />
+                </button>
+              </div>
+            );
+          })}
           <ol className="note home-steps">
             {COTTAGE_UPGRADES.map((home) => (
               <li key={home.level} className={home.level > save.cottageLevel + 1 ? 'opacity-60' : ''}>

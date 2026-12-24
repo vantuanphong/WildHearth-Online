@@ -34,6 +34,7 @@ interface HudOverlayProps {
   onRide: () => void;
   onUsePotion: () => void;
   onInteract: () => void;
+  onStopPlacing: () => void;
   onClaimQuest: (questId: string) => void;
   onSkipTutorial: () => void;
   onJoystick: (x: number, y: number) => void;
@@ -162,6 +163,7 @@ export function HudOverlay({
   onRide,
   onUsePotion,
   onInteract,
+  onStopPlacing,
   onClaimQuest,
   onSkipTutorial,
   onJoystick,
@@ -356,6 +358,12 @@ export function HudOverlay({
         {!touch && <kbd className="hud-kbd">E</kbd>}
         {hud.interactHint}
       </button>
+      {hud.placing && (
+        <button type="button" onClick={onStopPlacing} className="hud-frame pointer-events-auto flex min-h-9 items-center gap-2 px-3 text-sm font-bold pointer-coarse:min-h-11">
+          {!touch && <kbd className="hud-kbd">Esc</kbd>}
+          {t(lang, 'Done', 'Xong')}
+        </button>
+      )}
       {hud.fishingBait && (
         <button
           type="button"

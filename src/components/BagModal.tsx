@@ -9,16 +9,17 @@ import { ROPES, ROPE_NOTES, ROPE_KINDS, countRopes, getRopeInHand } from '../gam
 import { ORES, ORE_IDS } from '../game/trades';
 import { WOOL_PRICE } from '../game/petWork';
 import { JUICES, JUICE_IDS, countJuice, getJuicePrice } from '../game/press';
+import { YARD, YARD_IDS, countYard } from '../game/yard';
 import { WOODS, WOOD_IDS, countSeeds, countWood } from '../game/wood';
 import { feedPet, getMealsLeft } from '../game/pets';
-import { BossMaterialId, CropId, FishId, JuiceId, PlayerSave, RelicWeaponId } from '../game/types';
+import { BossMaterialId, CropId, FishId, JuiceId, YardId, PlayerSave, RelicWeaponId } from '../game/types';
 import { PixelItemIcon, PixelItemKind } from './CardArt';
 import { Shelf } from './Counter';
 import { Detail, Panel, Price, useNotice } from './Panel';
 
-type Group = 'gear' | 'crops' | 'fruit' | 'fish' | 'juice' | 'wool' | 'seeds' | 'cores' | 'ore' | 'wood' | 'cones';
+type Group = 'gear' | 'crops' | 'fruit' | 'fish' | 'juice' | 'wool' | 'seeds' | 'cores' | 'ore' | 'wood' | 'cones' | 'yard';
 type Pocket = 'all' | 'use' | 'food' | 'farm';
-const POCKET: Record<Group, Pocket> = { gear: 'use', cores: 'use', ore: 'use', wood: 'use', cones: 'farm', crops: 'food', fruit: 'food', fish: 'food', juice: 'food', wool: 'farm', seeds: 'farm' };
+const POCKET: Record<Group, Pocket> = { gear: 'use', cores: 'use', ore: 'use', wood: 'use', cones: 'farm', yard: 'use', crops: 'food', fruit: 'food', fish: 'food', juice: 'food', wool: 'farm', seeds: 'farm' };
 
 interface Item {
   id: string;
@@ -40,11 +41,12 @@ interface BagModalProps {
   onUpdate: (next: PlayerSave) => void;
   onUsePotion: () => void;
   onDrink: (id: JuiceId) => void;
+  onPlace: (id: YardId) => void;
   onOpen: (screen: 'kitchen' | 'forge' | 'shop') => void;
   onClose: () => void;
 }
 
-export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onOpen, onClose }: BagModalProps) {
+export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onPlace, onOpen, onClose }: BagModalProps) {
   const lang = save.language ?? 'en';
   const tr = (en: string, vi: string) => t(lang, en, vi);
   const loc = (text: string) => localize(text, lang);
@@ -95,6 +97,10 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onOp
     ...ORE_IDS.map((id): Item => ({
       id, group: 'ore', name: tr(...ORES[id].name), qty: save.ores?.[id] ?? 0, icon: id,
       notes: [tr('Bram takes a weapon past level 2 with ore', 'Bram dùng quặng để nâng vũ khí từ cấp 2 trở lên')],
+    })),
+    ...YARD_IDS.map((id): Item => ({
+      id: `yard_${id}`, group: 'yard', name: tr(...YARD[id].name), qty: countYard(save, id), icon: `yard_${id}`,
+      notes: [tr(...YARD[id].about), tr('Stand by one to pick it up again', 'Muốn dời thì lại gần rồi cất vào túi')],
     })),
     ...WOOD_IDS.map((id): Item => ({
       ...goods({ kind: 'wood', id: `wood_${id}` }, 'wood', '', countWood(save, id), WOODS[id].price), name: tr(...WOODS[id].wood),
@@ -191,6 +197,9 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onOp
                   <button type="button" className="btn btn-main" disabled={hp >= maxHp} onClick={onUsePotion}>
                     {hp >= maxHp ? tr('Health is full', 'Máu đang đầy') : tr(`Drink (${hp}/${maxHp})`, `Uống (${hp}/${maxHp})`)}
                   </button>
+                )}
+                {item.group === 'yard' && (
+                  <button type="button" className="btn btn-main" onClick={() => onPlace(item.id.slice(5) as YardId)}>{tr('Set it down', 'Đem ra đặt')}</button>
                 )}
                 {item.goods?.kind === 'juice' && (
                   <button type="button" className="btn btn-main" onClick={() => item.goods?.kind === 'juice' && onDrink(item.goods.id)}>{tr('Drink', 'Uống')}</button>

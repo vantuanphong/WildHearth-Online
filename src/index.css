@@ -422,7 +422,7 @@ h2, h3, h4 { font-weight: 400; }
 .atlas-tall .atlas-map { max-width: calc((min(680px, 100dvh - 32px) - 170px) * 0.527); }
 .atlas-tag { position: absolute; transform: translate(-50%, -50%); }
 .atlas-list { display: none; grid-template-columns: 1fr 1fr; gap: 8px; }
-.atlas-hero { position: absolute; z-index: 1; width: 14px; height: 14px; border: 3px solid #2A170C; background: #FFF6E0; transform: translate(-50%, -50%); }
+.atlas-hero { pointer-events: none; position: absolute; z-index: 1; width: 14px; height: 14px; border: 3px solid #2A170C; background: #FFF6E0; transform: translate(-50%, -50%); }
 @media (max-width: 767px), (max-height: 480px) {
   .atlas-tag { display: none; }
   .atlas-list { display: grid; }

@@ -35,7 +35,7 @@ const POST_GAP_H = 36;
 const POST_GAP_V = 46;
 
 /** Snow lying along a flat edge, a little uneven. */
-function drawSnowLine(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, amount: number) {
+export function drawSnowLine(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, amount: number) {
   if (amount <= 0.03) return;
   const alpha = ctx.globalAlpha;
   ctx.globalAlpha = alpha * amount;
