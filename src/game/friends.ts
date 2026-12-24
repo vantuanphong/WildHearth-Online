@@ -1,4 +1,5 @@
 import { generateCard } from './data';
+import { countDaily } from './daily';
 import { addRopes } from './ropes';
 import { Goods, takeItem } from './petFood';
 import { PlayerSave } from './types';
@@ -56,6 +57,7 @@ export function giveGift(save: PlayerSave, id: string, gift: Goods): { save: Pla
     ...save, ...takeItem(save, gift, 1),
     friends: { ...save.friends, [id]: Math.min(HEART * MOST_HEARTS, (save.friends?.[id] ?? 0) + (liked ? 20 : 8)) },
     giftDay: { ...save.giftDay, [id]: save.dayCount },
+    dailyQuests: countDaily(save, 'give_gift').quests,
   };
   const reached = getHearts(next, id);
   if (reached === before) return { save: next, liked, thanks: null };

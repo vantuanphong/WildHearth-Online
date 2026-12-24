@@ -147,7 +147,16 @@ export type RelicWeaponId = 'ember_blade' | 'glacier_bow' | 'storm_staff';
 
 export type LanguageCode = 'en' | 'vi';
 
-export type DailyQuestKind = 'defeat_monsters' | 'harvest_crops' | 'catch_fish';
+export type DailyQuestKind =
+  | 'defeat_monsters' | 'catch_pet' | 'perfect_block' | 'beat_elite'
+  | 'harvest_crops' | 'plant_seeds' | 'pick_fruit' | 'cook_meal'
+  | 'catch_fish' | 'clean_catch' | 'give_gift' | 'stroke_pet';
+
+/** Something a friend asked for. */
+export interface FavorState {
+  count: number;
+  done: boolean;
+}
 
 export interface DailyQuest {
   id: string;
@@ -224,6 +233,7 @@ export interface PlayerSave {
   /** How far the hero is with each water teacher, and seconds spent practising what they taught. */
   lessons?: Partial<Record<WaterSkill, number>>;
   story?: StoryState;
+  favors?: Record<string, FavorState>;
   practice?: Partial<Record<WaterSkill, number>>;
   /** Carrying Finn's bait box. */
   baitBox?: boolean;

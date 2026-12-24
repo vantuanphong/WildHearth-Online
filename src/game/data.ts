@@ -1,3 +1,4 @@
+import { createDailyQuests } from './daily';
 import {
   AffixType,
   BossMaterialId,
@@ -1194,14 +1195,6 @@ export const RELIC_WEAPONS: Record<RelicWeaponId, RelicWeaponMeta> = {
     materials: { ember_core: 1, frost_core: 1 },
   },
 };
-
-export function createDailyQuests(day: number): DailyQuest[] {
-  return [
-    { id: `q_hunt_${day}`, kind: 'defeat_monsters', title: 'Clear Hunting Woods', progress: 0, target: 4, rewardGold: 60, rewardDust: 20, rewardOrbs: 1, claimed: false },
-    { id: `q_farm_${day}`, kind: 'harvest_crops', title: 'Harvest Farm Crops', progress: 0, target: 2, rewardGold: 45, rewardDust: 15, rewardOrbs: 1, claimed: false },
-    { id: `q_fish_${day}`, kind: 'catch_fish', title: 'Fish by the Bridge', progress: 0, target: 2, rewardGold: 55, rewardDust: 18, rewardOrbs: 1, claimed: false },
-  ];
-}
 
 export interface PassiveSkillMeta {
   id: PassiveSkillId;

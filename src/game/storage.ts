@@ -6,8 +6,10 @@ import { readLessons, readPractice } from './lessons';
 import { TUTORIAL } from './tutorial';
 import { LanguageCode, PlayerSave } from './types';
 import { ROPE_KINDS } from './ropes';
+import { CHORES } from './daily';
 import { TROUGH_ROOM, readBox } from './petWork';
 import { readStory } from './story';
+import { readFavors } from './favors';
 import { TEAM_SIZE, TRAITS, pickActive, sizeFromUid, traitsFromUid } from './pets';
 
 const STORAGE_KEY = 'wildhearth_online_save_v1';
@@ -163,6 +165,7 @@ export function parseSave(raw: string): PlayerSave | null {
       saddle: parsed.saddle === true,
       lessons: readLessons(parsed.lessons),
       story: readStory(parsed.story),
+      favors: readFavors(parsed.favors),
       practice: readPractice(parsed.practice),
       baitBox: parsed.baitBox === true,
       camps: Array.isArray(parsed.camps) ? parsed.camps.filter((id) => typeof id === 'string') : [],
@@ -189,7 +192,7 @@ export function parseSave(raw: string): PlayerSave | null {
           ? parsed.weather
           : base.weather,
       fishCaught: { ...base.fishCaught, ...(parsed.fishCaught ?? {}) },
-      dailyQuests: Array.isArray(parsed.dailyQuests) && parsed.dailyQuests.length > 0 ? parsed.dailyQuests : base.dailyQuests,
+      dailyQuests: Array.isArray(parsed.dailyQuests) && parsed.dailyQuests.length > 0 && parsed.dailyQuests.every((q) => q?.kind in CHORES) ? parsed.dailyQuests : base.dailyQuests,
       bossDefeats: Number.isFinite(parsed.bossDefeats) ? Math.max(0, Math.floor(parsed.bossDefeats as number)) : 0,
       cavernBossDefeats,
       hawkDefeats: Number.isFinite(parsed.hawkDefeats) ? Math.max(0, Math.floor(parsed.hawkDefeats as number)) : 0,

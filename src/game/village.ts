@@ -2,7 +2,7 @@ import { LoadedSpriteKey } from './assetLoader';
 import { SpriteTint } from './spriteTint';
 
 /** What opens when the hero talks to someone. Villagers without a service just chat. */
-export type NpcService = 'shop' | 'forge' | 'deck' | 'kitchen' | 'home' | 'quests' | 'pets' | 'map' | 'tv' | 'gift' | 'lesson' | 'story';
+export type NpcService = 'shop' | 'forge' | 'deck' | 'kitchen' | 'home' | 'quests' | 'pets' | 'map' | 'tv' | 'gift' | 'lesson' | 'story' | 'favor';
 
 export interface WorldNpc {
   id: string;

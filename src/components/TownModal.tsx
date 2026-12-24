@@ -15,6 +15,7 @@ import { getFriendPrice, isClose } from '../game/friends';
 import { ROPES, ROPE_NOTES, ROPE_RECIPES, canMakeRope, countRopes, listNeeds, makeRope } from '../game/ropes';
 import { WOOL_PRICE } from '../game/petWork';
 import { getThingName } from '../game/things';
+import { FAVORS, getDoneFavors, getFavorLine, getOpenFavors } from '../game/favors';
 import { CHAPTERS, getStoryLine, getStoryStep } from '../game/story';
 import { BossMaterialId, CookingRecipeId, CropId, DailyQuestKind, FishId, PlayerSave, RelicWeaponId, WeaponType } from '../game/types';
 import { SADDLE } from '../game/riding';
@@ -68,8 +69,17 @@ const SEED_PRICE: Partial<Record<CropId, number>> = { moon_berry: 18, gold_shroo
 
 const QUEST_ICON: Record<DailyQuestKind, PixelItemKind | 'sword'> = {
   defeat_monsters: 'sword',
+  catch_pet: 'rope_hemp',
+  perfect_block: 'sword',
+  beat_elite: 'sword',
   harvest_crops: 'moon_berry',
+  plant_seeds: 'seed_moon_berry',
+  pick_fruit: 'apple',
+  cook_meal: 'berry_pie',
   catch_fish: 'golden_carp',
+  clean_catch: 'rod_1',
+  give_gift: 'wool',
+  stroke_pet: 'red_berry',
 };
 
 export function TownModal({
@@ -562,6 +572,22 @@ export function TownModal({
               );
             })}
           </div>
+        </Section>
+        <Section title={tr('For friends', 'Chuyện trong xóm')} aside={<span className="text-soft text-sm tabular-nums">{getDoneFavors(save).length}/{Object.keys(FAVORS).length}</span>}>
+          {getOpenFavors(save).length + getDoneFavors(save).length === 0 && (
+            <p className="text-soft">{tr('People ask for more once you are close. Three hearts will do.', 'Thân rồi người ta mới nhờ. Được ba tim là có chuyện để nghe.')}</p>
+          )}
+          <ul className="grid gap-2">
+            {[...getOpenFavors(save), ...getDoneFavors(save)].map((id) => {
+              const done = save.favors?.[id]?.done;
+              return (
+                <li key={id} className={`note ${done ? 'opacity-75' : ''}`}>
+                  <b className="block">{TOWN_NPCS.find((n) => n.id === id)?.name}: {tr(...FAVORS[id].title)}</b>
+                  {done ? tr(...FAVORS[id].thanks) : getFavorLine(save, id, lang === 'vi')}
+                </li>
+              );
+            })}
+          </ul>
         </Section>
         </>
       )}

@@ -1,3 +1,4 @@
+import { CHORES } from './daily';
 import { DailyQuestKind, LanguageCode, WeaponType, WeatherType, ZoneId } from './types';
 
 export function t(lang: LanguageCode | undefined, en: string, vi: string): string {
@@ -59,9 +60,7 @@ export function getDayPhaseLabel(phase: string, lang: LanguageCode = 'en'): stri
 }
 
 export function getQuestTitle(kind: DailyQuestKind, lang: LanguageCode = 'en'): string {
-  if (kind === 'defeat_monsters') return t(lang, 'Defeat monsters', 'Hạ quái');
-  if (kind === 'harvest_crops') return t(lang, 'Harvest crops', 'Thu hoạch');
-  return t(lang, 'Catch fish', 'Câu cá');
+  return t(lang, ...CHORES[kind].name);
 }
 
 export function getWeaponLabel(weapon: WeaponType, lang: LanguageCode = 'en'): string {

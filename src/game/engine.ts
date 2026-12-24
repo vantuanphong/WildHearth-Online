@@ -21,7 +21,6 @@ import {
   WORLD_HEIGHT,
   WORLD_MIN_X,
   WORLD_WIDTH,
-  createDailyQuests,
   createUid,
   findElementReaction,
   generateCard,
@@ -137,6 +136,8 @@ import { FENCES_H, FENCES_V, getStructureCasters, getStructures } from './struct
 import {
   FEAST, FEAST_LINE, HEARTH, CHAPTERS, advanceStory, getHearthLevel, getReward, getStory, getStoryLine, getStoryPlace, getStoryStep,
 } from './story';
+import { countDaily, createDailyQuests } from './daily';
+import { countFavor, getFavorLine, getFavorTalk, getOpenFavors } from './favors';
 import { SCENERY, drawFlame, drawHearthFire, drawProp, getCrystalImage, getPropImage } from './scenery';
 import { drawCloudShadows, drawWeather } from './weather';
 
@@ -947,6 +948,7 @@ export class WildHearthEngine {
     for (const [fishId, qty] of Object.entries(recipe.fish ?? {})) {
       this.save.fishCaught[fishId as FishId] = Math.max(0, (this.save.fishCaught[fishId as FishId] ?? 0) - (qty ?? 0));
     }
+    this.advanceQuest('cook_meal');
     this.save.activeMealBuff = {
       recipeId: recipe.id,
       remainingSec: recipe.durationSec,
@@ -1489,6 +1491,7 @@ export class WildHearthEngine {
     const dear = this.getPetToStroke();
     if (dear) {
       const gain = strokePet(dear.pet, this.save.dayCount);
+      this.advanceQuest('stroke_pet');
       if (dear.pet === this.getActivePet()) this.petEmote = { glyph: '♥', color: '#FF7AA8', life: 1.6, maxLife: 1.6 };
       this.petEmoteCooldown = 5;
       sfx.emote();
@@ -1666,6 +1669,7 @@ export class WildHearthEngine {
     const fruit = FRUIT_META[plant.fruit];
     const count = pickFruit(this.save, plant);
     this.finishStep('pick');
+    this.advanceQuest('pick_fruit');
     const top = plant.kind === 'tree' ? 78 : 26;
     if (plant.kind === 'tree') this.treeShake[plant.index] = 0.8;
     else this.bushSway[plant.index] = this.px < plant.x ? 0.3 : -0.3;
@@ -1843,6 +1847,10 @@ export class WildHearthEngine {
       this.callbacks.onOpenModal('lesson', npc.id);
       return;
     }
+    if (getFavorTalk(this.save, npc.id)) {
+      this.callbacks.onOpenModal('favor', npc.id);
+      return;
+    }
     if (npc.service) {
       this.callbacks.onOpenModal(npc.service, npc.id);
       return;
@@ -1967,17 +1975,25 @@ export class WildHearthEngine {
     this.pushHud();
   }
 
+  /** Things friends asked for that have just come true. */
+  private noteForFriends(happened: Parameters<typeof countFavor>[1]) {
+    const { save, ready, changed } = countFavor(this.save, happened);
+    if (!changed) return;
+    this.save = save;
+    const who = this.npcs.find((n) => n.id === ready[0]);
+    if (who) {
+      this.showToast(this.tr(`Done. ${who.name} will want to hear about it.`, `Xong rồi, về kể cho ${who.name} nghe đi.`), 'good');
+      sfx.synergy();
+    }
+    this.callbacks.onSaveChange({ ...this.save });
+  }
+
   private advanceQuest(kind: DailyQuestKind, amount = 1) {
-    let changed = false;
-    for (const q of this.save.dailyQuests) {
-      if (q.kind === kind && !q.claimed && q.progress < q.target) {
-        q.progress = Math.min(q.target, q.progress + amount);
-        changed = true;
-        if (q.progress >= q.target) {
-          this.showToast(this.tr(`Quest done: ${q.title}`, `Xong nhiệm vụ: ${getQuestTitle(q.kind, 'vi')}`), 'good');
-          sfx.synergy();
-        }
-      }
+    const { quests, changed, done } = countDaily(this.save, kind, amount);
+    this.save.dailyQuests = quests;
+    if (done) {
+      this.showToast(this.tr(`Quest done: ${getQuestTitle(kind)}`, `Xong nhiệm vụ: ${getQuestTitle(kind, 'vi')}`), 'good');
+      sfx.synergy();
     }
     if (changed) this.callbacks.onSaveChange({ ...this.save });
   }
@@ -2463,6 +2479,7 @@ export class WildHearthEngine {
     if (pet) pet.bond = Math.min(100, pet.bond + (clean ? 7 : 4));
     this.heroEmote = { glyph: '★', color: '#FFE066', life: 1.3, maxLife: 1.3 };
     this.advanceQuest('catch_fish', 1);
+    if (clean) this.advanceQuest('clean_catch');
     if (fish.place === 'spring') this.countForStory('ice_fish');
     sfx.catchSuccess();
     const name = localize(fish.name, this.save.language);
@@ -3053,6 +3070,7 @@ export class WildHearthEngine {
       plot.cropId = chosen;
       plot.progress = 0.05;
       plot.watered = true;
+      this.advanceQuest('plant_seeds');
       sfx.farmPop();
       this.spawnText(pos.x, pos.y - 18, this.tr(`Planted ${CROP_META[chosen].name}`, `Đã trồng ${localize(CROP_META[chosen].name, 'vi')}`), '#9BF0BA');
       this.callbacks.onSaveChange({ ...this.save });
@@ -4037,6 +4055,8 @@ export class WildHearthEngine {
       return;
     }
     if (m.variant === 'ember') this.countForStory('embers');
+    this.noteForFriends({ beat: m.species });
+    if (m.elite) this.advanceQuest('beat_elite');
     this.gainXp(Math.round(meta.xp * levelXp(m.level, this.save.level) * (m.elite ? 1.8 : 1)));
     const luckyCard = this.getEquippedPassiveCard('pas_lucky_harvest');
     const luckyMul = luckyCard ? 1 + Math.min(0.4, 0.18 * this.getPassiveScale(luckyCard)) : 1.0;
@@ -4338,6 +4358,8 @@ export class WildHearthEngine {
     this.save.petsCaught += 1;
     this.save.caughtCount = { ...this.save.caughtCount, [species]: (this.save.caughtCount?.[species] ?? 0) + 1 };
     this.finishStep('catch');
+    this.advanceQuest('catch_pet');
+    this.noteForFriends({ caught: species });
     const speciesSet = new Set(this.save.caughtSpecies ?? []);
     speciesSet.add(species);
     this.save.caughtSpecies = Array.from(speciesSet);
@@ -5523,6 +5545,7 @@ export class WildHearthEngine {
       if (isPerfect) {
         // Forgiving, super satisfying Perfect Block!
         this.save.perfectBlocks += 1;
+        this.advanceQuest('perfect_block');
         this.parryBuffTimer = 3.2;
         this.invulnTimer = 0.35;
         const stamGain = 28 + (ironCard ? Math.round(12 * ironScale) : 0);
@@ -6092,6 +6115,7 @@ export class WildHearthEngine {
     setRubbleCleared(Boolean(this.save.openings?.includes('rubble')));
     this.updateSwim(dt);
     this.updateGust(dt);
+    if (!this.indoors) this.noteForFriends({ at: { x: this.px, y: this.py } });
     // The better the fire burns, the more good it does to stand by it
     if (this.isByHearth(120) && !this.getPrey(260).length) this.save.hp = Math.min(this.getEffectiveMaxHp(), this.save.hp + this.getEffectiveMaxHp() * 0.012 * getHearthLevel(this.save) * dt);
     this.waterRings = this.waterRings.filter((r) => (r.life -= dt * 1.3) > 0);
@@ -7062,7 +7086,7 @@ export class WildHearthEngine {
       swimming: this.swimming,
       quiet: this.vista !== null || this.feast !== null,
       caption: this.feast ? this.tr(...FEAST[Math.min(FEAST.length - 1, Math.floor(this.feast.t / FEAST_LINE))]) : null,
-      lessons: [getStoryLine(this.save, curLang === 'vi'), ...getLessonLines(this.save, curLang, this.floatsPassed.size)].filter((l): l is string => l !== null),
+      lessons: [getStoryLine(this.save, curLang === 'vi'), ...getLessonLines(this.save, curLang, this.floatsPassed.size), ...getOpenFavors(this.save).slice(0, 2).map((id) => getFavorLine(this.save, id, curLang === 'vi'))].filter((l): l is string => l !== null),
       ride: this.riding ? 'down' : !this.indoors && this.getActivePet() && !whyNotRide(this.save, this.getActivePet()!) ? 'up' : null,
       orbKind: getRopeInHand(this.save),
       heartOrbs: countRopes(this.save, getRopeInHand(this.save)),
@@ -9344,7 +9368,7 @@ export class WildHearthEngine {
     }
 
     const speech = this.npcSpeech[npc.id];
-    if (!speech && !this.feast && (this.isStoryWith(npc.id) || isLessonDue(this.save, npc.id))) this.drawDueMark(ctx, x, y - height - (near ? 24 : 6));
+    if (!speech && !this.feast && (this.isStoryWith(npc.id) || isLessonDue(this.save, npc.id) || getFavorTalk(this.save, npc.id))) this.drawDueMark(ctx, x, y - height - (near ? 24 : 6));
     if (this.feast) return;
     if (!speech && !near) return;
     const text = speech ? speech.text : npc.name;
