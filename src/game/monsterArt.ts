@@ -15,6 +15,9 @@ const golem = (stone: string, moss: string): SpriteTint[] => [
 const slime = (to: string): SpriteTint[] => [{ hue: [80, 210], sat: 0.15, light: [0.12, 0.9], y: [0, 1], to }];
 const coat = (to: string): SpriteTint[] => [{ hue: [8, 48], sat: 0.42, light: [0.16, 0.8], y: [0, 1], to }];
 
+const cap = (to: string): SpriteTint[] => [{ hue: [340, 22], sat: 0.35, light: [0.15, 0.72], y: [0, 0.65], to }];
+const wool = (to: string): SpriteTint[] => [{ hue: [180, 250], sat: 0.08, light: [0.55, 0.985], y: [0, 1], to }];
+
 const TINTS: Record<string, SpriteTint[]> = {
   'ember-golem': golem('#6B4A48', '#E8602A'),
   'frost-golem': golem('#7FA3C2', '#BFE9F8'),
@@ -26,15 +29,29 @@ const TINTS: Record<string, SpriteTint[]> = {
   'ember-mushroom': [{ hue: [340, 22], sat: 0.35, light: [0.15, 0.72], y: [0, 0.65], to: '#5A464E' }],
   'frost-fox': coat('#8DB9DE'),
   'boss-night_alpha': coat('#7A6CC8'),
+  // Evolved pets, first and second stage; the red scarf and the faces keep their colours
+  'evo1-slime': slime('#5FB4F2'),
+  'evo2-slime': slime('#F2C24A'),
+  'evo1-mushroom': cap('#F0A02E'),
+  'evo2-mushroom': cap('#7A54D8'),
+  'evo1-fox': coat('#E0405E'),
+  'evo2-fox': coat('#B9A2F2'),
+  'evo1-sheep': wool('#8FE3EE'),
+  'evo2-sheep': wool('#A6EBB4'),
+  'evo1-golem': golem('#7C8FA8', '#46C8E8'),
+  'evo2-golem': golem('#8C7A5E', '#F0B838'),
 };
 
-const FUR: Record<Variant, string[]> = {
+type Look = Variant | 'evo1' | 'evo2';
+const FUR: Record<Look, string[]> = {
+  evo1: ['#2E1F4A', '#4A3372', '#6B4C9E', '#9676CC'],
+  evo2: ['#1C1B2C', '#34324E', '#524E78', '#D8A93A'],
   ember: ['#3A1F26', '#5C2F33', '#80433D', '#A85C48'],
   frost: ['#2F4A6C', '#4C7097', '#76A0C6', '#B4D6EC'],
 };
-const EYES: Record<Variant, string> = { ember: '#FFD24A', frost: '#E9FBFF' };
+const EYES: Record<Look, string> = { evo1: '#FF9ECF', evo2: '#FFE27A', ember: '#FFD24A', frost: '#E9FBFF' };
 
-function getBat(variant: Variant, frame: number): HTMLCanvasElement {
+function getBat(variant: Look, frame: number): HTMLCanvasElement {
   const lift = [-9, -2, 5][frame];
   const fur = FUR[variant];
   return bake(`bat-${variant}-${frame}`, 36, 24, '#160D16', (x, y) => {
@@ -55,13 +72,15 @@ function getBat(variant: Variant, frame: number): HTMLCanvasElement {
   });
 }
 
-const FLAME: Record<Variant, string[]> = {
+const FLAME: Record<Look, string[]> = {
+  evo1: ['#A8641A', '#E09A2C', '#FFC94F', '#FFE9A0', '#FFFBE6'],
+  evo2: ['#5B3FB0', '#8E6AE0', '#C09BFF', '#E8D6FF', '#FFFFFF'],
   ember: ['#A9321E', '#E8602A', '#FFA63F', '#FFE08A', '#FFF7DA'],
   frost: ['#2E6EA8', '#4BA5DA', '#86D3F5', '#C9F1FF', '#FFFFFF'],
 };
 
-function getWisp(variant: Variant, frame: number): HTMLCanvasElement {
-  return bake(`wisp-${variant}-${frame}`, 22, 28, variant === 'ember' ? '#5A1A18' : '#173A62', (x, y) => {
+function getWisp(variant: Look, frame: number): HTMLCanvasElement {
+  return bake(`wisp-${variant}-${frame}`, 22, 28, { ember: '#5A1A18', frost: '#173A62', evo1: '#5A3410', evo2: '#2C1D62' }[variant], (x, y) => {
     const up = Math.max(0, (18 - y) / 18);
     const mid = 10.5 + Math.sin(y * 0.42 + frame * 2.1) * 3.4 * up;
     const half = y > 18 ? Math.sqrt(Math.max(0, 64 - (y - 18) ** 2)) : 8 * Math.pow(1 - up, 0.75);
@@ -75,15 +94,16 @@ function getWisp(variant: Variant, frame: number): HTMLCanvasElement {
 }
 
 /** The monster's picture, or null while the drawings are still loading. */
-export function getMonsterImage(species: MonsterSpecies, look?: { variant?: Variant; bossId?: BossId; time?: number; pose?: MonsterPose | null }): HTMLCanvasElement | null {
+export function getMonsterImage(species: MonsterSpecies, look?: { variant?: Variant; bossId?: BossId; time?: number; pose?: MonsterPose | null; stage?: 0 | 1 | 2 }): HTMLCanvasElement | null {
   const time = look?.time ?? 0;
-  if (species === 'bat') return getBat(look?.variant ?? 'ember', [0, 1, 2, 1][Math.floor(time * 11) % 4]);
-  if (species === 'wisp') return getWisp(look?.variant ?? 'frost', Math.floor(time * 7) % 3);
+  const grown = look?.stage ? (`evo${look.stage}` as Look) : undefined;
+  if (species === 'bat') return getBat(grown ?? look?.variant ?? 'ember', [0, 1, 2, 1][Math.floor(time * 11) % 4]);
+  if (species === 'wisp') return getWisp(grown ?? look?.variant ?? 'frost', Math.floor(time * 7) % 3);
   const pose = look?.pose === 'Raise' && species !== 'golem' ? 'Windup' : look?.pose;
   // Without a drawing of its own, a pose falls back to the standing picture
   const posed = pose ? getLoadedSprite(`${species}${pose}` as LoadedPoseKey) : null;
   const sprite = posed ?? getLoadedSprite(species as LoadedSpriteKey);
-  const id = look?.bossId ? `boss-${look.bossId}` : `${look?.variant}-${species}`;
+  const id = look?.bossId ? `boss-${look.bossId}` : `${grown ?? look?.variant}-${species}`;
   if (!sprite || !TINTS[id]) return sprite;
   const key = posed ? `${id}-${pose}` : id;
   const known = tinted.get(key);

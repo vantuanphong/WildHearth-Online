@@ -7284,7 +7284,7 @@ export class WildHearthEngine {
     for (const npc of this.npcsOutside) add(getNpcImage(npc), npc.x, npc.y + 13, { h: npc.height ?? 50 });
     if (outside(this.px, this.py)) add(getLoadedSprite('hero'), this.px, this.py + 13, { h: 56 });
     const pet = this.getActivePet();
-    if (pet && outside(this.petX, this.petY)) add(getMonsterImage(pet.species, { variant: pet.variant, time: this.elapsed }), this.petX, this.petY + 11, { h: 34 });
+    if (pet && outside(this.petX, this.petY)) add(getMonsterImage(pet.species, { variant: pet.variant, stage: pet.evolutionStage, time: this.elapsed }), this.petX, this.petY + 11, { h: 34 });
     for (const m of this.monsters) {
       if (HOVER[m.species] || !outside(m.x, m.y)) continue;
       add(getMonsterImage(m.species, { variant: m.variant, bossId: m.bossId, time: this.elapsed + m.id * 0.13 }), m.x, m.y + 13, { h: this.getMonsterHeight(m) });
@@ -8013,25 +8013,15 @@ export class WildHearthEngine {
 
     const stage = (pet.evolutionStage ?? 0) as 0 | 1 | 2;
     const scaleBoost = (1 + stage * 0.14) * (pet.alpha ? 1.15 : 1);
-    if (stage >= 1) {
-      const auraColor = stage === 2 ? '#FFD166' : '#7CE8FF';
-      ctx.save();
-      ctx.strokeStyle = auraColor;
-      ctx.globalAlpha = 0.55 + Math.sin(this.elapsed * 5) * 0.2;
-      ctx.lineWidth = stage === 2 ? 2.6 : 1.8;
-      ctx.beginPath();
-      ctx.ellipse(this.petX, this.petY + 11, 17 + stage * 4, 7 + stage * 1.5, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
+    // The grown ones leave a few sparks behind
+    if (stage === 2 && Math.random() < 0.06) this.spawnParticle(this.petX + (Math.random() - 0.5) * 26, this.petY - Math.random() * 24, 0, -14, '#FFE7A3', 3, 0.6, 'star', { glow: true });
 
-    const standing = getMonsterImage(pet.species, { variant: pet.variant, time: this.elapsed });
+    const standing = getMonsterImage(pet.species, { variant: pet.variant, stage: pet.evolutionStage, time: this.elapsed });
     const custom = this.elapsed - this.petActedAt < 0.3
-      ? getMonsterImage(pet.species, { variant: pet.variant, time: this.elapsed, pose: 'Slam' })
+      ? getMonsterImage(pet.species, { variant: pet.variant, stage: pet.evolutionStage, time: this.elapsed, pose: 'Slam' })
       : posed && this.elapsed - this.petWalkedAt < 0.12
-      ? getMonsterImage(pet.species, { variant: pet.variant, pose: getStep(this.petWalked) })
+      ? getMonsterImage(pet.species, { variant: pet.variant, stage: pet.evolutionStage, pose: getStep(this.petWalked) })
       : standing;
-    let crownY = this.petY - 30;
     if (custom && standing) {
       const baseH =
         pet.species === 'golem'
@@ -8045,7 +8035,6 @@ export class WildHearthEngine {
           : 36;
       const targetH = Math.round((custom.height / standing.height) * baseH * scaleBoost);
       const dw = Math.round((custom.width / custom.height) * targetH);
-      crownY = Math.round(this.petY + 12 - bob - targetH - 4);
       const sqY = 0.94 + hop * 0.12;
       const sqX = 2 - sqY;
       ctx.save();
@@ -8057,17 +8046,7 @@ export class WildHearthEngine {
       ctx.restore();
     } else {
       const sp = getMonsterSprite(pet.species, true, 1.5 * scaleBoost);
-      crownY = Math.round(this.petY - sp.height / 2 - bob - 4);
       ctx.drawImage(sp, Math.round(this.petX - sp.width / 2), Math.round(this.petY - sp.height / 2 - bob));
-    }
-
-    // Small golden crown marker for evolved companion pets
-    if (stage >= 1) {
-      ctx.fillStyle = stage === 2 ? '#FFD166' : '#7CE8FF';
-      ctx.fillRect(Math.round(this.petX - 5), crownY, 10, 3);
-      ctx.fillRect(Math.round(this.petX - 5), crownY - 2, 2, 2);
-      ctx.fillRect(Math.round(this.petX - 1), crownY - 3, 2, 3);
-      ctx.fillRect(Math.round(this.petX + 3), crownY - 2, 2, 2);
     }
 
     if (getPetHp(pet) < getPetMaxHp(pet) && this.elapsed - this.petHurtAt < 6) {

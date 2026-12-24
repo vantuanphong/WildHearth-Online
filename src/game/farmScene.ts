@@ -166,7 +166,7 @@ export class FarmScene {
   }
 
   private drawHand(ctx: CanvasRenderingContext2D, pet: CaughtPet, hand: Hand, asleep: boolean, elapsed: number) {
-    const look = { variant: pet.variant, time: asleep ? 0 : elapsed };
+    const look = { variant: pet.variant, stage: pet.evolutionStage, time: asleep ? 0 : elapsed };
     const standing = getMonsterImage(pet.species, look);
     if (!standing) return;
     const digging = pet.species === 'golem' && !hand.moving && !asleep && elapsed % 1.6 < 0.35;

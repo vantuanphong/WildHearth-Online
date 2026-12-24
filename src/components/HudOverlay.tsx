@@ -448,7 +448,7 @@ export function HudOverlay({
             <PixelItemIcon kind="card_pack" className="hud-glyph" />
           </Slot>
           <Slot label={t(lang, 'Pets', 'Thú cưng')} hotkey={key('P')} onClick={() => onOpenModal('pets')}>
-            <PixelPortrait species={hud.activePet?.species ?? 'slime'} variant={hud.activePet?.variant} size={30} />
+            <PixelPortrait species={hud.activePet?.species ?? 'slime'} variant={hud.activePet?.variant} stage={hud.activePet?.evolutionStage} size={30} />
           </Slot>
           <Slot label={t(lang, 'Village', 'Làng')} hotkey={key('B')} onClick={() => onOpenModal('shop')}>
             <HudIcon name="house" className="hud-glyph" />

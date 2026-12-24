@@ -176,7 +176,7 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onClose }: PetsMo
           setTicked(isTicked ? ticked.filter((id) => id !== p.uid) : [...ticked, p.uid]);
         }}
       >
-        <span className={`skill-card-art ${isResting(p) ? 'opacity-50' : ''}`}><PixelPortrait species={p.species} variant={p.variant} size={64} /></span>
+        <span className={`skill-card-art ${isResting(p) ? 'opacity-50' : ''}`}><PixelPortrait species={p.species} variant={p.variant} stage={p.evolutionStage} size={64} /></span>
         <b className="w-full truncate px-1">{p.nickname}</b>
         <span className="skill-card-tier">Lv.{p.level}</span>
         {tab === 'work' ? (
@@ -206,7 +206,7 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onClose }: PetsMo
     return (
       <>
         <div className="flex items-center gap-3 pet-head">
-          <PixelPortrait species={p.species} variant={p.variant} size={76} />
+          <PixelPortrait species={p.species} variant={p.variant} stage={p.evolutionStage} size={76} />
           <div className="min-w-0 flex-1">
             <input
               key={p.uid + p.nickname}
@@ -260,7 +260,7 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onClose }: PetsMo
               <div className="flex gap-2">
                 {team.map((m) => (
                   <button key={m.uid} type="button" className="hud-slot" aria-label={m.nickname} title={m.nickname} onClick={() => change(joinTeam(save, p.uid, m.uid), 'team')}>
-                    <PixelPortrait species={m.species} variant={m.variant} size={38} />
+                    <PixelPortrait species={m.species} variant={m.variant} stage={m.evolutionStage} size={38} />
                   </button>
                 ))}
                 <button type="button" className="btn" onClick={() => setSwapping(false)}>{tr('Never mind', 'Thôi')}</button>

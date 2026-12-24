@@ -8,11 +8,14 @@ import { MonsterSpecies } from '../game/types';
 export function PixelPortrait({
   species,
   variant,
+  stage,
   tamed = true,
   size = 44,
 }: {
   species: MonsterSpecies;
   variant?: Variant;
+  /** How far a pet has evolved. */
+  stage?: 0 | 1 | 2;
   tamed?: boolean;
   size?: number;
 }) {
@@ -32,7 +35,7 @@ export function PixelPortrait({
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    const loaded = getMonsterImage(species, { variant });
+    const loaded = getMonsterImage(species, { variant, stage });
 
     if (loaded) {
       const ratio = Math.min(canvas.width / loaded.width, canvas.height / loaded.height);
@@ -50,7 +53,7 @@ export function PixelPortrait({
 
     const sprite = getMonsterSprite(species, tamed, 2);
     ctx.drawImage(sprite, 0, 0, sprite.width, sprite.height, 0, 0, canvas.width, canvas.height);
-  }, [species, variant, tamed, tick]);
+  }, [species, variant, stage, tamed, tick]);
 
   return (
     <canvas
