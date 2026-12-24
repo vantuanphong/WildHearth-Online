@@ -729,7 +729,7 @@ class SoundFX {
     this.tone(320, 130, 0.11, 'sine', 0.04);
   }
 
-  orbToss() {
+  ropeThrow() {
     this.tone(440, 720, 0.14, 'sine', 0.06);
   }
 

@@ -42,7 +42,7 @@ import {
   BAITS, BITES_A_DAY, BaitId, FishPlace, PLACE_NAME, RODS, getBaitOn, getBitesToday, getPulls, getRodLevel, getSetPrize, getWait, landFish, pickFish, rollSize as rollFishSize,
 } from './fish';
 import {
-  BITE_TIME, RARITY, ROPES, TIE_LEASH, TIE_REACH, Tied, getFill, getLuck, getResist, getTameNeed, isTied, listTameFood, rollRarity, rollSize,
+  BITE_TIME, RARITY, TIE_LEASH, TIE_REACH, Tied, getFill, getLuck, getResist, getTameNeed, listTameFood, rollRarity, rollSize,
 } from './taming';
 import { HOUSES, LAKE, NpcService, TOWN_NPCS, VILLAGE_PROPS, VILLAGE_STALLS, WorldNpc } from './village';
 import { getHouseImage, getNpcImage, getStallImage, getVillageItems } from './villageScene';
@@ -99,7 +99,7 @@ import {
   WeaponType,
   WorldDrop,
   ZoneId,
-  OrbKind,
+  RopeKind,
 } from './types';
 import { BOSSES, BossId, HazardKind, MOVES, MoveId, SPECIES_MOVES, Variant, getVariantName, levelDmg, levelGold, levelHp, levelXp, pickLevel } from './bestiary';
 import { CAVE_X, LAVA_POOLS, eachCaveBlock, escapeRock, getCave, getShelter, isRock } from './caves';
@@ -107,10 +107,10 @@ import { BarCaster, Caster, drawGroundCover, drawSnowCap, drawSunShadows } from 
 import { Light, drawLighting, getDarkness, getSkyColor, getSun } from './lighting';
 import { BUSH_PLANT, FRUIT_META, FRUIT_PLANTS, FruitPlant, TREE_PLANT, getFruitLook, isRipe, pickFruit } from './fruit';
 import { TUTORIAL, TutorialStep, getTutorialStep } from './tutorial';
-import { HOVER, MONSTER_HEIGHT, getMonsterImage, getStep, hasPoses, whiten } from './monsterArt';
+import { GIRTH, HOVER, ROPE_AT, MONSTER_HEIGHT, getMonsterImage, getStep, hasPoses, whiten } from './monsterArt';
 import { CHEST, FARM_SOLIDS, FarmScene, TROUGH } from './farmScene';
 import { TROUGH_ROOM, emptyChest, getGrowthHelp, listBox, runFarm } from './petWork';
-import { ORBS, addOrbs, countOrbs, getOrbInHand, nextOrb } from './orbs';
+import { ROPES, ROPE_KINDS, addRopes, countRopes, getRopeInHand, nextRope } from './ropes';
 import { getThingName } from './things';
 import {
   TEAM_SIZE, TRAITS, getPetHp, getPetMaxHp, getTeam, getTraitEffect, hasGivenName, isPenFull, isResting, pickActive, rollTraits, strokePet, trainPet, SIZES, rollTraitsFor,
@@ -215,7 +215,7 @@ export class WildHearthEngine {
   private blocking = false;
   private blockStartTime = -10;
   private parryBuffTimer = 0;
-  private orbCooldown = 0;
+  private tameCooldown = 0;
   private hitFlash = 0;
 
   // Combo state
@@ -557,7 +557,7 @@ export class WildHearthEngine {
     this.stamina = getHeroMaxStamina(this.save);
     this.dashTimer = 0;
     this.dashCooldown = 0;
-    this.orbCooldown = 0;
+    this.tameCooldown = 0;
     this.invulnTimer = 0;
     this.blocking = false;
     this.parryBuffTimer = 0;
@@ -759,69 +759,21 @@ export class WildHearthEngine {
     return this.getPrey(290).length ? null : this.getNearestNpc();
   }
 
-  public triggerThrowHeartOrb() {
+  public triggerTame() {
     const friend = this.getGiftTarget();
     if (friend) {
       this.callbacks.onOpenModal('gift', friend.id);
       return;
     }
-    if (this.indoors || this.orbCooldown > 0 || this.isBusySwimming()) return;
+    if (this.indoors || this.tameCooldown > 0 || this.isBusySwimming()) return;
     const worn = this.getTameTarget();
     if (worn) {
       if (worn.tied) this.feedTied(worn, worn.tied);
       else this.tieUp(worn);
       return;
     }
-    const kind = getOrbInHand(this.save);
-    const orb = ORBS[kind];
-    if (countOrbs(this.save, kind) <= 0) {
-      this.showToast(this.tr('Out of Heart Orbs. Mina sells more.', 'Hết Cầu Tim. Mua thêm ở quầy Mina nhé.'), 'warn');
-      return;
-    }
-    if (isPenFull(this.save)) {
-      this.showToast(this.tr('Your pen is full. Sell or let some pets go first (P).', 'Chuồng đầy rồi. Bán hoặc thả bớt thú đi đã (P).'), 'warn');
-      return;
-    }
-    Object.assign(this.save, addOrbs(this.save, kind, -1));
-    this.orbCooldown = 0.7;
-    sfx.orbToss();
-
-    let target: ActiveMonster | null = null;
-    let bestD = 290;
-    for (const m of this.monsters) {
-      if (!m.boss && !isTied(m.species) && m.hp / m.maxHp <= orb.below) {
-        const d = Math.hypot(m.x - this.px, m.y - this.py);
-        if (d < bestD) {
-          bestD = d;
-          target = m;
-        }
-      }
-    }
-    const angle = target
-      ? Math.atan2(target.y - this.py, target.x - this.px)
-      : this.pFacing;
-    this.pFacing = angle;
-
-    this.projectiles.push({
-      id: this.entityId++,
-      fromPlayer: true,
-      x: this.px + Math.cos(angle) * 16,
-      y: this.py + Math.sin(angle) * 16,
-      vx: Math.cos(angle) * 340,
-      vy: Math.sin(angle) * 340,
-      dmg: 0,
-      radius: 10,
-      color: orb.color,
-      orb: kind,
-      kind: 'capture_orb',
-      life: 0.9,
-      maxLife: 0.9,
-      hitIds: new Set(),
-      pierce: false,
-      targetMonsterId: target?.id,
-    });
-    this.callbacks.onSaveChange({ ...this.save });
-    this.pushHud();
+    const near = this.getPrey(TIE_REACH + 60).some((m) => !m.boss);
+    if (near) this.showToast(this.tr('Wear it down first, then tie it up', 'Đánh cho nó mệt đã rồi mới trói được'), 'info');
   }
 
   public triggerPotion() {
@@ -1446,9 +1398,9 @@ export class WildHearthEngine {
   private openWildChest(chest: (typeof NORTH_CHESTS)[number]) {
     this.save.chests = [...(this.save.chests ?? []), chest.id];
     this.save.gold += chest.gold;
-    Object.assign(this.save, addOrbs(this.save, 'silver', chest.orbs));
+    Object.assign(this.save, addRopes(this.save, 'silver', chest.orbs));
     sfx.catchSuccess();
-    this.showToast(this.tr(`Found ${chest.gold} gold and ${chest.orbs} Silver Orbs`, `Được ${chest.gold} vàng và ${chest.orbs} Cầu Bạc`), 'gold');
+    this.showToast(this.tr(`Found ${chest.gold} gold and ${chest.orbs} Leather Ropes`, `Được ${chest.gold} vàng và ${chest.orbs} Dây Da`), 'gold');
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -1515,7 +1467,7 @@ export class WildHearthEngine {
       if (this.px < 660) return { x: 690, y: 372, top: 30 };
       const prey = this.monsters.filter((m) => !m.boss && this.isSameGround(m));
       const fair = prey.filter((m) => m.level <= this.save.level + 2);
-      const slimes = step === 'catch' ? fair.filter((m) => isTied(m.species)) : [];
+      const slimes = step === 'catch' ? fair.filter((m) => m.species === 'slime') : [];
       const m = slimes.find((s) => s.tied) ?? nearest(slimes.length ? slimes : fair.length ? fair : prey);
       return m && { x: m.x, y: m.y, top: this.getMonsterHeight(m) + 22 };
     }
@@ -1736,7 +1688,7 @@ export class WildHearthEngine {
     this.save.dust += q.rewardDust;
     this.save.heartOrbs += q.rewardOrbs;
     sfx.upgrade();
-    this.showToast(this.tr(`+${q.rewardGold} gold, +${q.rewardDust} dust, +${q.rewardOrbs} Heart Orb`, `+${q.rewardGold} vàng, +${q.rewardDust} bụi, +${q.rewardOrbs} Cầu Tim`), 'gold');
+    this.showToast(this.tr(`+${q.rewardGold} gold, +${q.rewardDust} dust, +${q.rewardOrbs} Hemp Rope`, `+${q.rewardGold} vàng, +${q.rewardDust} bụi, +${q.rewardOrbs} Dây Gai`), 'gold');
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -2022,8 +1974,8 @@ export class WildHearthEngine {
       const wMeta = WEATHER_META[this.save.weather];
       this.showToast(
         this.tr(
-          `Day ${this.save.dayCount}, ${wMeta.label.toLowerCase()}. You find 25 gold and a Heart Orb.`,
-          `Ngày ${this.save.dayCount}, ${getWeatherLabel(this.save.weather, 'vi').toLowerCase()}. Bạn nhận 25 vàng và 1 Cầu Tim.`
+          `Day ${this.save.dayCount}, ${wMeta.label.toLowerCase()}. You find 25 gold and a Hemp Rope.`,
+          `Ngày ${this.save.dayCount}, ${getWeatherLabel(this.save.weather, 'vi').toLowerCase()}. Bạn nhận 25 vàng và 1 Dây Gai.`
         ),
         'gold'
       );
@@ -2198,12 +2150,12 @@ export class WildHearthEngine {
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.setBlockingState(true);
     if (e.code === 'KeyJ') this.performAttack();
 
-    // Prevent key-repeat from spamming consumables, orbs, modals, or weapon swaps
+    // Prevent key-repeat from spamming consumables, ropes, modals, or weapon swaps
     if (e.repeat) return;
     if (e.code === 'Space') this.triggerDash();
     if (e.code === 'Tab') this.cyclePet();
-    if (e.code === 'KeyF') this.triggerThrowHeartOrb();
-    if (e.code === 'KeyG') this.cycleOrb();
+    if (e.code === 'KeyF') this.triggerTame();
+    if (e.code === 'KeyG') this.cycleHeld();
     if (e.code === 'KeyH') this.toggleRide();
     if (e.code === 'KeyE') this.triggerInteract();
     if (e.code === 'KeyQ') this.cycleWeapon();
@@ -3438,7 +3390,7 @@ export class WildHearthEngine {
         y: m.y,
         vx: (Math.random() - 0.5) * 80,
         vy: -50,
-        kind: 'heart_orb',
+        kind: 'rope_hemp',
         age: 0,
       });
       // Guaranteed boss material drop (forest boss has 35% chance for moonfang shard)
@@ -3570,7 +3522,7 @@ export class WildHearthEngine {
       });
     }
 
-    // Small chance to drop Heart Orb or Potion
+    // Small chance to drop Hemp Rope or Potion
     if (Math.random() < 0.16) {
       this.drops.push({
         id: this.entityId++,
@@ -3578,7 +3530,7 @@ export class WildHearthEngine {
         y: m.y,
         vx: (Math.random() - 0.5) * 80,
         vy: -50,
-        kind: Math.random() < 0.65 ? 'heart_orb' : 'potion',
+        kind: Math.random() < 0.65 ? 'rope_hemp' : 'potion',
         age: 0,
       });
     }
@@ -3608,23 +3560,22 @@ export class WildHearthEngine {
     return Math.round(MONSTER_HEIGHT[m.species] * size);
   }
 
-  /** 0..1, or null while it is still too strong for this orb. */
-  private getCatchChance(m: ActiveMonster, kind: OrbKind): number | null {
-    const ratio = m.hp / m.maxHp;
-    if (m.boss || ratio > ORBS[kind].below) return null;
-    let bonus = 0;
+  /** Worn out enough for the rope in hand. */
+  private canTie = (m: ActiveMonster): boolean => !m.boss && m.hp / m.maxHp <= ROPES[getRopeInHand(this.save)].below;
+
+  /** How much more each bite fills, from cards, a meal and the bow. */
+  private getTameBonus(): number {
+    let bonus = this.save.weapon === 'bow' ? 10 : 0;
     for (const uid of this.save.presets[this.save.activePreset].slice(0, getUnlockedSlots(this.save.level))) {
       for (const af of this.save.cards.find((c) => c.uid === uid)?.affixes ?? []) if (af.type === 'catch_bonus') bonus += af.value;
     }
     const luckyCard = this.getEquippedPassiveCard('pas_lucky_harvest');
-    bonus += this.save.weapon === 'bow' ? 10 : 0;
     bonus += luckyCard ? Math.min(20, Math.round(9 * this.getPassiveScale(luckyCard))) : 0;
-    bonus += this.save.activeMealBuff?.catchBonus ?? 0;
-    return Math.max(0.05, Math.min(0.95, (1 - ratio) * 1.1 + bonus / 100 + ORBS[kind].bonus - (m.elite ? 0.2 : 0)));
+    return (bonus + (this.save.activeMealBuff?.catchBonus ?? 0)) / 100;
   }
 
-  /** Switches to the next kind of orb in the bag. */
-  public cycleOrb() {
+  /** Switches what is in hand: the food for one on a rope, the bait by the water, or else the rope. */
+  public cycleHeld() {
     const held = this.getTameTarget();
     if (held?.tied) {
       this.foodPick += 1;
@@ -3636,10 +3587,10 @@ export class WildHearthEngine {
       if (this.fishingState === 'idle') this.cycleBait();
       return;
     }
-    this.save.orbKind = nextOrb(this.save);
+    this.save.orbKind = nextRope(this.save);
     sfx.pickup();
-    const { name } = ORBS[this.save.orbKind];
-    this.showToast(this.tr(`${name[0]}: ${countOrbs(this.save, this.save.orbKind)} left`, `${name[1]}: còn ${countOrbs(this.save, this.save.orbKind)}`), 'info');
+    const { name } = ROPES[this.save.orbKind];
+    this.showToast(this.tr(`${name[0]}: ${countRopes(this.save, this.save.orbKind)} left`, `${name[1]}: còn ${countRopes(this.save, this.save.orbKind)}`), 'info');
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -3651,20 +3602,19 @@ export class WildHearthEngine {
     const next = foods[this.foodPick % Math.max(1, foods.length)];
     return {
       name: this.getMonsterName(m), tied: Boolean(m.tied), opening: m.tied?.opening !== undefined,
-      food: next ? { id: next.food.id, count: next.count, liked: next.liked } : null, choices: foods.length,
+      food: next ? { id: next.food.id, count: next.count, liked: next.liked } : null, choices: foods.length, ropes: ROPE_KINDS.filter((k) => countRopes(this.save, k) > 0).length,
     };
   }
 
   /** What the hero would tie up or feed: one already on a rope first, then the nearest that is worn out. */
   private getTameTarget(): ActiveMonster | null {
     if (this.indoors) return null;
-    const below = ORBS[getOrbInHand(this.save)].below;
     let best: ActiveMonster | null = null;
     let bestD = Infinity;
     for (const m of this.monsters) {
-      if (m.boss || m.hp <= 0 || !isTied(m.species) || !this.isSameGround(m)) continue;
+      if (m.boss || m.hp <= 0 || !this.isSameGround(m)) continue;
       const d = Math.hypot(m.x - this.px, m.y - this.py);
-      if (m.tied ? d > TIE_LEASH : m.hp / m.maxHp > below || d > 260) continue;
+      if (m.tied ? d > TIE_LEASH : !this.canTie(m) || d > 260) continue;
       const cost = d - (m.tied ? 1000 : 0);
       if (cost < bestD) [best, bestD] = [m, cost];
     }
@@ -3677,17 +3627,17 @@ export class WildHearthEngine {
       this.showToast(this.tr(`Get closer to tie up ${name}`, `Lại gần hơn để trói ${name}`), 'info');
       return;
     }
-    const rope = getOrbInHand(this.save);
-    if (countOrbs(this.save, rope) <= 0) {
-      this.showToast(this.tr('Each rope costs one Heart Orb for now, and you are out. Mina sells more.', 'Tạm thời mỗi sợi dây tốn 1 Cầu Tim, mà bạn hết rồi. Mua thêm ở quầy Mina nhé.'), 'warn');
+    const rope = getRopeInHand(this.save);
+    if (countRopes(this.save, rope) <= 0) {
+      this.showToast(this.tr('Out of rope. Mina sells more.', 'Hết dây rồi. Mua thêm ở quầy Mina nhé.'), 'warn');
       return;
     }
     if (isPenFull(this.save)) {
       this.showToast(this.tr('Your pen is full. Sell or let some pets go first (P).', 'Chuồng đầy rồi. Bán hoặc thả bớt thú đi đã (P).'), 'warn');
       return;
     }
-    Object.assign(this.save, addOrbs(this.save, rope, -1));
-    this.orbCooldown = 0.35;
+    Object.assign(this.save, addRopes(this.save, rope, -1));
+    this.tameCooldown = 0.35;
     const need = getTameNeed(m.size, m.elite);
     // One that fought back remembers half of what it was given
     const start = m.resisted ? need * 0.5 : 0;
@@ -3699,7 +3649,7 @@ export class WildHearthEngine {
     m.rush = 0;
     this.hazards = this.hazards.filter((h) => h.owner !== m);
     this.foodPick = 0;
-    sfx.orbToss();
+    sfx.ropeThrow();
     this.spawnText(m.x, m.y - 40, this.tr('Tied!', 'Trói được rồi!'), '#FFE0A8', true);
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
@@ -3718,7 +3668,7 @@ export class WildHearthEngine {
     }
     const { food, liked } = foods[this.foodPick % foods.length];
     Object.assign(this.save, takeItem(this.save, food, 1));
-    tied.fill = Math.min(tied.need, tied.fill + getFill(m.species, food));
+    tied.fill = Math.min(tied.need, tied.fill + getFill(m.species, food) * (1 + this.getTameBonus()));
     tied.chewing = BITE_TIME;
     tied.meals += 1;
     if (liked) tied.liked += 1;
@@ -3790,29 +3740,6 @@ export class WildHearthEngine {
   }
 
   private foodPick = 0;
-
-  private attemptCapture(m: ActiveMonster, kind: OrbKind = 'heart') {
-    if (isTied(m.species)) return;
-    if (m.boss) {
-      this.spawnText(m.x, m.y - 40, this.tr('Cannot be tamed', 'Không thể thu phục'), '#FFB3C6');
-      sfx.catchFail();
-      return;
-    }
-    const chance = this.getCatchChance(m, kind);
-    if (chance === null) {
-      this.spawnText(m.x, m.y - 26, this.tr('Still too strong', 'Còn khỏe quá'), '#FF9EC6');
-      sfx.catchFail();
-      return;
-    }
-    if (Math.random() < chance) {
-      this.tame(m, 0, rollTraits(Math.random, m.elite));
-    } else {
-      m.state = 'stunned';
-      m.stateTimer = 0.65;
-      sfx.catchFail();
-      this.spawnText(m.x, m.y - 28, this.tr('It broke free', 'Nó thoát ra rồi'), '#FFB3C6');
-    }
-  }
 
   /** It joins the hero for good. */
   private tame(m: ActiveMonster, rarity: PetRarity, natures: PetTrait[] = rollTraitsFor(rarity, m.elite)) {
@@ -5214,7 +5141,7 @@ export class WildHearthEngine {
     // Timers
     if (this.attackCooldown > 0) this.attackCooldown -= dt;
     if (this.dashCooldown > 0) this.dashCooldown -= dt;
-    if (this.orbCooldown > 0) this.orbCooldown -= dt;
+    if (this.tameCooldown > 0) this.tameCooldown -= dt;
     if (this.invulnTimer > 0) this.invulnTimer -= dt;
     if (this.hitFlash > 0) this.hitFlash -= dt;
     if (this.swingTimer > 0) this.swingTimer -= dt;
@@ -6143,10 +6070,6 @@ export class WildHearthEngine {
         for (const m of [...this.monsters]) {
           if (p.hitIds.has(m.id)) continue;
           if (Math.hypot(m.x - p.x, m.y - p.y) < m.radius + p.radius) {
-            if (p.kind === 'capture_orb') {
-              this.attemptCapture(m, p.orb);
-              return false;
-            }
             p.hitIds.add(m.id);
             this.applyHitToMonster(
               m,
@@ -6240,9 +6163,9 @@ export class WildHearthEngine {
           this.save.cards.push(d.card);
           this.showToast(this.tr(`New card: ${CARD_ACTIONS[d.card.actionId].name}`, `Thẻ mới: ${localize(CARD_ACTIONS[d.card.actionId].name, 'vi')}`), 'gold');
           this.spawnText(this.px, this.py - 28, `+${localize(CARD_ACTIONS[d.card.actionId].name, this.save.language)}`, '#FFE066', true);
-        } else if (d.kind === 'heart_orb') {
+        } else if (d.kind === 'rope_hemp') {
           this.save.heartOrbs += 1;
-          this.spawnText(this.px, this.py - 18, this.tr('+1 Heart Orb', '+1 Cầu Tim'), '#FF9EC6');
+          this.spawnText(this.px, this.py - 18, this.tr('+1 Hemp Rope', '+1 Dây Gai'), '#FF9EC6');
         } else if (d.kind === 'potion') {
           this.save.potions += 1;
           this.spawnText(this.px, this.py - 18, this.tr('+1 Potion', '+1 Bình máu'), '#84D98E');
@@ -6277,10 +6200,6 @@ export class WildHearthEngine {
     const activePet = this.getActivePet();
     const maxHp = this.getEffectiveMaxHp();
     const unlocked = getUnlockedSlots(this.save.level);
-    const nearbyCatchable = !this.indoors && this.monsters.some(
-      (m) => !m.boss && !m.tied && m.hp / m.maxHp <= ORBS[getOrbInHand(this.save)].below && Math.hypot(m.x - this.px, m.y - this.py) < 260
-    );
-
     let hint: string | null = null;
     const door = this.indoors ? null : this.getDoorInHand();
     const npc = this.indoors || door ? null : this.getNearestNpc();
@@ -6381,8 +6300,8 @@ export class WildHearthEngine {
       tame: this.getTameHud(),
       swimming: this.swimming,
       ride: this.riding ? 'down' : !this.indoors && this.getActivePet() && !whyNotRide(this.save, this.getActivePet()!) ? 'up' : null,
-      orbKind: getOrbInHand(this.save),
-      heartOrbs: countOrbs(this.save, getOrbInHand(this.save)),
+      orbKind: getRopeInHand(this.save),
+      heartOrbs: countRopes(this.save, getRopeInHand(this.save)),
       zone: curZone,
       indoors: Boolean(this.indoors),
       timeOfDay: this.save.timeOfDay,
@@ -6398,11 +6317,9 @@ export class WildHearthEngine {
       rhythmWindow: Math.min(1, this.rhythmElapsed / Math.max(0.1, this.rhythmPeriod)),
       rhythmActive: this.rhythmActive,
       dashCooldown: Math.max(0, Math.min(1, this.dashCooldown / dashCdMax)),
-      orbCooldown: Math.max(0, Math.min(1, this.orbCooldown / 0.7)),
       interactHint: hint,
       tutorial: getTutorialStep(this.save.tutorial),
       toast: this.toast,
-      nearbyCatchable,
       activePet,
       weather: this.save.weather,
       fishingState: this.fishingState,
@@ -6413,7 +6330,6 @@ export class WildHearthEngine {
       bossPhase2: Boolean(boss?.phase2),
       invulnActive: this.invulnTimer > 0.1,
       dashCooldownSec: Math.max(0, Number(this.dashCooldown.toFixed(1))),
-      orbCooldownSec: Math.max(0, Number(this.orbCooldown.toFixed(1))),
       knockoutFade: this.knockoutFade,
       heroName: this.save.heroName ?? 'Wanderer',
       heroTint: this.save.heroTint ?? '#F2C864',
@@ -8841,31 +8757,33 @@ export class WildHearthEngine {
       const sp = getMonsterSprite(m.species, false, 2);
       ctx.drawImage(sp, Math.round(m.x - sp.width / 2), Math.round(m.y - sp.height / 2 - bob));
     }
-    if (m.tied) this.drawRope(ctx, m, m.tied);
+    if (m.tied) this.drawRope(ctx, m, m.tied, hover + bob);
   }
 
   /** Two turns of rope round its middle, tight, with a loose end that jerks when it pulls. */
-  private drawRope(ctx: CanvasRenderingContext2D, m: ActiveMonster, tied: Tied) {
+  private drawRope(ctx: CanvasRenderingContext2D, m: ActiveMonster, tied: Tied, lift: number) {
     const h = this.getMonsterHeight(m);
-    const w = Math.round(h * 0.47);
+    const foot = m.y + 14 - lift;
+    const w = Math.round(h * GIRTH[m.species]);
     const tones = { heart: ['#5C3A1C', '#C99A5B', '#EBCB8E'], silver: ['#2E1B12', '#7A4A2C', '#B07848'], gold: ['#33557A', '#A9D3EE', '#F4FCFF'] }[tied.rope];
     const pull = tied.left < 5 ? Math.round(Math.sin(this.elapsed * 40)) : 0;
     const slack = tied.opening !== undefined ? Math.max(0, 0.5 - tied.opening) * 24 : 0;
-    for (const at of [0.34, 0.52]) {
-      const y0 = m.y + 14 - h * at + slack;
+    const turns = ROPE_AT[m.species] ?? [0.34, 0.52];
+    for (const at of turns) {
+      const y0 = foot - h * at + slack;
       for (let x = -w; x <= w; x += 2) {
         const y = Math.round(y0 + Math.sqrt(1 - (x / (w + 1)) ** 2) * h * 0.09);
         const px = Math.round(m.x + x) + pull;
         ctx.fillStyle = tones[0];
         ctx.fillRect(px, y - 1, 2, 6);
-        ctx.fillStyle = (Math.floor((x + w) / 2) + (at > 0.4 ? 1 : 0)) % 3 ? tones[1] : tones[2];
+        ctx.fillStyle = (Math.floor((x + w) / 2) + (at === turns[1] ? 1 : 0)) % 3 ? tones[1] : tones[2];
         ctx.fillRect(px, y, 2, 4);
       }
     }
     const side = this.px < m.x ? -1 : 1;
     for (let i = 0; i < 9; i += 1) {
       const x = Math.round(m.x + side * (w + i * 2)) + pull;
-      const y = Math.round(m.y + 14 - h * 0.3 + i * 1.5 + Math.sin(this.elapsed * 5 + i * 0.8) * 1.5 + slack);
+      const y = Math.round(foot - h * 0.3 + i * 1.5 + Math.sin(this.elapsed * 5 + i * 0.8) * 1.5 + slack);
       ctx.fillStyle = tones[0];
       ctx.fillRect(x, y - 1, 2, 5);
       ctx.fillStyle = tones[i % 3 ? 1 : 2];
@@ -8900,13 +8818,13 @@ export class WildHearthEngine {
       this.drawTameBar(ctx, m, m.tied, topY);
       return;
     }
-    const chance = this.getCatchChance(m, getOrbInHand(this.save));
+    const worn = this.canTie(m);
     // Bosses have their bar at the top of the screen
     if (!m.boss && (near || ratio < 1 || m.elite)) {
       const left = Math.round(m.x - barW / 2);
       ctx.fillStyle = '#2A170C';
       ctx.fillRect(left - 1, topY - 9, barW + 2, 6);
-      ctx.fillStyle = chance !== null ? '#FF75A0' : m.elite ? '#E8A33C' : '#D0452F';
+      ctx.fillStyle = worn ? '#FF75A0' : m.elite ? '#E8A33C' : '#D0452F';
       ctx.fillRect(left, topY - 8, Math.round(barW * ratio), 4);
       // Red when it is out of your league, grey when you have outgrown it
       const gap = m.level - this.save.level;
@@ -8921,9 +8839,9 @@ export class WildHearthEngine {
       ctx.fillText(label, Math.round(m.x), topY - 12);
     }
 
-    // Weak enough to be caught, and how likely that is
-    if (chance !== null && (near || ratio <= 0.45)) {
-      const text = isTied(m.species) ? this.tr('♥ Worn out', '♥ Mệt rồi') : `♥ ${Math.round(chance * 100)}%`;
+    // Weak enough to be tied up
+    if (worn && (near || ratio <= 0.45)) {
+      const text = this.tr('♥ Worn out', '♥ Mệt rồi');
       const hy = Math.round(topY - 26 - Math.abs(Math.sin(this.elapsed * 4)) * 2);
       ctx.font = '16px VT323, monospace';
       ctx.textAlign = 'center';
@@ -8931,7 +8849,7 @@ export class WildHearthEngine {
       ctx.lineJoin = 'round';
       ctx.strokeStyle = '#2A170C';
       ctx.strokeText(text, Math.round(m.x), hy);
-      ctx.fillStyle = isTied(m.species) || chance >= 0.7 ? '#A8E07A' : chance >= 0.4 ? '#FFD166' : '#FF8A73';
+      ctx.fillStyle = '#A8E07A';
       ctx.fillText(text, Math.round(m.x), hy);
     }
 
@@ -8996,11 +8914,12 @@ export class WildHearthEngine {
     } else if (d.kind === 'dust') {
       ctx.fillStyle = '#D39BFF';
       ctx.fillRect(x - 4, y - 4, 8, 8);
-    } else if (d.kind === 'heart_orb') {
-      ctx.fillStyle = '#FF5C8D';
-      ctx.font = 'bold 14px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('♥', x, y + 4);
+    } else if (d.kind === 'rope_hemp') {
+      for (const [r, c] of [[7, '#5C3A1C'], [6, '#C99A5B'], [4, '#5C3A1C'], [2, '#EBCB8E']] as const) {
+        ctx.fillStyle = c;
+        ctx.fillRect(x - r, y - r + 1, r * 2, r * 2 - 2);
+        ctx.fillRect(x - r + 1, y - r, r * 2 - 2, r * 2);
+      }
     } else if (d.kind === 'boss_material' && d.materialId) {
       const mc = BOSS_MATERIAL_META[d.materialId].color;
       ctx.fillStyle = `${mc}55`;
@@ -9123,17 +9042,7 @@ export class WildHearthEngine {
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(Math.atan2(p.vy, p.vx));
-      if (p.kind === 'capture_orb') {
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(0, 0, 11 + Math.sin(this.elapsed * 14) * 2, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = p.color;
-        ctx.font = 'bold 18px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('♥', 0, 6);
-      } else if (p.kind === 'arrow') {
+      if (p.kind === 'arrow') {
         if (pTier >= 1) {
           ctx.fillStyle = `${p.color}55`;
           ctx.fillRect(-19 - pTier * 3, -2, 12 + pTier * 3, 4);

@@ -50,14 +50,14 @@ const VI: Record<string, string> = {
   '+14% Speed · -15% Dash CD': '+14% tốc độ, lướt hồi nhanh hơn 15%',
   '-18% DMG Taken · Wider Parry': 'Giảm 18% sát thương nhận, dễ phản đòn hơn',
   '+12% Crit/5 hits · -10% Card CD': '+12% chí mạng mỗi 5 đòn, thẻ hồi nhanh hơn 10%',
-  '+20% Gold/Dust · +10% Catch': '+20% vàng và bụi, +10% thu phục',
+  '+20% Gold/Dust · +10% Taming': '+20% vàng và bụi, cho thú ăn mau đầy hơn 10%',
 
   // Card details
   Common: 'Thường', Rare: 'Hiếm', Epic: 'Sử thi', Legendary: 'Huyền thoại',
   Wind: 'Gió', Earth: 'Đất', Nature: 'Cây', Spirit: 'Linh', Fire: 'Lửa',
   Wildfire: 'Cháy rừng', Firestorm: 'Bão lửa', Sandstorm: 'Bão cát', Pierce: 'Xuyên thấu', Thornbloom: 'Gai nở',
   Damage: 'Sát thương', 'Crit Rate': 'Chí mạng', 'Attack Speed': 'Tốc độ đánh', Lifesteal: 'Hút máu',
-  'Seed Drop': 'Rơi hạt giống', 'Catch Rate': 'Thu phục', 'Stamina Regen': 'Hồi thể lực', 'Area Size': 'Phạm vi',
+  'Seed Drop': 'Rơi hạt giống', 'Taming Speed': 'Thú ăn mau đầy', 'Stamina Regen': 'Hồi thể lực', 'Area Size': 'Phạm vi',
 
   // Bonus texts shown in combat
   'WILDFIRE! +35% DMG': 'Cháy rừng! +35% sát thương',
@@ -80,10 +80,10 @@ const VI: Record<string, string> = {
   'Ice Minnow': 'Cá Bống Băng', 'Crystal Char': 'Cá Hồi Pha Lê', 'Glacier Sturgeon': 'Cá Tầm Băng',
   Mackerel: 'Cá Nục', 'Beach Crab': 'Cua Biển', Octopus: 'Bạch Tuộc', Pufferfish: 'Cá Nóc', Seahorse: 'Cá Ngựa', 'Baby Shark': 'Cá Mập Con', Swordfish: 'Cá Kiếm',
   'Moonberry Pie': 'Bánh Dâu Trăng', 'Golden Shroom Stew': 'Nấm Vàng Hầm', 'Ember Spice Skewer': 'Xiên Nướng Cay', 'Moonlit Sashimi': 'Sashimi Trăng',
-  '+15% Catch Rate & +12% Move Speed': '+15% thu phục, +12% tốc độ chạy',
+  '+15% Taming Speed & +12% Move Speed': 'Thú ăn mau đầy hơn 15%, +12% tốc độ chạy',
   '+35 Max HP & +12% Damage': '+35 máu tối đa, +12% sát thương',
   '+22% Damage & +8% Move Speed': '+22% sát thương, +8% tốc độ chạy',
-  '+45 Max HP, +18% Damage & +15% Catch': '+45 máu tối đa, +18% sát thương, +15% thu phục',
+  '+45 Max HP, +18% Damage & +15% Taming': '+45 máu tối đa, +18% sát thương, thú ăn mau đầy hơn 15%',
 
   // Home
   'Cozy Cottage': 'Nhà Tranh', 'Timber Lodge': 'Nhà Gỗ', 'Blossom Manor': 'Nhà Vườn', 'Hearth Keep': 'Dinh Thự',

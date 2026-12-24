@@ -107,7 +107,7 @@ export function HeroProfileModal({
     ['A', tr('Talk, farm, pick', 'Nói chuyện, làm vườn, chọn')],
     ['X', tr('Attack, hold for a combo', 'Đánh, giữ để ra combo')],
     ['B', tr('Dash, or go back', 'Lướt né, hoặc quay lại')],
-    ['Y', tr('Throw an orb, give a gift', 'Ném cầu bắt thú, tặng quà')],
+    ['Y', tr('Tie up and feed a worn-out monster, give a gift', 'Trói và cho quái ăn, tặng quà')],
     ['LT', tr('Block', 'Đỡ')],
     ['RT', tr('Drink a potion', 'Uống bình máu')],
     ['LB', tr('Next weapon, tab to the left', 'Đổi vũ khí, sang mục bên trái')],
@@ -115,7 +115,7 @@ export function HeroProfileModal({
     ['D-pad', tr('Cards 1 to 4', 'Thẻ 1 tới 4')],
     ['Start', tr('Bag', 'Túi đồ')],
     ['Back', tr('Map', 'Bản đồ')],
-    ['L3 / R3', tr('Next orb / Pets', 'Đổi cầu / Thú cưng')],
+    ['L3 / R3', tr('Next rope or food / Pets', 'Đổi dây, đổi món / Thú cưng')],
   ];
   const keys: Array<[string, string]> = [
     ['W A S D', tr('Move', 'Di chuyển')],
@@ -125,8 +125,8 @@ export function HeroProfileModal({
     ['1 - 0', tr('Use a card', 'Dùng thẻ')],
     ['Q', tr('Next weapon', 'Đổi vũ khí')],
     ['E', tr('Talk, farm, fish', 'Nói chuyện, làm vườn, câu cá')],
-    ['F', tr('Throw an orb, give a gift', 'Ném cầu bắt thú, tặng quà')],
-    ['G', tr('Next kind of orb, or bait', 'Đổi loại cầu, đổi mồi câu')],
+    ['F', tr('Tie up and feed a worn-out monster, give a gift', 'Trói và cho quái ăn, tặng quà')],
+    ['G', tr('Next rope, food or bait', 'Đổi dây, món ăn, mồi câu')],
     ['R', tr('Drink a potion', 'Uống bình máu')],
     ['Tab', tr('Next pet', 'Đổi thú cưng')],
     ['H', tr('Ride your pet, get off', 'Cưỡi thú, xuống')],

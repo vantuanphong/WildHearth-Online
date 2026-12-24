@@ -4,7 +4,7 @@ import { readStats } from './stats';
 import { createInitialSave, MAX_COMBO_SLOTS } from './data';
 import { TUTORIAL } from './tutorial';
 import { LanguageCode, PlayerSave } from './types';
-import { ORB_KINDS } from './orbs';
+import { ROPE_KINDS } from './ropes';
 import { TROUGH_ROOM, readBox } from './petWork';
 import { TEAM_SIZE, TRAITS, pickActive, sizeFromUid, traitsFromUid } from './pets';
 
@@ -147,7 +147,7 @@ export function parseSave(raw: string): PlayerSave | null {
       activePetUid,
       team,
       orbs: { silver: count(parsed.orbs?.silver), gold: count(parsed.orbs?.gold) },
-      orbKind: ORB_KINDS.find((k) => k === parsed.orbKind) ?? 'heart',
+      orbKind: ROPE_KINDS.find((k) => k === parsed.orbKind) ?? 'heart',
       caughtCount: parsed.caughtCount && typeof parsed.caughtCount === 'object'
         ? parsed.caughtCount
         : pets.reduce<NonNullable<PlayerSave['caughtCount']>>((sum, p) => ({ ...sum, [p.species]: (sum[p.species] ?? 0) + 1 }), {}),

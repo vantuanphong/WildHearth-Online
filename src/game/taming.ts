@@ -3,24 +3,16 @@ import { FISH_META } from './fish';
 import { FRUITS } from './fruit';
 import { FoodChoice, getFoodBond } from './petFood';
 import { FAVOURITE_FOOD } from './pets';
-import { CropId, FishId, MonsterSpecies, OrbKind, PetRarity, PetSize, PlayerSave } from './types';
+import { ROPES } from './ropes';
+import { CropId, FishId, MonsterSpecies, RopeKind, PetRarity, PetSize, PlayerSave } from './types';
 
-/** Tied up and fed instead of caught with an orb. The rest follow once this has proved fun. */
-const TIED_SPECIES: MonsterSpecies[] = ['slime'];
-export const isTied = (species: MonsterSpecies): boolean => TIED_SPECIES.includes(species);
-
-export const ROPES: Record<OrbKind, { name: [string, string]; hold: number; luck: number; calm: number }> = {
-  heart: { name: ['Hemp rope', 'Dây gai'], hold: 16, luck: 0, calm: 0 },
-  silver: { name: ['Leather rope', 'Dây da'], hold: 22, luck: 0.4, calm: 0.05 },
-  gold: { name: ['Silver rope', 'Dây bạc'], hold: 30, luck: 0.9, calm: 0.1 },
-};
 /** How near the hero must be to tie it and feed it, and how far it may be left. */
 export const TIE_REACH = 74;
 export const TIE_LEASH = 170;
 export const BITE_TIME = 0.9;
 
 export interface Tied {
-  rope: OrbKind;
+  rope: RopeKind;
   /** 0..need. The bar follows `shown`, which catches up smoothly. */
   fill: number;
   shown: number;

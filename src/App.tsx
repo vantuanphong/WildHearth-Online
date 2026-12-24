@@ -182,9 +182,9 @@ export default function App() {
           onDash={() => engineRef.current?.triggerDash()}
           onBlockStart={() => engineRef.current?.setBlockingState(true)}
           onBlockEnd={() => engineRef.current?.setBlockingState(false)}
-          onThrowOrb={() => engineRef.current?.triggerThrowHeartOrb()}
+          onTame={() => engineRef.current?.triggerTame()}
           onRide={() => engineRef.current?.toggleRide()}
-          onSwitchBait={() => engineRef.current?.cycleOrb()}
+          onSwitchHeld={() => engineRef.current?.cycleHeld()}
           onUsePotion={() => engineRef.current?.triggerPotion()}
           onInteract={() => engineRef.current?.triggerInteract()}
           onClaimQuest={(id) => engineRef.current?.claimQuest(id)}

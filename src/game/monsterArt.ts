@@ -35,6 +35,14 @@ const TINTS: Record<string, SpriteTint[]> = {
   // Precious and legendary finds
   'rare2-slime': slime('#F08CB4'),
   'rare3-slime': slime('#8A5BE0'),
+  'rare2-mushroom': cap('#4FA8C8'),
+  'rare3-mushroom': cap('#2FA37A'),
+  'rare2-fox': coat('#A9B8C8'),
+  'rare3-fox': coat('#4A5488'),
+  'rare2-sheep': wool('#F5B6CC'),
+  'rare3-sheep': wool('#F2CB62'),
+  'rare2-golem': golem('#A08C9C', '#E884AC'),
+  'rare3-golem': golem('#454060', '#9C6CF0'),
   'evo1-mushroom': cap('#F0A02E'),
   'evo2-mushroom': cap('#7A54D8'),
   'evo1-fox': coat('#E0405E'),
@@ -45,14 +53,16 @@ const TINTS: Record<string, SpriteTint[]> = {
   'evo2-golem': golem('#8C7A5E', '#F0B838'),
 };
 
-type Look = Variant | 'evo1' | 'evo2';
+type Look = Variant | 'evo1' | 'evo2' | 'rare2' | 'rare3';
 const FUR: Record<Look, string[]> = {
   evo1: ['#2E1F4A', '#4A3372', '#6B4C9E', '#9676CC'],
   evo2: ['#1C1B2C', '#34324E', '#524E78', '#D8A93A'],
+  rare2: ['#8A8078', '#B8AC9E', '#DDD2C2', '#FBF4E6'],
+  rare3: ['#5A3410', '#96601E', '#D09030', '#FFD166'],
   ember: ['#3A1F26', '#5C2F33', '#80433D', '#A85C48'],
   frost: ['#2F4A6C', '#4C7097', '#76A0C6', '#B4D6EC'],
 };
-const EYES: Record<Look, string> = { evo1: '#FF9ECF', evo2: '#FFE27A', ember: '#FFD24A', frost: '#E9FBFF' };
+const EYES: Record<Look, string> = { evo1: '#FF9ECF', evo2: '#FFE27A', rare2: '#E0405E', rare3: '#D8FBFF', ember: '#FFD24A', frost: '#E9FBFF' };
 
 function getBat(variant: Look, frame: number): HTMLCanvasElement {
   const lift = [-9, -2, 5][frame];
@@ -78,12 +88,14 @@ function getBat(variant: Look, frame: number): HTMLCanvasElement {
 const FLAME: Record<Look, string[]> = {
   evo1: ['#A8641A', '#E09A2C', '#FFC94F', '#FFE9A0', '#FFFBE6'],
   evo2: ['#5B3FB0', '#8E6AE0', '#C09BFF', '#E8D6FF', '#FFFFFF'],
+  rare2: ['#B0427A', '#E070A4', '#F7A6C8', '#FFD9E8', '#FFFFFF'],
+  rare3: ['#1E7A5A', '#38B07C', '#74DEA0', '#C4F9CE', '#FFFFFF'],
   ember: ['#A9321E', '#E8602A', '#FFA63F', '#FFE08A', '#FFF7DA'],
   frost: ['#2E6EA8', '#4BA5DA', '#86D3F5', '#C9F1FF', '#FFFFFF'],
 };
 
 function getWisp(variant: Look, frame: number): HTMLCanvasElement {
-  return bake(`wisp-${variant}-${frame}`, 22, 28, { ember: '#5A1A18', frost: '#173A62', evo1: '#5A3410', evo2: '#2C1D62' }[variant], (x, y) => {
+  return bake(`wisp-${variant}-${frame}`, 22, 28, { ember: '#5A1A18', frost: '#173A62', evo1: '#5A3410', evo2: '#2C1D62', rare2: '#5A1A40', rare3: '#0E3E30' }[variant], (x, y) => {
     const up = Math.max(0, (18 - y) / 18);
     const mid = 10.5 + Math.sin(y * 0.42 + frame * 2.1) * 3.4 * up;
     const half = y > 18 ? Math.sqrt(Math.max(0, 64 - (y - 18) ** 2)) : 8 * Math.pow(1 - up, 0.75);
@@ -100,8 +112,9 @@ function getWisp(variant: Look, frame: number): HTMLCanvasElement {
 export function getMonsterImage(species: MonsterSpecies, look?: { variant?: Variant; bossId?: BossId; time?: number; pose?: MonsterPose | null; stage?: 0 | 1 | 2; rarity?: PetRarity }): HTMLCanvasElement | null {
   const time = look?.time ?? 0;
   const grown = look?.stage ? (`evo${look.stage}` as Look) : undefined;
-  if (species === 'bat') return getBat(grown ?? look?.variant ?? 'ember', [0, 1, 2, 1][Math.floor(time * 11) % 4]);
-  if (species === 'wisp') return getWisp(grown ?? look?.variant ?? 'frost', Math.floor(time * 7) % 3);
+  const find = (look?.rarity ?? 0) >= 2 ? (`rare${look?.rarity}` as Look) : undefined;
+  if (species === 'bat') return getBat(find ?? grown ?? look?.variant ?? 'ember', [0, 1, 2, 1][Math.floor(time * 11) % 4]);
+  if (species === 'wisp') return getWisp(find ?? grown ?? look?.variant ?? 'frost', Math.floor(time * 7) % 3);
   const pose = look?.pose === 'Raise' && species !== 'golem' ? 'Windup' : look?.pose;
   // Without a drawing of its own, a pose falls back to the standing picture
   const posed = pose ? getLoadedSprite(`${species}${pose}` as LoadedPoseKey) : null;
@@ -129,6 +142,14 @@ export const getStep = (walked: number): MonsterPose => STEPS[Math.floor(walked 
 export const MONSTER_HEIGHT: Record<MonsterSpecies, number> = {
   slime: 44, mushroom: 45, fox: 50, sheep: 48, golem: 62, bat: 46, wisp: 52,
 };
+
+/** Half the width of the body where a rope goes round it, as a part of the height. */
+export const GIRTH: Record<MonsterSpecies, number> = {
+  slime: 0.47, mushroom: 0.32, fox: 0.34, sheep: 0.42, golem: 0.4, bat: 0.2, wisp: 0.26,
+};
+
+/** How high up its two turns lie, where the usual place would cover the face. */
+export const ROPE_AT: Partial<Record<MonsterSpecies, [number, number]>> = { mushroom: [0.12, 0.24], fox: [0.19, 0.31], wisp: [0.1, 0.22] };
 
 /** Off the ground: flyers bob higher and their shadow stays below. */
 export const HOVER: Partial<Record<MonsterSpecies, number>> = { bat: 20, wisp: 10 };

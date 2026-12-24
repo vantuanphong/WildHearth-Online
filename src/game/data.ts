@@ -514,9 +514,9 @@ export const CARD_ACTIONS: Record<CardActionId, CardActionMeta> = {
     accent: '#FFE066',
     weaponNames: { sword: 'Lucky Harvest', bow: 'Lucky Harvest', staff: 'Lucky Harvest' },
     weaponEffects: {
-      sword: 'Slotted: +gold & dust drops · +pet catch chance',
-      bow: 'Slotted: +gold & dust drops · +pet catch chance',
-      staff: 'Slotted: +gold & dust drops · +pet catch chance',
+      sword: 'Slotted: +gold & dust drops · +taming speed',
+      bow: 'Slotted: +gold & dust drops · +taming speed',
+      staff: 'Slotted: +gold & dust drops · +taming speed',
     },
   },
 };
@@ -570,7 +570,7 @@ export const AFFIX_META: Record<AffixType, { label: string; min: number; max: nu
   speed_pct: { label: 'Attack Speed', min: 5, max: 15, unit: '%' },
   lifesteal: { label: 'Lifesteal', min: 2, max: 6, unit: ' HP' },
   seed_drop: { label: 'Seed Drop', min: 8, max: 22, unit: '%' },
-  catch_bonus: { label: 'Catch Rate', min: 6, max: 18, unit: '%' },
+  catch_bonus: { label: 'Taming Speed', min: 6, max: 18, unit: '%' },
   stamina_gain: { label: 'Stamina Regen', min: 3, max: 9, unit: '' },
   area_pct: { label: 'Area Size', min: 8, max: 22, unit: '%' },
 };
@@ -752,7 +752,7 @@ export const COOKING_RECIPES: CookingRecipe[] = [
   {
     id: 'berry_pie',
     name: 'Moonberry Pie',
-    desc: '+15% Catch Rate & +12% Move Speed',
+    desc: '+15% Taming Speed & +12% Move Speed',
     durationSec: 120,
     crops: { moon_berry: 1 },
     fish: {},
@@ -791,7 +791,7 @@ export const COOKING_RECIPES: CookingRecipe[] = [
   {
     id: 'moon_sashimi',
     name: 'Moonlit Sashimi',
-    desc: '+45 Max HP, +18% Damage & +15% Catch',
+    desc: '+45 Max HP, +18% Damage & +15% Taming',
     durationSec: 180,
     crops: { moon_berry: 1 },
     fish: { moon_fish: 1 },
@@ -1184,5 +1184,5 @@ export const PASSIVE_SKILLS: PassiveSkillMeta[] = [
   { id: 'aura_wind', name: 'Gale Aura', kind: 'aura', element: 'wind', color: '#6CE6D2', goldCost: 100, dustCost: 26, shortStat: '+14% Speed · -15% Dash CD', desc: 'Move faster, dodge sooner, and pull loot from a wider radius.' },
   { id: 'pas_iron_guard', name: 'Iron Guard', kind: 'passive', element: 'earth', color: '#E5B24C', goldCost: 100, dustCost: 28, shortStat: '-18% DMG Taken · Wider Parry', desc: 'Permanent passive: reduces damage taken and widens perfect block timing.' },
   { id: 'pas_combo_flow', name: 'Combo Flow', kind: 'passive', element: 'spirit', color: '#76B5FF', goldCost: 140, dustCost: 40, shortStat: '+12% Crit/5 hits · -10% Card CD', desc: 'Permanent passive: builds crit chance on hit streaks up to +36%.' },
-  { id: 'pas_lucky_harvest', name: 'Lucky Harvest', kind: 'passive', element: 'nature', color: '#FFE066', goldCost: 120, dustCost: 32, shortStat: '+20% Gold/Dust · +10% Catch', desc: 'Permanent passive: richer monster drops and stronger Heart Orb taming.' },
+  { id: 'pas_lucky_harvest', name: 'Lucky Harvest', kind: 'passive', element: 'nature', color: '#FFE066', goldCost: 120, dustCost: 32, shortStat: '+20% Gold/Dust · +10% Taming', desc: 'Permanent passive: richer monster drops and stronger Hemp Rope taming.' },
 ];

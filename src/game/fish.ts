@@ -1,4 +1,4 @@
-import { addOrbs } from './orbs';
+import { addRopes } from './ropes';
 import { FishId, LanguageCode, PlayerSave, WeatherType } from './types';
 
 export type FishPlace = 'lake' | 'river' | 'spring' | 'sea';
@@ -125,10 +125,10 @@ export const isBigFish = (id: FishId, cm: number): boolean => {
 export const getPulls = (id: FishId): number => (FISH_META[id].king ? 3 : FISH_META[id].fight >= 0.6 ? 2 : 1);
 
 const SET_PRIZE: Record<FishPlace, { text: [string, string]; gold: number; orbs: number }> = {
-  lake: { text: ['300 gold and a Golden Orb', '300 vàng và 1 Cầu Vàng'], gold: 300, orbs: 1 },
-  river: { text: ['400 gold and a Golden Orb', '400 vàng và 1 Cầu Vàng'], gold: 400, orbs: 1 },
-  spring: { text: ['250 gold and a Golden Orb', '250 vàng và 1 Cầu Vàng'], gold: 250, orbs: 1 },
-  sea: { text: ['500 gold and 2 Golden Orbs', '500 vàng và 2 Cầu Vàng'], gold: 500, orbs: 2 },
+  lake: { text: ['300 gold and a Silver Rope', '300 vàng và 1 Dây Bạc'], gold: 300, orbs: 1 },
+  river: { text: ['400 gold and a Silver Rope', '400 vàng và 1 Dây Bạc'], gold: 400, orbs: 1 },
+  spring: { text: ['250 gold and a Silver Rope', '250 vàng và 1 Dây Bạc'], gold: 250, orbs: 1 },
+  sea: { text: ['500 gold and 2 Silver Ropes', '500 vàng và 2 Dây Bạc'], gold: 500, orbs: 2 },
 };
 export const getSetPrize = (place: FishPlace): [string, string] => SET_PRIZE[place].text;
 
@@ -151,7 +151,7 @@ export function landFish(save: PlayerSave, id: FishId, cm: number): { save: Play
   const finished = !save.fishSets?.includes(place) && listFishOf(place).every((f) => known.has(f)) ? place : null;
   if (finished) {
     const prize = SET_PRIZE[finished];
-    next = { ...next, gold: next.gold + prize.gold, ...addOrbs(next, 'gold', prize.orbs), fishSets: [...(save.fishSets ?? []), finished] };
+    next = { ...next, gold: next.gold + prize.gold, ...addRopes(next, 'gold', prize.orbs), fishSets: [...(save.fishSets ?? []), finished] };
   }
   return { save: next, isNew, record: !isNew && cm > best, big, finished };
 }

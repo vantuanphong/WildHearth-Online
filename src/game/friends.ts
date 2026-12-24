@@ -1,5 +1,5 @@
 import { generateCard } from './data';
-import { addOrbs } from './orbs';
+import { addRopes } from './ropes';
 import { Goods, takeItem } from './petFood';
 import { PlayerSave } from './types';
 
@@ -42,7 +42,7 @@ const THANKS: Array<{ text: [string, string]; give: (save: PlayerSave) => Player
   { text: ['2 potions', '2 bình máu'], give: (s) => ({ ...s, potions: s.potions + 2 }) },
   { text: ['40 dust', '40 bụi'], give: (s) => ({ ...s, dust: s.dust + 40 }) },
   { text: ['100 gold', '100 vàng'], give: (s) => ({ ...s, gold: s.gold + 100 }) },
-  { text: ['a Golden Orb', '1 Cầu Vàng'], give: (s) => ({ ...s, ...addOrbs(s, 'gold', 1) }) },
+  { text: ['a Silver Rope', '1 Dây Bạc'], give: (s) => ({ ...s, ...addRopes(s, 'gold', 1) }) },
   { text: ['an epic card', '1 thẻ sử thi'], give: (s) => ({ ...s, cards: [...s.cards, generateCard(undefined, 'epic')] }) },
 ];
 

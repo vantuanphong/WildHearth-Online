@@ -12,7 +12,7 @@ import { getQuestTitle, getWeaponLabel, t } from '../game/i18n';
 import { Goods, takeItem } from '../game/petFood';
 import { BAITS, BAIT_PACK, BaitId, RODS, getRodLevel } from '../game/fish';
 import { getFriendPrice, isClose } from '../game/friends';
-import { ORBS, ORB_RECIPES, canMakeOrb, countOrbs, listNeeds, makeOrb } from '../game/orbs';
+import { ROPES, ROPE_NOTES, ROPE_RECIPES, canMakeRope, countRopes, listNeeds, makeRope } from '../game/ropes';
 import { WOOL_PRICE } from '../game/petWork';
 import { getThingName } from '../game/things';
 import { BossMaterialId, CookingRecipeId, CropId, DailyQuestKind, FishId, PlayerSave, RelicWeaponId, WeaponType } from '../game/types';
@@ -53,11 +53,11 @@ const MATERIALS = Object.keys(BOSS_MATERIAL_META) as BossMaterialId[];
 
 const KEEPER: Record<TownTab, string> = { market: 'mina', forge: 'bram', kitchen: 'hana', home: 'otto', quests: 'maple' };
 
-type StockId = 'rod' | BaitId | 'orb' | 'potion' | 'card' | `seed_${CropId}`;
+type StockId = 'rod' | BaitId | 'rope' | 'potion' | 'card' | `seed_${CropId}`;
 
 /** What each stall sells. They all buy the same things. */
 const STOCK: Record<string, StockId[]> = {
-  mina: ['orb', 'potion', 'seed_moon_berry', 'card'],
+  mina: ['rope', 'potion', 'seed_moon_berry', 'card'],
   poppy: ['seed_moon_berry', 'seed_gold_shroom', 'seed_ember_flower'],
   rowan: ['seed_moon_berry', 'seed_gold_shroom', 'seed_ember_flower'],
   finn: ['rod', 'worm', 'shiny', 'potion'],
@@ -136,8 +136,8 @@ export function TownModal({
   const nextRod = getRodLevel(save) + 1;
   const allItems: Array<{ id: StockId; icon: PixelItemKind; name: string; detail: string; cost: number; buy: () => void }> = [
     {
-      id: 'orb', icon: 'heart_orb', cost: 30,
-      name: tr('3 Heart Orbs', '3 Cầu Tim'),
+      id: 'rope', icon: 'rope_hemp', cost: 30,
+      name: tr('3 Hemp Ropes', '3 Dây Gai'),
       detail: tr(`You have ${save.heartOrbs}`, `Đang có ${save.heartOrbs}`),
       buy: () => buy(30, (s) => ({ ...s, heartOrbs: s.heartOrbs + 3 })),
     },
@@ -333,32 +333,32 @@ export function TownModal({
               })}
             </div>
           </Section>
-          <Section title={tr('Orbs', 'Cầu bắt thú')}>
+          <Section title={tr('Ropes', 'Dây trói thú')}>
             <div className="note-row">
-              {ORB_RECIPES.map((recipe) => {
-                const orb = ORBS[recipe.kind];
+              {ROPE_RECIPES.map((recipe) => {
+                const rope = ROPES[recipe.kind];
                 return (
                   <div key={recipe.kind} className="note good">
-                    <span className="good-art"><PixelItemIcon kind={orb.icon} /></span>
-                    <b>{tr(...orb.name)}</b>
+                    <span className="good-art"><PixelItemIcon kind={rope.icon} /></span>
+                    <b>{tr(...rope.name)}</b>
                     <span className="text-[13px]">
-                      {tr(`+${orb.bonus * 100}% to catch, up to ${orb.below * 100}% health`, `Tỉ lệ bắt +${orb.bonus * 100}%, quái còn ${orb.below * 100}% máu vẫn ném được`)}
+                      {ROPE_NOTES[recipe.kind].map((n) => <span key={n[0]} className="block">{tr(...n)}</span>)}
                     </span>
-                    <span className="text-soft mb-2 text-[13px]">{tr(`You have ${countOrbs(save, recipe.kind)}`, `Đang có ${countOrbs(save, recipe.kind)}`)}</span>
+                    <span className="text-soft mb-2 text-[13px]">{tr(`You have ${countRopes(save, recipe.kind)}`, `Đang có ${countRopes(save, recipe.kind)}`)}</span>
                     <div className="mt-auto w-full">
                       <div className="mb-2 text-left">
-                        <Needs lang={lang} items={listNeeds(save, recipe).map((n) => ({ ...n, icon: n.id, name: n.id === 'orb_silver' ? tr(...ORBS.silver.name) : getThingName(n.id, lang) }))} />
+                        <Needs lang={lang} items={listNeeds(save, recipe).map((n) => ({ ...n, icon: n.id, name: n.id === 'rope_leather' ? tr(...ROPES.silver.name) : getThingName(n.id, lang) }))} />
                       </div>
                       <button
                         type="button"
                         className="btn btn-main w-full"
-                        disabled={!canMakeOrb(save, recipe)}
+                        disabled={!canMakeRope(save, recipe)}
                         onClick={() => {
                           sfx.upgrade();
-                          onUpdate(makeOrb(save, recipe));
-                          flash(tr(`+1 ${orb.name[0]}`, `+1 ${orb.name[1]}`));
+                          onUpdate(makeRope(save, recipe));
+                          flash(tr(`+1 ${rope.name[0]}`, `+1 ${rope.name[1]}`));
                         }}
-                        aria-label={`${tr('Make', 'Làm')} ${tr(...orb.name)}`}
+                        aria-label={`${tr('Make', 'Làm')} ${tr(...rope.name)}`}
                       >
                         {tr('Make', 'Làm')} <Price gold={recipe.gold} dust={recipe.dust} have={purse} />
                       </button>
@@ -532,7 +532,7 @@ export function TownModal({
                   <span className="mb-2 flex flex-wrap items-center justify-center gap-2.5 font-bold">
                     <Price gold={q.rewardGold} dust={q.rewardDust} />
                     <span className="inline-flex items-center gap-1 tabular-nums">
-                      <PixelItemIcon kind="heart_orb" className="h-5 w-5" />
+                      <PixelItemIcon kind="rope_hemp" className="h-5 w-5" />
                       {q.rewardOrbs}
                     </span>
                   </span>

@@ -126,7 +126,7 @@ export interface FarmBox {
   orbs: number;
 }
 
-export type OrbKind = 'heart' | 'silver' | 'gold';
+export type RopeKind = 'heart' | 'silver' | 'gold';
 
 export type FoodId = CropId | FruitId | FishId;
 
@@ -180,9 +180,9 @@ export interface PlayerSave {
   hp: number;
   potions: number;
   heartOrbs: number;
-  /** The better orbs, made at the forge. */
+  /** The better ropes (once orbs, hence the name), made at the forge. */
   orbs?: { silver: number; gold: number };
-  orbKind?: OrbKind;
+  orbKind?: RopeKind;
   /** How many of each kind were ever caught, and which kinds the guide has paid for. */
   caughtCount?: Partial<Record<MonsterSpecies, number>>;
   guidePaid?: MonsterSpecies[];
@@ -278,7 +278,7 @@ export interface LiveHudSnapshot {
   dust: number;
   potions: number;
   /** The kind that would be thrown now, and how many there are. */
-  orbKind: OrbKind;
+  orbKind: RopeKind;
   heartOrbs: number;
   zone: ZoneId;
   /** Inside a house: no fighting, no map. */
@@ -296,7 +296,6 @@ export interface LiveHudSnapshot {
   rhythmWindow: number; // 0..1 (0.62..0.92 sweet spot)
   rhythmActive: boolean;
   dashCooldown: number; // 0..1
-  orbCooldown: number; // 0..1
   interactHint: string | null;
   /** The villager close enough to give something to. */
   giftTo: string | null;
@@ -304,10 +303,9 @@ export interface LiveHudSnapshot {
   ride: 'up' | 'down' | null;
   swimming: boolean;
   /** The worn-out or tied monster in reach, and what it would be fed next. */
-  tame: { name: string; tied: boolean; opening: boolean; food: { id: FoodId; count: number; liked: boolean } | null; choices: number } | null;
+  tame: { name: string; tied: boolean; opening: boolean; food: { id: FoodId; count: number; liked: boolean } | null; choices: number; ropes: number; } | null;
   tutorial: TutorialStep | null;
   toast: { id: number; text: string; tone: 'info' | 'good' | 'gold' | 'warn' } | null;
-  nearbyCatchable: boolean;
   activePet: CaughtPet | null;
   weather: WeatherType;
   fishingState: 'idle' | 'waiting' | 'bite';
@@ -318,7 +316,6 @@ export interface LiveHudSnapshot {
   bossPhase2: boolean;
   invulnActive: boolean;
   dashCooldownSec: number;
-  orbCooldownSec: number;
   knockoutFade: number;
   heroName: string;
   heroTint: string;
@@ -412,7 +409,7 @@ export interface WorldDrop {
   y: number;
   vx: number;
   vy: number;
-  kind: 'gold' | 'dust' | 'seed' | 'card' | 'heart_orb' | 'potion' | 'boss_material' | 'relic';
+  kind: 'gold' | 'dust' | 'seed' | 'card' | 'rope_hemp' | 'potion' | 'boss_material' | 'relic';
   value?: number;
   cropId?: CropId;
   materialId?: BossMaterialId;
@@ -431,13 +428,12 @@ export interface Projectile {
   dmg: number;
   radius: number;
   color: string;
-  kind: 'arrow' | 'orb' | 'fire' | 'vine' | 'capture_orb' | 'enemy_shot' | 'wave';
+  kind: 'arrow' | 'orb' | 'fire' | 'vine' | 'enemy_shot' | 'wave';
   life: number;
   maxLife: number;
   hitIds: Set<number>;
   pierce: boolean;
   targetMonsterId?: number;
-  orb?: OrbKind;
   statusEffect?: 'stun' | 'slow' | 'burn';
   critBonus?: number;
   lifesteal?: number;

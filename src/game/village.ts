@@ -39,7 +39,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     lines: [
       ['Fresh apples, just picked!', 'Táo mới hái đây!'],
       ['I buy crops and fish.', 'Mình mua nông sản và cá đó.'],
-      ['Out of orbs? I have some.', 'Hết Cầu Tim thì ghé mình nha.'],
+      ['Out of rope? I have some.', 'Hết Dây Gai thì ghé mình nha.'],
     ],
   },
   {

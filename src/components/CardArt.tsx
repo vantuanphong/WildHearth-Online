@@ -3,7 +3,7 @@ import { BossMaterialId, CardActionId, CookingRecipeId, CropId, FishId, WeaponTy
 export type PixelItemKind =
   | 'gold'
   | 'dust'
-  | 'heart_orb'
+  | 'rope_hemp'
   | 'saddle'
   | 'potion'
   | 'red_berry'
@@ -20,8 +20,8 @@ export type PixelItemKind =
   | 'card_pack'
   | BossMaterialId
   | 'wool'
-  | 'orb_silver'
-  | 'orb_gold'
+  | 'rope_leather'
+  | 'rope_silver'
   | CookingRecipeId
   | `seed_${CropId}`
   | `weather_${WeatherType}`;

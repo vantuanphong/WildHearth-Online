@@ -7,7 +7,7 @@ import {
 } from '../game/data';
 import { FRUITS } from '../game/fruit';
 import { t } from '../game/i18n';
-import { GUIDE_GOAL, GUIDE_GOLD, claimGuide, isGuideReady } from '../game/orbs';
+import { GUIDE_GOAL, GUIDE_GOLD, claimGuide, isGuideReady } from '../game/ropes';
 import { FoodChoice } from '../game/petFood';
 import {
   FAVOURITE_FOOD, SIZES, TEAM_SIZE, TRAITS, canPart, feedPet, getMealBond, getMealsLeft, getPenRoom, getPetHp, getPetMaxHp, getPetPrice,
@@ -123,7 +123,7 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onRide, onClose }
     flash(
       asking.how === 'sell'
         ? tr(`Sold ${gone}: +${gold} gold`, `Đã bán ${gone} con: +${gold} vàng`)
-        : tr(`${gone} back in the wild: +${orbs} Heart Orbs, +${dust} dust`, `Đã thả ${gone} con: +${orbs} Cầu Tim, +${dust} bụi`)
+        : tr(`${gone} back in the wild: +${orbs} Hemp Ropes, +${dust} dust`, `Đã thả ${gone} con: +${orbs} Dây Gai, +${dust} bụi`)
     );
   };
 
@@ -145,7 +145,7 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onRide, onClose }
           <p className="mb-2 font-bold">
             {asking.how === 'sell'
               ? tr(`Sell ${who} for ${gold} gold? You cannot get them back.`, `Bán ${who} lấy ${gold} vàng? Bán rồi không lấy lại được.`)
-              : tr(`Let ${who} go for ${list.length} Heart Orbs and ${dust} dust?`, `Thả ${who} về rừng, nhận ${list.length} Cầu Tim và ${dust} bụi?`)}
+              : tr(`Let ${who} go for ${list.length} Hemp Ropes and ${dust} dust?`, `Thả ${who} về rừng, nhận ${list.length} Dây Gai và ${dust} bụi?`)}
           </p>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" className="btn btn-danger" onClick={part}>{asking.how === 'sell' ? tr('Sell', 'Bán') : tr('Let go', 'Thả')}</button>
@@ -436,7 +436,7 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onRide, onClose }
                 <p className="text-soft mt-3">{tr('One is out at a time; Tab switches. The others learn by watching.', 'Mỗi lúc một con ra trận, bấm Tab để đổi. Hai con còn lại đứng xem cũng lên cấp.')}</p>
               )}
               {tab === 'pen' && penned.length === 0 && (
-                <p className="text-soft">{tr('The pen is empty. Weaken a monster, then throw a Heart Orb at it.', 'Chuồng đang trống. Đánh quái yếu máu rồi ném Cầu Tim để bắt.')}</p>
+                <p className="text-soft">{tr('The pen is empty. Wear a monster down, tie it up and feed it.', 'Chuồng đang trống. Đánh quái mệt, trói lại rồi cho ăn.')}</p>
               )}
             </div>
             {pet && !ticked && <Detail open={open} lang={lang} onClose={() => setOpen(false)}>{details(pet)}</Detail>}
@@ -446,7 +446,7 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onRide, onClose }
 
       {tab === 'guide' && (
         <>
-        <p className="mb-3">{tr(`Catch ${GUIDE_GOAL} of a kind for ${GUIDE_GOLD} gold and a Golden Orb.`, `Bắt đủ ${GUIDE_GOAL} con mỗi loài được thưởng ${GUIDE_GOLD} vàng và 1 Cầu Vàng.`)}</p>
+        <p className="mb-3">{tr(`Catch ${GUIDE_GOAL} of a kind for ${GUIDE_GOLD} gold and a Silver Rope.`, `Bắt đủ ${GUIDE_GOAL} con mỗi loài được thưởng ${GUIDE_GOLD} vàng và 1 Dây Bạc.`)}</p>
         <div className="note-row">
           {SPECIES.map((species) => {
             const known = caught.has(species);
@@ -456,7 +456,7 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onRide, onClose }
                 <span className="min-w-0">
                   <b className="block">{known ? localize(MONSTER_META[species].name, lang) : '???'}</b>
                   <span className="text-soft block text-[13px]">{localize(MONSTER_HABITATS[species], lang)}</span>
-                  {known && <span className="block text-[13px]">{tr(`Loves ${getThingName(FAVOURITE_FOOD[species], 'en')}`, `Thích ăn ${getThingName(FAVOURITE_FOOD[species], lang)}`)}</span>}
+                  {<span className="block text-[13px]">{tr(`Loves ${getThingName(FAVOURITE_FOOD[species], 'en')}`, `Thích ăn ${getThingName(FAVOURITE_FOOD[species], lang)}`)}</span>}
                   {known && <span className="block text-[13px]">{tr(...JOBS[species].name)}</span>}
                   {isGuideReady(save, species) ? (
                     <button
@@ -464,7 +464,7 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onRide, onClose }
                       className="btn btn-main mt-1"
                       onClick={() => {
                         change(claimGuide(save, species));
-                        flash(tr(`+${GUIDE_GOLD} gold, +1 Golden Orb`, `+${GUIDE_GOLD} vàng, +1 Cầu Vàng`));
+                        flash(tr(`+${GUIDE_GOLD} gold, +1 Silver Rope`, `+${GUIDE_GOLD} vàng, +1 Dây Bạc`));
                       }}
                     >
                       {tr('Take the reward', 'Nhận thưởng')}

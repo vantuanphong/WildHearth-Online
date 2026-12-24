@@ -23,7 +23,7 @@ interface Job {
 export const JOBS: Record<MonsterSpecies, Job> = {
   slime: { name: ['Waters', 'Tưới cây'], about: ['Waters every dry plot during the day', 'Ban ngày tưới hết các ô đất khô'], hours: 0.5 },
   mushroom: { name: ['Sows and tends', 'Gieo và chăm cây'], about: ['Sows your seeds in empty plots; crops grow 10% faster', 'Lấy hạt của bạn gieo vào ô trống, cây lớn nhanh hơn 10%'], hours: 1 },
-  fox: { name: ['Forages', 'Đi tìm đồ'], about: ['Brings back fruit, now and then a Heart Orb', 'Tha trái cây về, lâu lâu được một Cầu Tim'], hours: 3 },
+  fox: { name: ['Forages', 'Đi tìm đồ'], about: ['Brings back fruit, now and then a Hemp Rope', 'Tha trái cây về, lâu lâu được một Dây Gai'], hours: 3 },
   sheep: { name: ['Grows wool', 'Cho len'], about: ['Gives wool that sells well', 'Cho len, bán được giá'], hours: 7 },
   golem: { name: ['Digs', 'Đào mỏ'], about: ['Digs up dust, very rarely a boss core', 'Đào ra bụi, rất hiếm khi trúng lõi boss'], hours: 2 },
   bat: { name: ['Harvests', 'Thu hoạch'], about: ['Carries ripe crops into the chest at night', 'Ban đêm hái cây chín bỏ vào rương'], hours: 0.75, night: true },
@@ -61,12 +61,12 @@ export function readBox(raw: unknown): FarmBox {
   };
 }
 
-type BoxItem = CropId | FruitId | BossMaterialId | 'wool' | 'dust' | 'heart_orb';
+type BoxItem = CropId | FruitId | BossMaterialId | 'wool' | 'dust' | 'rope_hemp';
 export function listBox(box: FarmBox | undefined): Array<{ id: BoxItem; qty: number }> {
   if (!box) return [];
   return [
     ...(Object.entries({ ...box.crops, ...box.fruits, ...box.cores }) as Array<[BoxItem, number]>).map(([id, qty]) => ({ id, qty })),
-    { id: 'wool' as const, qty: box.wool }, { id: 'dust' as const, qty: box.dust }, { id: 'heart_orb' as const, qty: box.orbs },
+    { id: 'wool' as const, qty: box.wool }, { id: 'dust' as const, qty: box.dust }, { id: 'rope_hemp' as const, qty: box.orbs },
   ].filter((i) => i.qty > 0);
 }
 
@@ -154,7 +154,7 @@ function finishRound(save: PlayerSave, box: FarmBox, pet: CaughtPet): WorkDone |
     case 'fox': {
       if (Math.random() < 0.12) {
         box.orbs += 1;
-        return { pet, plot: -1, got: 'heart_orb' };
+        return { pet, plot: -1, got: 'rope_hemp' };
       }
       const fruit = FRUITS[Math.floor(Math.random() * FRUITS.length)];
       box.fruits[fruit] = (box.fruits[fruit] ?? 0) + 1;
