@@ -41,8 +41,8 @@ export const FAVOURITE_FOOD: Record<MonsterSpecies, FoodId> = {
   slime: 'moon_berry', mushroom: 'apple', fox: 'golden_carp', sheep: 'gold_shroom', golem: 'moss_fruit', bat: 'orange', wisp: 'ember_flower',
 };
 
-/** One or two traits. Pass `random` to always get the same ones. */
-export function rollTraits(random: () => number = Math.random): PetTrait[] {
+/** One or two traits, always two for `both`. Pass `random` to always get the same ones. */
+export function rollTraits(random: () => number = Math.random, both = false): PetTrait[] {
   const pool = [...TRAIT_IDS];
   const take = () => pool.splice(Math.floor(random() * pool.length), 1)[0];
   const first = take();
@@ -51,7 +51,7 @@ export function rollTraits(random: () => number = Math.random): PetTrait[] {
   if (first === 'timid') pool.splice(pool.indexOf('fierce'), 1);
   if (first === 'diligent') pool.splice(pool.indexOf('lazy'), 1);
   if (first === 'lazy') pool.splice(pool.indexOf('diligent'), 1);
-  return random() < 0.4 ? [first, take()] : [first];
+  return both || random() < 0.4 ? [first, take()] : [first];
 }
 
 /** For pets caught before there were traits: always the same for the same pet. */
@@ -162,7 +162,7 @@ export const canPart = (save: PlayerSave, pet: CaughtPet): boolean => !pet.locke
 export function getPetPrice(pet: CaughtPet): number {
   const { petBonusDmg, petBonusHp } = MONSTER_META[pet.species];
   const base = 11 + petBonusDmg * 1.2 + petBonusHp * 0.3;
-  return Math.round(base * (1 + (pet.level - 1) * 0.12) * (1 + (pet.evolutionStage ?? 0) * 0.6) * (pet.variant ? 1.25 : 1) * getTraitEffect(pet, 'price'));
+  return Math.round(base * (1 + (pet.level - 1) * 0.12) * (1 + (pet.evolutionStage ?? 0) * 0.6) * (pet.variant ? 1.25 : 1) * (pet.alpha ? 1.4 : 1) * getTraitEffect(pet, 'price'));
 }
 
 export const getReleaseDust = (pet: CaughtPet): number => 3 + pet.level;

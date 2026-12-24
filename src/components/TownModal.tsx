@@ -10,7 +10,9 @@ import {
 import { FRUITS, FRUIT_META } from '../game/fruit';
 import { getQuestTitle, getWeaponLabel, t } from '../game/i18n';
 import { Goods, takeItem } from '../game/petFood';
+import { ORBS, ORB_RECIPES, canMakeOrb, countOrbs, listNeeds, makeOrb } from '../game/orbs';
 import { WOOL_PRICE } from '../game/petWork';
+import { getThingName } from '../game/things';
 import { BossMaterialId, CookingRecipeId, CropId, DailyQuestKind, FishId, PlayerSave, RelicWeaponId, WeaponType } from '../game/types';
 import { TOWN_NPCS, WorldNpc } from '../game/village';
 import { PixelItemIcon, PixelItemKind, WeaponGlyph } from './CardArt';
@@ -282,6 +284,41 @@ export function TownModal({
                         }}
                       >
                         {save.weapon === w ? tr('In hand', 'Đang cầm') : tr('Use', 'Dùng')}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </Section>
+          <Section title={tr('Orbs', 'Cầu bắt thú')}>
+            <div className="note-row">
+              {ORB_RECIPES.map((recipe) => {
+                const orb = ORBS[recipe.kind];
+                return (
+                  <div key={recipe.kind} className="note good">
+                    <span className="good-art"><PixelItemIcon kind={orb.icon} /></span>
+                    <b>{tr(...orb.name)}</b>
+                    <span className="text-[13px]">
+                      {tr(`+${orb.bonus * 100}% to catch, up to ${orb.below * 100}% health`, `Tỉ lệ bắt +${orb.bonus * 100}%, quái còn ${orb.below * 100}% máu vẫn ném được`)}
+                    </span>
+                    <span className="text-soft mb-2 text-[13px]">{tr(`You have ${countOrbs(save, recipe.kind)}`, `Đang có ${countOrbs(save, recipe.kind)}`)}</span>
+                    <div className="mt-auto w-full">
+                      <div className="mb-2 text-left">
+                        <Needs items={listNeeds(save, recipe).map((n) => ({ ...n, icon: n.id, name: n.id === 'orb_silver' ? tr(...ORBS.silver.name) : getThingName(n.id, lang) }))} />
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-main w-full"
+                        disabled={!canMakeOrb(save, recipe)}
+                        onClick={() => {
+                          sfx.upgrade();
+                          onUpdate(makeOrb(save, recipe));
+                          flash(tr(`+1 ${orb.name[0]}`, `+1 ${orb.name[1]}`));
+                        }}
+                        aria-label={`${tr('Make', 'Làm')} ${tr(...orb.name)}`}
+                      >
+                        {tr('Make', 'Làm')} <Price gold={recipe.gold} dust={recipe.dust} have={purse} />
                       </button>
                     </div>
                   </div>

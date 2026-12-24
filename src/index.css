@@ -319,6 +319,7 @@ h2, h3, h4 { font-weight: 400; }
 .pet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
 .pet-card { position: relative; width: 100%; padding: 8px 6px 9px; }
 .pet-tag { position: absolute; top: 6px; left: 6px; }
+.pet-tag-alpha { background: #D08A1C; color: #2A170C; }
 .pet-tag-right { right: 6px; left: auto; }
 .pet-head { padding-right: 46px; }
 @media (min-width: 768px) and (min-height: 481px) { .pet-head { padding-right: 0; } }
@@ -564,3 +565,4 @@ h2, h3, h4 { font-weight: 400; }
     4px 0 #2A170C, -4px 0 #2A170C, 0 4px #2A170C, 0 -4px #2A170C,
     4px 4px #2A170C, -4px 4px #2A170C, 4px -4px #2A170C, -4px -4px #2A170C, 0 9px #2A170C;
 }
+.needs .block::first-letter { text-transform: uppercase; }

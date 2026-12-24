@@ -7,6 +7,7 @@ import {
 } from '../game/data';
 import { FRUITS } from '../game/fruit';
 import { t } from '../game/i18n';
+import { GUIDE_GOAL, GUIDE_GOLD, claimGuide, isGuideReady } from '../game/orbs';
 import { FoodChoice } from '../game/petFood';
 import {
   FAVOURITE_FOOD, TEAM_SIZE, TRAITS, canPart, feedPet, getMealBond, getMealsLeft, getPenRoom, getPetHp, getPetMaxHp, getPetPrice,
@@ -184,6 +185,7 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onClose }: PetsMo
         {tab === 'work' && getBelly(p) <= 0 && <span className="tag-use pet-tag">{tr('Hungry', 'Đang đói')}</span>}
         {p.uid === save.activePetUid && <span className="tag-use pet-tag">{tr('Out', 'Ra trận')}</span>}
         {isResting(p) && <span className="tag-use pet-tag">{tr('Resting', 'Đang nghỉ')}</span>}
+        {p.alpha && p.uid !== save.activePetUid && !isResting(p) && <span className="tag-use pet-tag pet-tag-alpha">{tr('Leader', 'Đầu đàn')}</span>}
         {p.locked && <span className="tag-fuse pet-tag pet-tag-right">{tr('Kept', 'Đã khóa')}</span>}
       </button>
     );
@@ -219,7 +221,7 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onClose }: PetsMo
               }}
               className="panel-input font-display w-full text-xl"
             />
-            <p className="text-soft mt-1 text-sm">{stage === 0 && kind ? t(lang, ...kind) : (lang === 'vi' ? evo.titlesVi : evo.titles)[stage]}, Lv.{p.level}</p>
+            <p className="text-soft mt-1 text-sm">{stage === 0 && kind ? t(lang, ...kind) : (lang === 'vi' ? evo.titlesVi : evo.titles)[stage]}, Lv.{p.level}{p.alpha && tr(', leader', ', đầu đàn')}</p>
           </div>
         </div>
 
@@ -345,7 +347,7 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onClose }: PetsMo
         { id: 'team', label: `${tr('Team', 'Đội')} ${team.length}/${TEAM_SIZE}` },
         { id: 'work', label: `${tr('Farm', 'Làm việc')} ${workers.length}/${workRoom}` },
         { id: 'pen', label: `${tr('Pen', 'Chuồng')} ${save.pets.length}/${getPenRoom(save)}` },
-        { id: 'guide', label: tr('Guide', 'Sổ tay') },
+        { id: 'guide', label: tr('Guide', 'Sổ tay'), count: SPECIES.filter((id) => isGuideReady(save, id)).length },
       ]}
       tab={tab}
       onTab={go}
@@ -432,6 +434,8 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onClose }: PetsMo
       )}
 
       {tab === 'guide' && (
+        <>
+        <p className="mb-3">{tr(`Catch ${GUIDE_GOAL} of a kind for ${GUIDE_GOLD} gold and a Golden Orb.`, `Bắt đủ ${GUIDE_GOAL} con mỗi loài được thưởng ${GUIDE_GOLD} vàng và 1 Cầu Vàng.`)}</p>
         <div className="note-row">
           {SPECIES.map((species) => {
             const known = caught.has(species);
@@ -442,11 +446,31 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onClose }: PetsMo
                   <b className="block">{known ? localize(MONSTER_META[species].name, lang) : '???'}</b>
                   <span className="text-soft block text-[13px]">{localize(MONSTER_HABITATS[species], lang)}</span>
                   {known && <span className="block text-[13px]">{tr(`Loves ${getThingName(FAVOURITE_FOOD[species], 'en')}`, `Thích ăn ${getThingName(FAVOURITE_FOOD[species], lang)}`)}</span>}
+                  {known && <span className="block text-[13px]">{tr(...JOBS[species].name)}</span>}
+                  {isGuideReady(save, species) ? (
+                    <button
+                      type="button"
+                      className="btn btn-main mt-1"
+                      onClick={() => {
+                        change(claimGuide(save, species));
+                        flash(tr(`+${GUIDE_GOLD} gold, +1 Golden Orb`, `+${GUIDE_GOLD} vàng, +1 Cầu Vàng`));
+                      }}
+                    >
+                      {tr('Take the reward', 'Nhận thưởng')}
+                    </button>
+                  ) : (
+                    <span className="block text-[13px] font-bold">
+                      {(save.guidePaid ?? []).includes(species)
+                        ? tr(`Caught ${save.caughtCount?.[species] ?? 0}, reward taken`, `Đã bắt ${save.caughtCount?.[species] ?? 0} con, đã nhận thưởng`)
+                        : tr(`Caught ${save.caughtCount?.[species] ?? 0}/${GUIDE_GOAL}`, `Đã bắt ${save.caughtCount?.[species] ?? 0}/${GUIDE_GOAL}`)}
+                    </span>
+                  )}
                 </span>
               </div>
             );
           })}
         </div>
+        </>
       )}
     </Panel>
   );

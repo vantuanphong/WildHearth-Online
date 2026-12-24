@@ -5,6 +5,7 @@ import { BOSS_MATERIAL_META, COOKING_RECIPES, CROP_META, FISH_META, RELIC_WEAPON
 import { FRUITS, FRUIT_META } from '../game/fruit';
 import { t } from '../game/i18n';
 import { Goods, takeItem } from '../game/petFood';
+import { ORBS, ORB_KINDS, countOrbs, getOrbInHand } from '../game/orbs';
 import { WOOL_PRICE } from '../game/petWork';
 import { feedPet, getMealsLeft } from '../game/pets';
 import { BossMaterialId, CropId, FishId, PlayerSave, RelicWeaponId } from '../game/types';
@@ -70,6 +71,14 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
       id: 'heart_orb', group: 'gear', name: tr('Heart Orb', 'Cầu Tim'), qty: save.heartOrbs, icon: 'heart_orb',
       notes: [tr('Throw it at a weakened monster to catch it', 'Ném vào quái đã yếu để bắt nó'), ...(touch ? [] : [tr('Shortcut: F', 'Phím tắt: F')])],
     },
+    ...(['silver', 'gold'] as const).map((kind): Item => ({
+      id: ORBS[kind].icon, group: 'gear', name: tr(...ORBS[kind].name), qty: countOrbs(save, kind), icon: ORBS[kind].icon,
+      notes: [
+        tr(`+${ORBS[kind].bonus * 100}% chance to catch`, `Tỉ lệ bắt +${ORBS[kind].bonus * 100}%`),
+        tr(`Works on monsters with up to ${ORBS[kind].below * 100}% health`, `Ném được khi quái còn tới ${ORBS[kind].below * 100}% máu`),
+        ...(touch ? [] : [tr('G switches orbs', 'Bấm G để đổi loại cầu')]),
+      ],
+    })),
     ...(Object.keys(CROP_META) as CropId[]).map((id) => goods({ kind: 'crop', id }, 'crops', CROP_META[id].name, save.harvested[id] ?? 0, CROP_META[id].sellPrice)),
     ...FRUITS.map((id) => goods({ kind: 'fruit', id }, 'fruit', FRUIT_META[id].name, save.fruits?.[id] ?? 0, FRUIT_META[id].sellPrice)),
     ...(Object.keys(FISH_META) as FishId[]).map((id) => goods({ kind: 'fish', id }, 'fish', FISH_META[id].name, save.fishCaught[id] ?? 0, FISH_META[id].sellPrice)),
@@ -98,6 +107,8 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
 
   const visible = items.filter((i) => pocket === 'all' || POCKET[i.group] === pocket);
   const item = visible.find((i) => i.id === picked) ?? visible[0] ?? null;
+
+  const orb = ORB_KINDS.find((k) => ORBS[k].icon === item?.id);
 
   const sell = (i: Item, qty: number) => {
     if (!i.goods || !i.price) return;
@@ -177,10 +188,24 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
                 {item.cooks && (
                   <button type="button" className="btn" onClick={() => onOpen('kitchen')}>{tr('Cook with it', 'Mang đi nấu')}</button>
                 )}
+                {orb && (
+                  <button
+                    type="button"
+                    className="btn btn-main"
+                    disabled={getOrbInHand(save) === orb}
+                    onClick={() => {
+                      sfx.pickup();
+                      onUpdate({ ...save, orbKind: orb });
+                    }}
+                  >
+                    {getOrbInHand(save) === orb ? tr('In hand', 'Đang dùng') : tr('Throw this kind', 'Dùng loại này')}
+                  </button>
+                )}
+                {orb && orb !== 'heart' && <button type="button" className="btn" onClick={() => onOpen('forge')}>{tr('Make more at the forge', 'Tới lò rèn làm thêm')}</button>}
                 {item.group === 'cores' && (
                   <button type="button" className="btn" onClick={() => onOpen('forge')}>{tr('Go to the forge', 'Tới lò rèn')}</button>
                 )}
-                {item.group === 'gear' && (
+                {item.group === 'gear' && (!orb || orb === 'heart') && (
                   <button type="button" className="btn" onClick={() => onOpen('shop')}>{tr('Buy more', 'Mua thêm')}</button>
                 )}
                 {item.price !== undefined && (

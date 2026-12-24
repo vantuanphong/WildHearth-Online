@@ -4,6 +4,7 @@ import { CARD_ACTIONS, PASSIVE_SKILLS, TIER_META, isPassiveCardAction } from '..
 import { formatHour, getHour } from '../game/clock';
 import { getQuestTitle, getWeaponLabel, getWeatherLabel, getZoneLabel, t } from '../game/i18n';
 import { TOUCH_LAYOUT_QUERY, getMinimapRect, isTouchLayout } from '../game/layout';
+import { ORBS } from '../game/orbs';
 import { getTutorialText } from '../game/tutorial';
 import { ComboCard, LiveHudSnapshot, PlayerSave, WeaponType } from '../game/types';
 import { CardSkillGlyph, PixelItemIcon, WeaponGlyph } from './CardArt';
@@ -259,13 +260,13 @@ export function HudOverlay({
   );
   const orbSlot = (
     <Slot
-      label={t(lang, 'Throw Heart Orb', 'Ném Cầu Tim')}
+      label={t(lang, `Throw ${ORBS[hud.orbKind].name[0]}`, `Ném ${ORBS[hud.orbKind].name[1]}`)}
       hotkey={key('F')}
       count={hud.heartOrbs}
       className={hud.nearbyCatchable && hud.heartOrbs > 0 ? 'hud-slot-next' : ''}
       onClick={onThrowOrb}
     >
-      <PixelItemIcon kind="heart_orb" className="hud-glyph" />
+      <PixelItemIcon kind={ORBS[hud.orbKind].icon} className="hud-glyph" />
     </Slot>
   );
   const potionSlot = (

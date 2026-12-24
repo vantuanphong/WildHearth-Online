@@ -84,6 +84,8 @@ export interface CaughtPet {
   meals?: number;
   mealDay?: number;
   strokedDay?: number;
+  /** Was the leader of its pack: bigger, stronger and worth more. */
+  alpha?: boolean;
   /** 0..100, how full it is while it works on the farm. */
   belly?: number;
   /** Part of the current round of work already done. */
@@ -111,6 +113,8 @@ export interface FarmBox {
   dust: number;
   orbs: number;
 }
+
+export type OrbKind = 'heart' | 'silver' | 'gold';
 
 export type FoodId = CropId | FruitId | FishId;
 
@@ -164,6 +168,12 @@ export interface PlayerSave {
   hp: number;
   potions: number;
   heartOrbs: number;
+  /** The better orbs, made at the forge. */
+  orbs?: { silver: number; gold: number };
+  orbKind?: OrbKind;
+  /** How many of each kind were ever caught, and which kinds the guide has paid for. */
+  caughtCount?: Partial<Record<MonsterSpecies, number>>;
+  guidePaid?: MonsterSpecies[];
   cottageLevel: number; // 1..4
   weapon: WeaponType;
   controlMode: ControlMode;
@@ -238,6 +248,8 @@ export interface LiveHudSnapshot {
   gold: number;
   dust: number;
   potions: number;
+  /** The kind that would be thrown now, and how many there are. */
+  orbKind: OrbKind;
   heartOrbs: number;
   zone: ZoneId;
   /** Inside a house: no fighting, no map. */
@@ -378,6 +390,7 @@ export interface Projectile {
   hitIds: Set<number>;
   pierce: boolean;
   targetMonsterId?: number;
+  orb?: OrbKind;
   statusEffect?: 'stun' | 'slow' | 'burn';
   critBonus?: number;
   lifesteal?: number;

@@ -172,7 +172,7 @@ export class FarmScene {
     const digging = pet.species === 'golem' && !hand.moving && !asleep && elapsed % 1.6 < 0.35;
     const pose = digging ? 'Slam' as const : hand.moving && hasPoses(pet.species) ? getStep(hand.walked) : null;
     const image = (pose && getMonsterImage(pet.species, { ...look, pose })) || standing;
-    const scale = ((MONSTER_HEIGHT[pet.species] * 0.78) / standing.height) * (1 + (pet.evolutionStage ?? 0) * 0.08);
+    const scale = ((MONSTER_HEIGHT[pet.species] * 0.78) / standing.height) * (1 + (pet.evolutionStage ?? 0) * 0.08) * (pet.alpha ? 1.15 : 1);
     const w = Math.round(image.width * scale);
     const h = Math.round(image.height * scale * (asleep ? 0.88 + Math.sin(elapsed * 1.8) * 0.02 : 1));
     const hop = (hand.cheer > 0 ? Math.sin((0.5 - hand.cheer) * 2 * Math.PI) ** 2 * 9 : 0) + (hand.moving && !hasPoses(pet.species) ? Math.abs(Math.sin(hand.walked * 0.16)) * 4 : 0);

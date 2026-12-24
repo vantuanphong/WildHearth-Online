@@ -3,6 +3,7 @@ import { readStats } from './stats';
 import { createInitialSave, MAX_COMBO_SLOTS } from './data';
 import { TUTORIAL } from './tutorial';
 import { LanguageCode, PlayerSave } from './types';
+import { ORB_KINDS } from './orbs';
 import { TROUGH_ROOM, readBox } from './petWork';
 import { TEAM_SIZE, TRAITS, pickActive, traitsFromUid } from './pets';
 
@@ -71,6 +72,7 @@ export function loadSave(): PlayerSave {
       ? Math.max(1, Math.min(4, Math.floor(parsed.cottageLevel as number)))
       : base.cottageLevel;
     const hp = Number.isFinite(parsed.hp) ? Math.max(1, Math.round(parsed.hp as number)) : base.hp;
+    const count = (v: unknown) => (Number.isFinite(v) ? Math.max(0, Math.floor(v as number)) : 0);
     // Saves from before there were teams: whoever was out, then the first ones caught
     const wanted = Array.isArray(parsed.team) ? parsed.team : [parsed.activePetUid, ...pets.map((p) => p.uid)];
     const team = Array.from(new Set(wanted)).filter((uid): uid is string => pets.some((p) => p.uid === uid)).slice(0, TEAM_SIZE);
@@ -132,10 +134,16 @@ export function loadSave(): PlayerSave {
       hp,
       activePetUid,
       team,
+      orbs: { silver: count(parsed.orbs?.silver), gold: count(parsed.orbs?.gold) },
+      orbKind: ORB_KINDS.find((k) => k === parsed.orbKind) ?? 'heart',
+      caughtCount: parsed.caughtCount && typeof parsed.caughtCount === 'object'
+        ? parsed.caughtCount
+        : pets.reduce<NonNullable<PlayerSave['caughtCount']>>((sum, p) => ({ ...sum, [p.species]: (sum[p.species] ?? 0) + 1 }), {}),
+      guidePaid: Array.isArray(parsed.guidePaid) ? parsed.guidePaid : [],
       workers: (Array.isArray(parsed.workers) ? parsed.workers : []).filter((uid) => pets.some((p) => p.uid === uid) && !team.includes(uid)),
       farmBox: readBox(parsed.farmBox),
       trough: Number.isFinite(parsed.trough) ? Math.max(0, Math.min(TROUGH_ROOM, Math.floor(parsed.trough as number))) : 0,
-      wool: Number.isFinite(parsed.wool) ? Math.max(0, Math.floor(parsed.wool as number)) : 0,
+      wool: count(parsed.wool),
       activePreset,
       presets: [
         sanitizePreset(parsed.presets?.[0]),
