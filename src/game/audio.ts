@@ -821,6 +821,15 @@ class SoundFX {
     this.tone(240, 82, 0.12, 'square', 0.038, 0.03);
   }
 
+  /** Steel on rock; the last blow is `crack` on top of it. */
+  pick() {
+    const lift = 0.94 + Math.random() * 0.12;
+    this.noiseBurst(0.05, 2600, 900, 'bandpass', 0.07, 1.4);
+    this.tone(1240 * lift, 1080 * lift, 0.16, 'triangle', 0.045);
+    this.tone(2480 * lift, 2300 * lift, 0.09, 'sine', 0.022);
+    this.tone(170, 70, 0.08, 'triangle', 0.07);
+  }
+
   sizzle() {
     this.noiseBurst(0.18, 3600, 1800, 'highpass', 0.038, 1.6);
     this.tone(920 + Math.random() * 260, 420, 0.14, 'triangle', 0.026, 0);

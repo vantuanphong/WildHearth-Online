@@ -143,7 +143,7 @@ export const TOWN_NPCS: WorldNpc[] = [
   {
     id: 'timo', home: 'maple', homeVia: [[196, 1100]], name: 'Timo', role: ['village kid', 'nhóc trong xóm'], x: 250, y: 1130, sprite: 'farmer', height: 38, speed: 58,
     tint: [overalls('#B5503C')],
-    route: [[250, 1130], [262, 1240], [372, 1250], [488, 1240], [500, 1130], [488, 1240], [372, 1250], [262, 1240]],
+    route: [[250, 1130], [262, 1240], [372, 1264], [494, 1262], [506, 1130], [494, 1262], [372, 1264], [262, 1240]],
     lines: [
       ['You cannot catch me!', 'Đố bắt được em!'],
       ['I saw a golem once!', 'Em từng thấy golem rồi đó!'],
@@ -152,7 +152,7 @@ export const TOWN_NPCS: WorldNpc[] = [
   {
     id: 'bee', home: 'maple', homeVia: [[196, 1100]], name: 'Bee', role: ['village kid', 'nhóc trong xóm'], x: 270, y: 1230, sprite: 'merchant', height: 38, speed: 54,
     tint: [hair('#D2743A'), dress('#E0A33E')],
-    route: [[262, 1232], [366, 1240], [478, 1232], [488, 1140], [478, 1232], [366, 1240], [262, 1232], [244, 1144]],
+    route: [[262, 1232], [366, 1258], [490, 1258], [500, 1140], [490, 1258], [366, 1258], [262, 1232], [244, 1144]],
     lines: [
       ['Wait for me, Timo!', 'Timo ơi chờ với!'],
       ['Is your slime ticklish?', 'Slime của anh chị có nhột không?'],

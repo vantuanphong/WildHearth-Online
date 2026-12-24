@@ -96,11 +96,11 @@ export function getWait(save: PlayerSave, place: FishPlace, bait: BaitId | null,
 }
 
 /** `deep` is the pool under the falls, the only place its king lives. */
-export function pickFish(place: FishPlace, hour: number, weather: WeatherType, rod: number, bait: BaitId | null, roll = Math.random(), deep = false): FishId {
+export function pickFish(place: FishPlace, hour: number, weather: WeatherType, rod: number, bait: BaitId | null, roll = Math.random(), deep = false, kings = 1): FishId {
   const weigh = (id: FishId) => {
     const f = FISH_META[id];
     if (!isBiting(id, hour, weather) || (f.king && rod < 2) || (id === 'falls_arowana' && !deep)) return 0;
-    return f.common * (f.king && rod >= 3 ? 2 : 1) * (bait === 'shiny' && f.common <= 5 ? (f.king ? 1.4 : 3) : 1);
+    return f.common * (f.king ? kings : 1) * (f.king && rod >= 3 ? 2 : 1) * (bait === 'shiny' && f.common <= 5 ? (f.king ? 1.4 : 3) : 1);
   };
   const all = listFishOf(place);
   let left = roll * all.reduce((sum, id) => sum + weigh(id), 0);

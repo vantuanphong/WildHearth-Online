@@ -1,4 +1,4 @@
-import { BossMaterialId, CardActionId, CookingRecipeId, CropId, FishId, WaterSkill, WeaponType, WeatherType } from '../game/types';
+import { BossMaterialId, CardActionId, CookingRecipeId, CropId, FishId, WaterSkill, WeaponType, WeatherType, OreId } from '../game/types';
 
 export type PixelItemKind =
   | 'gold'
@@ -18,6 +18,8 @@ export type PixelItemKind =
   | `rod_${1 | 2 | 3}`
   | `bait_${'worm' | 'shiny'}`
   | 'card_pack'
+  | 'pickaxe'
+  | OreId
   | BossMaterialId
   | 'wool'
   | 'rope_leather'

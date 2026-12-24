@@ -585,3 +585,10 @@ h2, h3, h4 { font-weight: 400; }
     4px 4px #2A170C, -4px 4px #2A170C, 4px -4px #2A170C, -4px -4px #2A170C, 0 9px #2A170C;
 }
 .needs .block::first-letter { text-transform: uppercase; }
+
+/* Trades: one line each, the two knacks side by side */
+.trade { display: flex; align-items: flex-start; gap: 14px; }
+.trade-art { flex: none; width: 52px; height: 52px; }
+.trade-art > * { width: 100%; height: 100%; }
+.trade-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; margin-top: 8px; }
+.trade-pick .btn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 10px; text-align: left; white-space: normal; }

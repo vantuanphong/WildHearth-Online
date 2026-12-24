@@ -137,6 +137,11 @@ import {
   FEAST, FEAST_LINE, HEARTH, CHAPTERS, advanceStory, getHearthLevel, getReward, getStory, getStoryLine, getStoryPlace, getStoryStep,
 } from './story';
 import { countDaily, createDailyQuests } from './daily';
+import {
+  ORES, ORE_ROCKS, OreRock, getForgeOre, getTradeLevel, hasKnack, isMined, practise, TRADES,
+} from './trades';
+import type { TradeId } from './types';
+import { BLOW, Dig, FlyingOre, IMPACT, STAND, drawFlyingOre, drawOreRock, drawPick, getDigPose, moveOre } from './mining';
 import { countFavor, getFavorLine, getFavorTalk, getOpenFavors } from './favors';
 import { SCENERY, drawFlame, drawHearthFire, drawProp, getCrystalImage, getPropImage } from './scenery';
 import { drawCloudShadows, drawWeather } from './weather';
@@ -597,6 +602,10 @@ export class WildHearthEngine {
     this.cardMaxCooldowns.clear();
     this.bufferedAction = null;
     this.waterRipples = [];
+    this.dig = null;
+    this.rockHp.clear();
+    this.flyingOre = [];
+    this.news = [];
     this.treeShake = TREES.map(() => 0);
     this.bushBurn = BUSHES.map(() => 0);
     this.lanternShake = LANTERNS.map(() => 0);
@@ -917,6 +926,12 @@ export class WildHearthEngine {
       this.showToast(this.tr(`Need ${cost.gold}g and ${cost.dust} dust`, `Cần ${cost.gold} vàng và ${cost.dust} bụi`), 'warn');
       return;
     }
+    const ore = getForgeOre(current);
+    if (ore && (this.save.ores?.[ore.ore] ?? 0) < ore.qty) {
+      this.showToast(this.tr(`Need ${ore.qty} ${ORES[ore.ore].name[0].toLowerCase()}`, `Cần ${ore.qty} ${ORES[ore.ore].name[1].toLowerCase()}`), 'warn');
+      return;
+    }
+    if (ore) this.save.ores = { ...this.save.ores!, [ore.ore]: this.save.ores![ore.ore] - ore.qty };
     this.save.gold -= cost.gold;
     this.save.dust -= cost.dust;
     this.save.weaponLevels = { ...levels, [weapon]: current + 1 };
@@ -942,24 +957,35 @@ export class WildHearthEngine {
         return;
       }
     }
-    for (const [cropId, qty] of Object.entries(recipe.crops ?? {})) {
+    const thrifty = hasKnack(this.save, 'cook', 'five', 0) && Math.random() < 1 / 3;
+    if (!thrifty) for (const [cropId, qty] of Object.entries(recipe.crops ?? {})) {
       this.save.harvested[cropId as CropId] = Math.max(0, (this.save.harvested[cropId as CropId] ?? 0) - (qty ?? 0));
     }
-    for (const [fishId, qty] of Object.entries(recipe.fish ?? {})) {
+    if (!thrifty) for (const [fishId, qty] of Object.entries(recipe.fish ?? {})) {
       this.save.fishCaught[fishId as FishId] = Math.max(0, (this.save.fishCaught[fishId as FishId] ?? 0) - (qty ?? 0));
     }
     this.advanceQuest('cook_meal');
+    const lasts = Math.round(recipe.durationSec * (1 + (getTradeLevel(this.save, 'cook') - 1) * 0.05));
+    const strong = (n: number) => Math.round(n * (hasKnack(this.save, 'cook', 'ten', 0) ? 1.4 : 1));
     this.save.activeMealBuff = {
       recipeId: recipe.id,
-      remainingSec: recipe.durationSec,
-      maxSec: recipe.durationSec,
-      dmgPct: recipe.dmgPct,
-      hpBonus: recipe.hpBonus,
-      catchBonus: recipe.catchBonus,
-      speedPct: recipe.speedPct,
+      remainingSec: lasts,
+      maxSec: lasts,
+      dmgPct: strong(recipe.dmgPct),
+      hpBonus: strong(recipe.hpBonus),
+      catchBonus: strong(recipe.catchBonus),
+      speedPct: strong(recipe.speedPct),
     };
     const maxHp = this.getEffectiveMaxHp();
-    this.save.hp = Math.min(maxHp, this.save.hp + Math.round(maxHp * 0.35));
+    this.save.hp = Math.min(maxHp, this.save.hp + Math.round(maxHp * (hasKnack(this.save, 'cook', 'five', 1) ? 1 : 0.35)));
+    if (hasKnack(this.save, 'cook', 'ten', 1)) {
+      for (const pet of getTeam(this.save)) {
+        pet.hp = undefined;
+        pet.bond = Math.min(100, pet.bond + 5);
+      }
+    }
+    this.learn('cook', 20);
+    if (thrifty) this.spawnText(this.px, this.py - 48, this.tr('Nothing used up', 'Không tốn nguyên liệu'), '#9BF0BA');
     sfx.farmPop();
     sfx.upgrade();
     this.spawnText(this.px, this.py - 28, `${recipe.name}!`, '#FFD166', true);
@@ -1142,6 +1168,8 @@ export class WildHearthEngine {
     this.mouseDownLeft = false;
     this.bufferedAction = null;
     this.dashTimer = 0;
+    this.dig = null;
+    this.flyingOre = [];
     this.dashGhosts = [];
     this.swingTimer = 0;
     this.heroPoseTimer = 0;
@@ -1284,7 +1312,7 @@ export class WildHearthEngine {
     this.castSpot = { ...spot, fromX: this.px, fromY: this.py };
     this.fishingState = 'waiting';
     const bait = getBaitOn(this.save);
-    this.fishingTimer = getWait(this.save, place, bait);
+    this.fishingTimer = getWait(this.save, place, bait) * (hasKnack(this.save, 'fish', 'five', 0) ? 0.6 : 1);
     this.baitUsed = bait;
     if (bait) {
       const left = { worm: 0, shiny: 0, ...this.save.bait };
@@ -1383,7 +1411,7 @@ export class WildHearthEngine {
       if (this.feast.t % FEAST_LINE > 0.5) this.updateFeast(FEAST_LINE - (this.feast.t % FEAST_LINE) + 0.01);
       return;
     }
-    if (this.standUp()) return;
+    if (this.standUp() || this.dig) return;
     if (this.getStoryNow()?.kind === 'hearth' && this.isByHearth()) {
       this.callbacks.onOpenModal('story');
       return;
@@ -1483,6 +1511,11 @@ export class WildHearthEngine {
       this.openWildChest(chest);
       return;
     }
+    const rock = this.getRockNear();
+    if (rock) {
+      this.startDig(rock);
+      return;
+    }
     const plant = this.getRipePlant();
     if (plant) {
       this.pick(plant);
@@ -1490,7 +1523,12 @@ export class WildHearthEngine {
     }
     const dear = this.getPetToStroke();
     if (dear) {
-      const gain = strokePet(dear.pet, this.save.dayCount);
+      let gain = strokePet(dear.pet, this.save.dayCount);
+      if (hasKnack(this.save, 'care', 'five', 1)) {
+        dear.pet.bond = Math.min(100, dear.pet.bond + gain);
+        gain *= 2;
+      }
+      this.learn('care', 8);
       this.advanceQuest('stroke_pet');
       if (dear.pet === this.getActivePet()) this.petEmote = { glyph: '♥', color: '#FF7AA8', life: 1.6, maxLife: 1.6 };
       this.petEmoteCooldown = 5;
@@ -1751,11 +1789,11 @@ export class WildHearthEngine {
     this.save = save;
     if (ended !== null) {
       const { gold, dust, card } = getReward(ended);
-      this.showToast(this.tr(
+      this.tell(this.tr(
         `Chapter ${ended + 1} done: ${CHAPTERS[ended].name[0]}. ${gold} gold, ${dust} dust and ${card === 'legend' ? 'a legendary' : 'an epic'} card`,
         `Xong chương ${ended + 1}: ${CHAPTERS[ended].name[1]}. Nhận ${gold} vàng, ${dust} bụi và 1 thẻ ${card === 'legend' ? 'huyền thoại' : 'sử thi'}`
       ), 'gold');
-    } else if (skipped ?? word) this.showToast(this.tr(...(skipped ?? word)!), 'gold');
+    } else if (skipped ?? word) this.tell(this.tr(...(skipped ?? word)!));
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -1784,6 +1822,7 @@ export class WildHearthEngine {
     this.nightMiniBossSpawnedNight = this.save.dayCount;
     this.doorFade = 1;
     this.toast = null;
+    this.news = [];
     this.npcSpeech = {};
     this.npcs.forEach((npc, i) => {
       // An open place at the front, where you stand
@@ -1975,6 +2014,138 @@ export class WildHearthEngine {
     this.pushHud();
   }
 
+  /** Practice at a trade. A new level is told, and a knack waiting to be picked. */
+  private learn(trade: TradeId, xp: number) {
+    const level = practise(this.save, trade, xp);
+    if (level === null) return;
+    sfx.synergy();
+    const [en, vi] = TRADES[trade].name;
+    const pick = level === 5 || level === 10;
+    this.tell(this.tr(
+      `${en} level ${level}${pick ? '. Pick a knack in the Hero window.' : ''}`,
+      `${vi} lên cấp ${level}${pick ? '. Vào bảng Nhân vật chọn tài lẻ nhé.' : ''}`
+    ));
+  }
+
+  private dig: Dig | null = null;
+  /** Blows each rock can still take; a rock left half done stays so for the day. */
+  private rockHp = new Map<string, number>();
+  private rockShake: { id: string; left: number } | null = null;
+  private flyingOre: FlyingOre[] = [];
+
+  private getBlows(rock: OreRock): number {
+    return ORES[rock.ore].blows - (hasKnack(this.save, 'mine', 'five', 0) ? 1 : 0);
+  }
+
+  private getRockNear(): OreRock | null {
+    if (this.indoors) return null;
+    let near: OreRock | null = null;
+    let best = 62;
+    for (const rock of ORE_ROCKS) {
+      const d = Math.hypot(rock.x - this.px, rock.y - this.py);
+      if (d < best && !isMined(this.save, rock.id)) [near, best] = [rock, d];
+    }
+    return near;
+  }
+
+  private startDig(rock: OreRock) {
+    const { level, name } = ORES[rock.ore];
+    if (getTradeLevel(this.save, 'mine') < level) {
+      this.showToast(this.tr(`${name[0]} needs Mining level ${level}`, `${name[1]} cần Khai mỏ cấp ${level}`), 'warn');
+      return;
+    }
+    this.dismount();
+    const side = this.px <= rock.x ? 1 : -1;
+    this.dig = { rock, side, walk: 0, t: -1, struck: false, hp: Math.min(this.getBlows(rock), this.rockHp.get(rock.id) ?? 99) };
+  }
+
+  private updateDig(dt: number) {
+    if (this.rockShake && (this.rockShake.left -= dt * 3.4) <= 0) this.rockShake = null;
+    if (this.flyingOre.length) {
+      this.flyingOre = this.flyingOre.filter((o) => {
+        // Left behind by a trip across the map: it is in the bag already
+        if (Math.hypot(o.x - this.px, o.y - this.py) > 400) return false;
+        if (!moveOre(o, dt)) return true;
+        sfx.pickup();
+        return false;
+      });
+    }
+    const dig = this.dig;
+    if (!dig) return;
+    const move = this.getMoveVector();
+    if (move.x || move.y || this.blocking || this.dashTimer > 0 || this.swingTimer > 0 || this.indoors || this.plunge > 0
+      || Math.hypot(dig.rock.x - this.px, dig.rock.y - this.py) > 90) {
+      this.dig = null;
+      return;
+    }
+    this.heroIdleTime = 0;
+    if (dig.t < 0) {
+      // Step up to its side, at a walk
+      const dx = dig.rock.x - dig.side * STAND - this.px;
+      const dy = dig.rock.y + 9 - this.py;
+      const far = Math.hypot(dx, dy);
+      dig.walk += dt;
+      if (far > 2 && dig.walk < 0.9) {
+        const step = Math.min(far, 150 * dt);
+        this.px += (dx / far) * step;
+        this.py += (dy / far) * step;
+        this.pFacing = Math.atan2(dy, dx);
+        this.pBob += dt * 12;
+        this.pMoveAmp = Math.min(1, this.pMoveAmp + dt * 17);
+        return;
+      }
+      dig.t = 0;
+    }
+    this.pMoveAmp = Math.max(0, this.pMoveAmp - dt * 8);
+    this.pFacing = dig.side > 0 ? 0 : Math.PI;
+    dig.t += dt;
+    if (!dig.struck && dig.t >= IMPACT) {
+      dig.struck = true;
+      this.strikeRock(dig);
+    }
+    if (dig.t < BLOW) return;
+    if (dig.hp <= 0) this.dig = null;
+    else Object.assign(dig, { t: 0, struck: false });
+  }
+
+  /** The pick meets the rock. */
+  private strikeRock(dig: Dig) {
+    const { rock, side } = dig;
+    const { color, xp } = ORES[rock.ore];
+    dig.hp -= 1;
+    this.rockHp.set(rock.id, dig.hp);
+    this.rockShake = { id: rock.id, left: 1 };
+    const last = dig.hp <= 0;
+    sfx.pick();
+    this.triggerShake(last ? 3 : 1.4, last ? 0.2 : 0.1);
+    // Chips fly back off the face that was hit
+    const hitX = rock.x - side * 13;
+    for (let i = 0; i < (last ? 20 : 9); i += 1) {
+      const spread = last ? (Math.random() - 0.5) * 170 : -side * (30 + Math.random() * 90);
+      this.spawnParticle(hitX + (last ? (Math.random() - 0.5) * 34 : 0), rock.y - 12, spread, -50 - Math.random() * 110, i % 3 ? '#8E8487' : color, 3 + (i % 3), 0.5);
+    }
+    this.spawnParticle(hitX, rock.y - 14, -side * 40, -60, '#FFF3CC', 5, 0.18, 'star', { glow: true });
+    if (!last) return;
+    sfx.crack();
+    this.rockHp.delete(rock.id);
+    const level = getTradeLevel(this.save, 'mine');
+    const count = 1 + (Math.random() < (level - 1) * 0.04 ? 1 : 0) + (hasKnack(this.save, 'mine', 'ten', 0) ? 1 : 0);
+    const again = hasKnack(this.save, 'mine', 'ten', 1) && Math.random() < 1 / 3;
+    if (!again) {
+      // Older days are of no use any more
+      const today = Object.entries(this.save.mined ?? {}).filter(([, day]) => day === this.save.dayCount);
+      this.save.mined = { ...Object.fromEntries(today), [rock.id]: this.save.dayCount };
+    }
+    this.save.ores = { copper: 0, iron: 0, crystal: 0, ...this.save.ores, [rock.ore]: (this.save.ores?.[rock.ore] ?? 0) + count };
+    if (hasKnack(this.save, 'mine', 'five', 1)) this.save.dust += 8;
+    for (let i = 0; i < count; i += 1) this.flyingOre.push({ ore: rock.ore, x: rock.x, y: rock.y - 6, vx: -side * (14 + i * 17), wait: 0.12 + i * 0.12, t: 0 });
+    this.spawnText(rock.x, rock.y - 44, `+${count} ${this.tr(...ORES[rock.ore].name)}`, '#FFE3A8', true);
+    this.gainXp(6);
+    this.learn('mine', xp);
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
   /** Things friends asked for that have just come true. */
   private noteForFriends(happened: Parameters<typeof countFavor>[1]) {
     const { save, ready, changed } = countFavor(this.save, happened);
@@ -1982,7 +2153,7 @@ export class WildHearthEngine {
     this.save = save;
     const who = this.npcs.find((n) => n.id === ready[0]);
     if (who) {
-      this.showToast(this.tr(`Done. ${who.name} will want to hear about it.`, `Xong rồi, về kể cho ${who.name} nghe đi.`), 'good');
+      this.tell(this.tr(`Done. ${who.name} will want to hear about it.`, `Xong rồi, về kể cho ${who.name} nghe đi.`), 'good');
       sfx.synergy();
     }
     this.callbacks.onSaveChange({ ...this.save });
@@ -1992,7 +2163,7 @@ export class WildHearthEngine {
     const { quests, changed, done } = countDaily(this.save, kind, amount);
     this.save.dailyQuests = quests;
     if (done) {
-      this.showToast(this.tr(`Quest done: ${getQuestTitle(kind)}`, `Xong nhiệm vụ: ${getQuestTitle(kind, 'vi')}`), 'good');
+      this.tell(this.tr(`Quest done: ${getQuestTitle(kind)}`, `Xong nhiệm vụ: ${getQuestTitle(kind, 'vi')}`), 'good');
       sfx.synergy();
     }
     if (changed) this.callbacks.onSaveChange({ ...this.save });
@@ -2413,7 +2584,7 @@ export class WildHearthEngine {
     if (!this.hooked) return;
     const rod = RODS[getRodLevel(this.save) - 1];
     this.fishingTimer = 4.4;
-    this.fishingReelWidth = rod.mark * (1 - FISH_META[this.hooked.id].fight * 0.25);
+    this.fishingReelWidth = rod.mark * (1 - FISH_META[this.hooked.id].fight * 0.25) * (1 + (getTradeLevel(this.save, 'fish') - 1) * 0.02);
     const last = this.fishingReelTarget;
     // Always somewhere new, so the second pull is not a repeat of the first
     do this.fishingReelTarget = 0.2 + Math.random() * 0.6; while (Math.abs(this.fishingReelTarget - last) < 0.12);
@@ -2422,7 +2593,7 @@ export class WildHearthEngine {
   private hookFish() {
     const { place } = this.getFishingSpot();
     const rod = getRodLevel(this.save);
-    const id = pickFish(place, getHour(this.save.timeOfDay), this.save.weather, rod, this.baitUsed, Math.random(), this.py < CLIFF_Y + 300);
+    const id = pickFish(place, getHour(this.save.timeOfDay), this.save.weather, rod, this.baitUsed, Math.random(), this.py < CLIFF_Y + 300, hasKnack(this.save, 'fish', 'ten', 0) ? 3 : 1);
     this.hooked = { id, pulls: getPulls(id), slips: RODS[rod - 1].slips, clean: true };
     this.fishingState = 'bite';
     this.fishingReelCursor = 0.08;
@@ -2471,9 +2642,14 @@ export class WildHearthEngine {
     this.fishingState = 'idle';
     this.hooked = null;
     const fish = FISH_META[id];
-    const cm = rollFishSize(id, clean);
+    const cm = Math.max(rollFishSize(id, clean), hasKnack(this.save, 'fish', 'five', 1) ? rollFishSize(id, clean) : 0);
     const { save, isNew, record, big, finished } = landFish(this.save, id, cm);
     this.save = save;
+    if (!fish.king && hasKnack(this.save, 'fish', 'ten', 1) && Math.random() < 0.25) {
+      this.save.fishCaught = { ...this.save.fishCaught, [id]: this.save.fishCaught[id] + 1 };
+      this.spawnText(this.px, this.py - 46, this.tr('And another!', 'Thêm 1 con nữa!'), '#FFE3A8');
+    }
+    this.learn('fish', fish.king ? 40 : clean ? 12 : 8);
     this.gainXp(fish.king ? 80 : clean ? 30 : 18);
     const pet = this.getActivePet();
     if (pet) pet.bond = Math.min(100, pet.bond + (clean ? 7 : 4));
@@ -2532,8 +2708,9 @@ export class WildHearthEngine {
     this.dueWeather = this.getDueWeather();
     this.setWeather(this.dueWeather, false);
     this.save.dailyQuests = createDailyQuests(this.save.dayCount);
+    this.rockHp.clear();
     // The soil is dry again every morning, unless it rains
-    for (const plot of this.save.plots) plot.watered = plot.cropId !== null && this.save.weather === 'rain';
+    for (const plot of this.save.plots) plot.watered = plot.cropId !== null && (this.save.weather === 'rain' || hasKnack(this.save, 'farm', 'ten', 0));
 
     // Everyone wakes up rested
     for (const pet of this.save.pets) pet.hp = undefined;
@@ -2620,6 +2797,13 @@ export class WildHearthEngine {
     this.toast = { id: this.toastId++, text, tone };
     this.toastTimer = 2.6;
     this.pushHud();
+  }
+
+  /** News that must not be lost under the next message: each waits for its turn. */
+  private news: Array<{ text: string; tone: 'good' | 'gold' }> = [];
+
+  private tell(text: string, tone: 'good' | 'gold' = 'gold') {
+    this.news.push({ text, tone });
   }
 
   private getActivePet(): CaughtPet | null {
@@ -3071,6 +3255,7 @@ export class WildHearthEngine {
       plot.progress = 0.05;
       plot.watered = true;
       this.advanceQuest('plant_seeds');
+      this.learn('farm', 2);
       sfx.farmPop();
       this.spawnText(pos.x, pos.y - 18, this.tr(`Planted ${CROP_META[chosen].name}`, `Đã trồng ${localize(CROP_META[chosen].name, 'vi')}`), '#9BF0BA');
       this.callbacks.onSaveChange({ ...this.save });
@@ -3079,11 +3264,17 @@ export class WildHearthEngine {
 
     if (plot.progress >= 1) {
       const crop = CROP_META[plot.cropId];
-      this.save.harvested[plot.cropId] = (this.save.harvested[plot.cropId] ?? 0) + 1;
+      const more = (Math.random() < (getTradeLevel(this.save, 'farm') - 1) * 0.03 ? 1 : 0) + (hasKnack(this.save, 'farm', 'ten', 1) ? 1 : 0);
+      this.save.harvested[plot.cropId] = (this.save.harvested[plot.cropId] ?? 0) + 1 + more;
+      if (hasKnack(this.save, 'farm', 'five', 1) && Math.random() < 1 / 3) {
+        this.save.seeds[plot.cropId] = (this.save.seeds[plot.cropId] ?? 0) + 1;
+        this.spawnText(pos.x, pos.y + 10, this.tr('+1 seed', '+1 hạt giống'), '#9BF0BA');
+      }
+      this.learn('farm', 10);
       this.save.dust += crop.dustReward;
       this.gainXp(14);
       sfx.pickup();
-      this.spawnText(pos.x, pos.y - 22, `+1 ${localize(crop.name, this.save.language)}`, '#FFD166', true);
+      this.spawnText(pos.x, pos.y - 22, `+${1 + more} ${localize(crop.name, this.save.language)}`, '#FFD166', true);
       this.spawnText(pos.x, pos.y - 6, this.tr(`+${crop.dustReward} dust`, `+${crop.dustReward} bụi`), '#D39BFF');
       for (let i = 0; i < 8; i += 1) {
         this.spawnParticle(pos.x, pos.y - 4, (Math.random() - 0.5) * 90, -Math.random() * 80, crop.color, 5, 0.45);
@@ -3098,12 +3289,14 @@ export class WildHearthEngine {
 
     if (!plot.watered) {
       plot.watered = true;
+      this.learn('farm', 2);
       sfx.farmPop();
       this.spawnText(pos.x, pos.y - 18, this.tr('Watered', 'Đã tưới'), '#7EC4FF');
       this.callbacks.onSaveChange({ ...this.save });
     } else if (plot.tendedDay !== this.save.dayCount) {
       plot.tendedDay = this.save.dayCount;
       plot.progress = Math.min(1, plot.progress + 0.1);
+      this.learn('farm', 2);
       sfx.farmPop();
       this.spawnText(pos.x, pos.y - 18, this.tr('Weeded +10%', 'Nhổ cỏ +10%'), '#9BF0BA');
       this.callbacks.onSaveChange({ ...this.save });
@@ -3115,6 +3308,7 @@ export class WildHearthEngine {
   private performAttack() {
     if (this.standUp()) return;
     if (this.blocking || this.indoors || this.drill || this.isBusySwimming()) return;
+    this.dig = null;
     this.dismount();
     if (this.attackCooldown > 0) {
       if (this.attackCooldown <= 0.18) {
@@ -4165,7 +4359,7 @@ export class WildHearthEngine {
     }
     const luckyCard = this.getEquippedPassiveCard('pas_lucky_harvest');
     bonus += luckyCard ? Math.min(20, Math.round(9 * this.getPassiveScale(luckyCard))) : 0;
-    return (bonus + (this.save.activeMealBuff?.catchBonus ?? 0)) / 100;
+    return (bonus + (getTradeLevel(this.save, 'care') - 1) * 2 + (this.save.activeMealBuff?.catchBonus ?? 0)) / 100;
   }
 
   /** Switches what is in hand: the food for one on a rope, the bait by the water, or else the rope. */
@@ -4235,7 +4429,8 @@ export class WildHearthEngine {
     const need = getTameNeed(m.size, m.elite);
     // One that fought back remembers half of what it was given
     const start = m.resisted ? need * 0.5 : 0;
-    m.tied = { rope, fill: start, shown: start, need, left: ROPES[rope].hold, hold: ROPES[rope].hold, chewing: 0, meals: 0, liked: 0 };
+    const hold = ROPES[rope].hold * (hasKnack(this.save, 'care', 'five', 0) ? 1.3 : 1);
+    m.tied = { rope, fill: start, shown: start, need, left: hold, hold, chewing: 0, meals: 0, liked: 0 };
     m.vx = 0;
     m.vy = 0;
     m.burnTimer = 0;
@@ -4303,7 +4498,7 @@ export class WildHearthEngine {
   /** The rope comes off: now it shows what it is, and whether it stays. */
   private untie(m: ActiveMonster, tied: Tied) {
     const rarity = m.rarity ?? rollRarity(getLuck(tied, m.elite));
-    const resists = Math.random() < getResist(rarity, m.size, tied, m.resisted ?? 0);
+    const resists = Math.random() < getResist(rarity, m.size, tied, m.resisted ?? 0) * (hasKnack(this.save, 'care', 'ten', 1) ? 0.5 : 1);
     const { name, color } = RARITY[rarity];
     m.rarity = rarity;
     m.tied = null;
@@ -4358,6 +4553,7 @@ export class WildHearthEngine {
     this.save.petsCaught += 1;
     this.save.caughtCount = { ...this.save.caughtCount, [species]: (this.save.caughtCount?.[species] ?? 0) + 1 };
     this.finishStep('catch');
+    this.learn('care', 25);
     this.advanceQuest('catch_pet');
     this.noteForFriends({ caught: species });
     const speciesSet = new Set(this.save.caughtSpecies ?? []);
@@ -5384,6 +5580,7 @@ export class WildHearthEngine {
     pushCircle(372, 366, 36);
     pushCircle(558, 752, 24);
     pushCircle(HEARTH.x, HEARTH.y + 2, 40);
+    for (const rock of ORE_ROCKS) pushCircle(rock.x, rock.y, 17);
     for (const [fx, fy, fr] of FARM_SOLIDS) pushCircle(fx, fy, fr);
     for (const t of TREES) {
       pushCircle(t.x, t.y + 4, 13);
@@ -5530,6 +5727,7 @@ export class WildHearthEngine {
 
   private damagePlayer(rawDmg: number, attacker: ActiveMonster | null, fromAngle: number) {
     if (this.invulnTimer > 0) return;
+    this.dig = null;
 
     const activePet = this.getActivePet();
     const sheepDef = activePet?.species === 'sheep' ? 0.82 : activePet?.species === 'golem' && (activePet.evolutionStage ?? 0) >= 2 ? 0.85 : 1.0;
@@ -5654,6 +5852,9 @@ export class WildHearthEngine {
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
       if (this.toastTimer <= 0) this.toast = null;
+    } else if (this.news.length) {
+      const { text, tone } = this.news.shift()!;
+      this.showToast(text, tone);
     }
     if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
     if (this.zoomPunch > 0) this.zoomPunch = Math.max(0, this.zoomPunch - dt * 0.28);
@@ -6113,6 +6314,7 @@ export class WildHearthEngine {
     }
 
     setRubbleCleared(Boolean(this.save.openings?.includes('rubble')));
+    this.updateDig(dt);
     this.updateSwim(dt);
     this.updateGust(dt);
     if (!this.indoors) this.noteForFriends({ at: { x: this.px, y: this.py } });
@@ -6151,7 +6353,9 @@ export class WildHearthEngine {
     this.updateLivingWorld(dt);
 
     // Update facing toward mouse in zoomed world space
-    if (this.pointerAim) {
+    if (this.dig) {
+      // Eyes on the rock
+    } else if (this.pointerAim) {
       const { x: wx, y: wy } = this.screenToWorld(this.mouseX, this.mouseY);
       this.pFacing = Math.atan2(wy - this.py, wx - this.px);
     } else if (this.swingTimer <= 0 && !this.blocking) {
@@ -6272,7 +6476,7 @@ export class WildHearthEngine {
   /** Crops grow faster when watered, in kind weather and by day. */
   private growCrops(hours: number, hour: number) {
     // Over a usual day weather and light come to about 1.18, so growHours holds on average
-    const rate = WEATHER_META[this.save.weather].cropMul * getDayPhase(this.save.timeOfDay).cropMul / 1.18 * getGrowthHelp(this.save, hour);
+    const rate = WEATHER_META[this.save.weather].cropMul * getDayPhase(this.save.timeOfDay).cropMul / 1.18 * getGrowthHelp(this.save, hour) * (hasKnack(this.save, 'farm', 'five', 0) ? 1.2 : 1);
     const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
     for (const plot of this.save.plots.slice(0, unlockedPlots)) {
       if (!plot.cropId || plot.progress >= 1) continue;
@@ -6368,7 +6572,7 @@ export class WildHearthEngine {
 
     const stage = (pet.evolutionStage ?? 0) as 0 | 1 | 2;
     const lang = this.save.language ?? 'en';
-    const power = getTraitEffect(pet, 'damage');
+    const power = getTraitEffect(pet, 'damage') * (hasKnack(this.save, 'care', 'ten', 0) ? 1.15 : 1);
 
     if (pet.species === 'slime') {
       // Auto-water nearby dry plots or heal player (stronger + brief shield wave when evolved)
@@ -7037,6 +7241,9 @@ export class WildHearthEngine {
       hint = this.tr('Too heavy. A golem at a run could break it.', 'Nặng quá. Cưỡi golem lướt vào may ra vỡ.');
     }
     if (!hint && !this.indoors && this.getWildChest()) hint = this.tr('Open the chest', 'Mở rương');
+    const rock = hint || this.dig ? null : this.getRockNear();
+    if (rock) hint = this.tr(`Mine ${ORES[rock.ore].name[0].toLowerCase()}`, `Đào ${ORES[rock.ore].name[1].toLowerCase()}`);
+    if (this.dig) return null;
     const ripe = hint || this.indoors ? null : this.getRipePlant();
     if (ripe) hint = this.tr(`Pick ${FRUIT_META[ripe.fruit].name}`, `Hái ${localize(FRUIT_META[ripe.fruit].name, 'vi')}`);
     const dear = hint ? null : this.getPetToStroke();
@@ -8144,6 +8351,17 @@ export class WildHearthEngine {
     if (getLessonStep(this.save, 'swim') === 3) {
       BUOYS.forEach((b, i) => renderList.push({ y: b.y, draw: () => drawBuoy(ctx, b.x, b.y, this.elapsed + i, this.floatsPassed.has(i)) }));
     }
+    for (const rock of ORE_ROCKS) {
+      if (!isVisible(rock.x, rock.y)) continue;
+      renderList.push({
+        y: rock.y,
+        draw: () => drawOreRock(
+          ctx, rock, isMined(this.save, rock.id), this.rockShake?.id === rock.id ? this.rockShake.left : 0,
+          1 - (this.rockHp.get(rock.id) ?? 99) / this.getBlows(rock), this.elapsed
+        ),
+      });
+    }
+    for (const o of this.flyingOre) renderList.push({ y: o.y + 30, draw: () => drawFlyingOre(ctx, o, this.px, this.py) });
     if (isVisible(HEARTH.x, HEARTH.y)) renderList.push({ y: HEARTH.y + 14, draw: () => this.drawHearth(ctx) });
     if (isVisible(LOOKOUT.x, LOOKOUT.y)) {
       const bench = getLoadedSprite('bench');
@@ -9147,7 +9365,8 @@ export class WildHearthEngine {
       ctx.restore();
     }
 
-    const isAttacking = this.swingTimer > 0 || this.dashTimer > 0 || poseActive;
+    const dig = this.dig && this.dig.t >= 0 ? getDigPose(this.dig.t) : null;
+    const isAttacking = this.swingTimer > 0 || this.dashTimer > 0 || poseActive || Boolean(dig?.lunge);
     const isWalkingFrame = this.pMoveAmp > 0.25 && Math.sin(this.pBob) > 0;
     const activeHeroKey = isAttacking ? 'heroAttack' : isWalkingFrame ? 'heroWalk' : 'hero';
     const heroSprite = getLoadedSprite(activeHeroKey) ?? getLoadedSprite('hero');
@@ -9179,8 +9398,8 @@ export class WildHearthEngine {
       const blockSquashX = this.blocking ? 1.07 * blockBrace : 1;
       const blockSquashY = this.blocking ? 0.93 / Math.max(0.95, blockBrace * 0.98) : 1;
       const stretchX = ((this.dashTimer > 0 || this.heroPose === 'lunge' ? 1.18 : (2 - breath) - bob * 0.015) + slamSquash * 0.2) * blockSquashX;
-      const stretchY = ((this.dashTimer > 0 || this.heroPose === 'lunge' ? 0.86 : breath + bob * 0.015) - slamSquash * 0.16) * blockSquashY;
-      ctx.rotate(waddle + swingLean + poseLean + (this.dashTimer > 0 ? 0.2 : 0) + (this.blocking ? -0.1 : 0));
+      const stretchY = ((this.dashTimer > 0 || this.heroPose === 'lunge' ? 0.86 : breath + bob * 0.015) - slamSquash * 0.16 - (dig?.squash ?? 0)) * blockSquashY;
+      ctx.rotate(waddle + swingLean + poseLean + (dig?.lean ?? 0) + (this.dashTimer > 0 ? 0.2 : 0) + (this.blocking ? -0.1 : 0));
       ctx.scale(stretchX, stretchY);
       ctx.drawImage(heroSprite, Math.round(-dw / 2), Math.round(-targetH), dw, targetH);
       if (this.hitFlash > 0) {
@@ -9205,6 +9424,15 @@ export class WildHearthEngine {
     ctx.restore();
 
     if (this.swimming) return;
+    if (this.dig && dig) {
+      // The weapon hangs away while both hands are on the pick
+      ctx.save();
+      ctx.translate(Math.round(this.px), Math.round(this.py + 13));
+      if (facingLeft) ctx.scale(-1, 1);
+      drawPick(ctx, this.dig.t);
+      ctx.restore();
+      return;
+    }
 
     // Draw authentic Pixel 2D weapon sprite anchored right to Hero's hand with crisp smear arc
     const handOffsetX = isAttacking ? (facingLeft ? -11 : 11) : (facingLeft ? -6 : 6);

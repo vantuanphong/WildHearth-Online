@@ -8,10 +8,12 @@ import { getWeaponLabel, t } from '../game/i18n';
 import { AudioPrefs } from '../game/storage';
 import { PlayerSave } from '../game/types';
 import { HeroPortrait } from './HeroPortrait';
+import { hasChoiceLeft } from '../game/trades';
+import { TradesTab } from './TradesTab';
 import { FishBook } from './FishBook';
 import { Panel, Section, useNotice } from './Panel';
 
-type ProfileTab = 'profile' | 'fish' | 'settings' | 'controls';
+type ProfileTab = 'profile' | 'trades' | 'fish' | 'settings' | 'controls';
 
 interface HeroProfileModalProps {
   save: PlayerSave;
@@ -144,6 +146,7 @@ export function HeroProfileModal({
       lang={lang}
       tabs={[
         { id: 'profile', label: tr('Hero', 'Nhân vật') },
+        { id: 'trades', label: `${tr('Trades', 'Nghề')}${hasChoiceLeft(save) ? ' (!)' : ''}` },
         { id: 'fish', label: tr('Fish', 'Sổ cá') },
         { id: 'settings', label: tr('Settings', 'Cài đặt') },
         { id: 'controls', label: tr('Keys', 'Phím tắt') },
@@ -353,6 +356,8 @@ export function HeroProfileModal({
           </div>
         </>
       )}
+
+      {tab === 'trades' && <TradesTab save={save} onUpdate={onUpdate} />}
 
       {tab === 'fish' && <FishBook save={save} />}
 

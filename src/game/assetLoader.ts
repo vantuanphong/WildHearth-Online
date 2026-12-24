@@ -43,6 +43,8 @@ export type LoadedSpriteKey =
   | 'fox'
   | 'fountain'
   | 'hearth'
+  | 'pickaxe'
+  | `ore${'Copper' | 'Iron' | 'Crystal'}${'' | 'Bit'}`
   | 'stall'
   | 'greenhouse'
   | 'merchant'

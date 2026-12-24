@@ -15,6 +15,7 @@ import { getFriendPrice, isClose } from '../game/friends';
 import { ROPES, ROPE_NOTES, ROPE_RECIPES, canMakeRope, countRopes, listNeeds, makeRope } from '../game/ropes';
 import { WOOL_PRICE } from '../game/petWork';
 import { getThingName } from '../game/things';
+import { ORES, getForgeOre } from '../game/trades';
 import { FAVORS, getDoneFavors, getFavorLine, getOpenFavors } from '../game/favors';
 import { CHAPTERS, getStoryLine, getStoryStep } from '../game/story';
 import { BossMaterialId, CookingRecipeId, CropId, DailyQuestKind, FishId, PlayerSave, RelicWeaponId, WeaponType } from '../game/types';
@@ -306,6 +307,8 @@ export function TownModal({
               {WEAPONS.map((w) => {
                 const level = save.weaponLevels?.[w] ?? 1;
                 const cost = getWeaponUpgradeCost(level);
+                const ore = getForgeOre(level);
+                const lacksOre = ore !== null && (save.ores?.[ore.ore] ?? 0) < ore.qty;
                 const maxed = level >= MAX_WEAPON_LEVEL;
                 const gain = getWeaponDamageBonus(level + 1) - getWeaponDamageBonus(level);
                 return (
@@ -315,12 +318,17 @@ export function TownModal({
                     <span className="text-soft mb-2 text-[13px]">
                       {maxed ? tr('Highest level', 'Đã đạt cấp tối đa') : tr(`Next level: +${gain} damage`, `Cấp sau: +${gain} sát thương`)}
                     </span>
+                    {!maxed && ore && (
+                      <span className={`mb-2 flex items-center justify-center gap-1.5 tabular-nums ${lacksOre ? 'text-[#A8322A]' : ''}`}>
+                        <PixelItemIcon kind={ore.ore} className="h-6 w-6" /> {tr(...ORES[ore.ore].name)} {Math.min(ore.qty, save.ores?.[ore.ore] ?? 0)}/{ore.qty}
+                      </span>
+                    )}
                     <div className="mt-auto grid w-full gap-1.5">
                       {!maxed && (
                         <button
                           type="button"
                           className="btn btn-main"
-                          disabled={save.gold < cost.gold || save.dust < cost.dust}
+                          disabled={save.gold < cost.gold || save.dust < cost.dust || lacksOre}
                           onClick={() => onUpgradeWeapon(w)}
                           aria-label={`${tr('Upgrade', 'Nâng cấp')} ${getWeaponLabel(w, lang)}`}
                         >

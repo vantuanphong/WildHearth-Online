@@ -152,6 +152,15 @@ export type DailyQuestKind =
   | 'harvest_crops' | 'plant_seeds' | 'pick_fruit' | 'cook_meal'
   | 'catch_fish' | 'clean_catch' | 'give_gift' | 'stroke_pet';
 
+export type TradeId = 'fish' | 'farm' | 'cook' | 'care' | 'mine';
+export type OreId = 'copper' | 'iron' | 'crystal';
+export interface TradeState {
+  xp: number;
+  /** The knack picked at level 5 and at level 10. */
+  five?: 0 | 1;
+  ten?: 0 | 1;
+}
+
 /** Something a friend asked for. */
 export interface FavorState {
   count: number;
@@ -234,6 +243,10 @@ export interface PlayerSave {
   lessons?: Partial<Record<WaterSkill, number>>;
   story?: StoryState;
   favors?: Record<string, FavorState>;
+  trades?: Partial<Record<TradeId, TradeState>>;
+  ores?: Record<OreId, number>;
+  /** The day each rock was last mined out. */
+  mined?: Record<string, number>;
   practice?: Partial<Record<WaterSkill, number>>;
   /** Carrying Finn's bait box. */
   baitBox?: boolean;

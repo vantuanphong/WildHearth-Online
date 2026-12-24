@@ -6,6 +6,7 @@ import { FRUITS, FRUIT_META } from '../game/fruit';
 import { t } from '../game/i18n';
 import { Goods, takeItem } from '../game/petFood';
 import { ROPES, ROPE_NOTES, ROPE_KINDS, countRopes, getRopeInHand } from '../game/ropes';
+import { ORES, ORE_IDS } from '../game/trades';
 import { WOOL_PRICE } from '../game/petWork';
 import { feedPet, getMealsLeft } from '../game/pets';
 import { BossMaterialId, CropId, FishId, PlayerSave, RelicWeaponId } from '../game/types';
@@ -13,9 +14,9 @@ import { PixelItemIcon, PixelItemKind } from './CardArt';
 import { Shelf } from './Counter';
 import { Detail, Panel, Price, useNotice } from './Panel';
 
-type Group = 'gear' | 'crops' | 'fruit' | 'fish' | 'wool' | 'seeds' | 'cores';
+type Group = 'gear' | 'crops' | 'fruit' | 'fish' | 'wool' | 'seeds' | 'cores' | 'ore';
 type Pocket = 'all' | 'use' | 'food' | 'farm';
-const POCKET: Record<Group, Pocket> = { gear: 'use', cores: 'use', crops: 'food', fruit: 'food', fish: 'food', wool: 'farm', seeds: 'farm' };
+const POCKET: Record<Group, Pocket> = { gear: 'use', cores: 'use', ore: 'use', crops: 'food', fruit: 'food', fish: 'food', wool: 'farm', seeds: 'farm' };
 
 interface Item {
   id: string;
@@ -83,6 +84,10 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
         tr(`Ripe after about ${CROP_META[id].growHours} hours if watered every day`, `Tưới đều mỗi ngày thì khoảng ${CROP_META[id].growHours} tiếng là chín`),
         tr(`The harvest sells for ${CROP_META[id].sellPrice} gold`, `Thu hoạch bán được ${CROP_META[id].sellPrice} vàng`),
       ],
+    })),
+    ...ORE_IDS.map((id): Item => ({
+      id, group: 'ore', name: tr(...ORES[id].name), qty: save.ores?.[id] ?? 0, icon: id,
+      notes: [tr('Bram takes a weapon past level 2 with ore', 'Bram dùng quặng để nâng vũ khí từ cấp 2 trở lên')],
     })),
     ...(Object.keys(BOSS_MATERIAL_META) as BossMaterialId[]).map((id): Item => {
       const m = BOSS_MATERIAL_META[id];
@@ -194,7 +199,7 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
                   </button>
                 )}
                 {rope && rope !== 'heart' && <button type="button" className="btn" onClick={() => onOpen('forge')}>{tr('Make more at the forge', 'Tới lò rèn làm thêm')}</button>}
-                {item.group === 'cores' && (
+                {(item.group === 'cores' || item.group === 'ore') && (
                   <button type="button" className="btn" onClick={() => onOpen('forge')}>{tr('Go to the forge', 'Tới lò rèn')}</button>
                 )}
                 {item.group === 'gear' && (!rope || rope === 'heart') && (
