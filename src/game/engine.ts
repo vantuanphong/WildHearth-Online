@@ -1,4 +1,4 @@
-import { getHour, getWeatherAt, passTime } from './clock';
+import { BEDTIME, HOURS_PER_SECOND, WAKE_AT, getHour, getWeatherAt, passTime } from './clock';
 import { ensureSpritesLoaded, getLoadedSprite, getLoadedTile, getTileRevision } from './assetLoader';
 import { sfx } from './audio';
 import { BEACH_BONFIRE, BUSHES, CAVERN_CRYSTALS, FROST_CRYSTALS, LANTERNS, PALM_TREES, SPAWN_POINTS, TREES } from './constants';
@@ -7,7 +7,7 @@ import {
   CARD_ACTIONS,
   COOKING_RECIPES,
   COTTAGE_UPGRADES,
-  CROP_META,
+  DRY_GROWTH, getHoursToRipe, CROP_META,
   ELEMENT_META,
   FISH_META,
   MAX_WEAPON_LEVEL,
@@ -1105,7 +1105,7 @@ export class WildHearthEngine {
   /** Life indoors: walk about, use the furniture. Outside, only the clock and the crops go on. */
   private updateIndoors(dt: number, { room }: { room: Room }) {
     this.passTime(dt);
-    this.growCrops(dt);
+    this.growCrops(dt * HOURS_PER_SECOND);
     this.fadeSpeech(dt);
     if (this.sleepFade > 0) this.sleepFade = Math.max(0, this.sleepFade - dt * 0.62);
     if (this.doorFade > 0) this.doorFade = Math.max(0, this.doorFade - dt * 3.2);
@@ -1498,6 +1498,10 @@ export class WildHearthEngine {
   }
 
   public sleepUntilMorning() {
+    if (getHour(this.save.timeOfDay) < BEDTIME) {
+      this.showToast(this.tr(`Not sleepy yet. Bed is from ${BEDTIME}:00.`, `Chưa buồn ngủ. Từ ${BEDTIME}:00 mới ngủ được.`), 'info');
+      return;
+    }
     if (this.indoors?.door.id !== 'home') this.enterHouse(DOORS[0]);
     this.sleepFade = 1.0;
     this.heroEmote = { glyph: 'Zzz', color: '#D8E6FF', life: 1.8, maxLife: 1.8 };
@@ -1646,12 +1650,14 @@ export class WildHearthEngine {
   }
 
   private advanceToNextDay(fromSleep: boolean) {
+    if (fromSleep) this.growCrops(24 + getHour(WAKE_AT) - getHour(this.save.timeOfDay));
     this.save.dayCount += 1;
-    // Wake at early dawn (0.14) so morning gradually brightens instead of snapping to full daylight!
-    this.save.timeOfDay = fromSleep ? 0.14 : 0.0;
+    this.save.timeOfDay = fromSleep ? WAKE_AT : 0;
     this.dueWeather = this.getDueWeather();
     this.setWeather(this.dueWeather, false);
     this.save.dailyQuests = createDailyQuests(this.save.dayCount);
+    // The soil is dry again every morning, unless it rains
+    for (const plot of this.save.plots) plot.watered = plot.cropId !== null && this.save.weather === 'rain';
 
     const maxHp = this.getEffectiveMaxHp();
     if (fromSleep) {
@@ -1660,15 +1666,6 @@ export class WildHearthEngine {
       this.save.gold += 25;
       this.save.heartOrbs += 1;
       const wMeta = WEATHER_META[this.save.weather];
-      const sleepGrowBonus = Math.max(0.22, Math.min(0.65, 0.42 * wMeta.cropMul));
-      const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
-      for (let i = 0; i < unlockedPlots; i += 1) {
-        const plot = this.save.plots[i];
-        if (plot.cropId) {
-          plot.progress = Math.min(1, plot.progress + sleepGrowBonus);
-          if (this.save.weather === 'rain') plot.watered = true;
-        }
-      }
       this.showToast(
         this.tr(
           `Day ${this.save.dayCount}, ${wMeta.label.toLowerCase()}. You find 25 gold and a Heart Orb.`,
@@ -2200,11 +2197,14 @@ export class WildHearthEngine {
       sfx.farmPop();
       this.spawnText(pos.x, pos.y - 18, this.tr('Watered', 'Đã tưới'), '#7EC4FF');
       this.callbacks.onSaveChange({ ...this.save });
-    } else {
-      plot.progress = Math.min(1, plot.progress + 0.14);
+    } else if (plot.tendedDay !== this.save.dayCount) {
+      plot.tendedDay = this.save.dayCount;
+      plot.progress = Math.min(1, plot.progress + 0.1);
       sfx.farmPop();
-      this.spawnText(pos.x, pos.y - 18, this.tr('Tended +14%', 'Chăm sóc +14%'), '#9BF0BA');
+      this.spawnText(pos.x, pos.y - 18, this.tr('Weeded +10%', 'Nhổ cỏ +10%'), '#9BF0BA');
       this.callbacks.onSaveChange({ ...this.save });
+    } else {
+      this.spawnText(pos.x, pos.y - 18, this.tr(`Ripe in about ${getHoursToRipe(plot)}h`, `Khoảng ${getHoursToRipe(plot)} tiếng nữa chín`), '#FFF1D0');
     }
   }
 
@@ -2478,13 +2478,12 @@ export class WildHearthEngine {
         maxLife: 0.52,
         tierRank,
       });
-      // Bonus: speed up nearby growing crops!
+      // It waters nearby crops too
       for (let i = 0; i < this.save.plots.length; i += 1) {
         const plot = this.save.plots[i];
         if (plot.cropId && plot.progress < 1) {
           const pos = getFarmPlotPosition(i);
           if (Math.hypot(pos.x - this.px, pos.y - this.py) < 220) {
-            plot.progress = Math.min(1, plot.progress + 0.16);
             plot.watered = true;
           }
         }
@@ -4820,7 +4819,7 @@ export class WildHearthEngine {
       if (move.x !== 0 || move.y !== 0) this.pFacing = Math.atan2(move.y, move.x);
     }
 
-    this.growCrops(dt);
+    this.growCrops(dt * HOURS_PER_SECOND);
     const dayPhase = getDayPhase(this.save.timeOfDay);
     const weatherMeta = WEATHER_META[this.save.weather];
 
@@ -4911,12 +4910,13 @@ export class WildHearthEngine {
   }
 
   /** Crops grow faster when watered, in kind weather and by day. */
-  private growCrops(dt: number) {
-    const rate = WEATHER_META[this.save.weather].cropMul * getDayPhase(this.save.timeOfDay).cropMul;
+  private growCrops(hours: number) {
+    // Over a usual day weather and light come to about 1.18, so growHours holds on average
+    const rate = WEATHER_META[this.save.weather].cropMul * getDayPhase(this.save.timeOfDay).cropMul / 1.18;
     const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
     for (const plot of this.save.plots.slice(0, unlockedPlots)) {
       if (!plot.cropId || plot.progress >= 1) continue;
-      plot.progress = Math.min(1, plot.progress + (dt / CROP_META[plot.cropId].growSeconds) * (plot.watered ? 1 : 0.35) * rate);
+      plot.progress = Math.min(1, plot.progress + (hours / CROP_META[plot.cropId].growHours) * (plot.watered ? 1 : DRY_GROWTH) * rate);
     }
   }
 
@@ -5581,7 +5581,9 @@ export class WildHearthEngine {
           const plot = this.save.plots[i];
           if (!plot.cropId) hint = this.tr('Plant a seed', 'Gieo hạt');
           else if (plot.progress >= 1) hint = this.tr(`Harvest ${CROP_META[plot.cropId].name}`, `Thu hoạch ${localize(CROP_META[plot.cropId].name, 'vi')}`);
-          else hint = this.tr(`Water (${Math.round(plot.progress * 100)}%)`, `Tưới (${Math.round(plot.progress * 100)}%)`);
+          else if (!plot.watered) hint = this.tr(`Water (${Math.round(plot.progress * 100)}%)`, `Tưới (${Math.round(plot.progress * 100)}%)`);
+          else if (plot.tendedDay !== this.save.dayCount) hint = this.tr(`Weed (${Math.round(plot.progress * 100)}%)`, `Nhổ cỏ (${Math.round(plot.progress * 100)}%)`);
+          else hint = this.tr(`Ripe in about ${getHoursToRipe(plot)}h`, `Khoảng ${getHoursToRipe(plot)} tiếng nữa chín`);
           break;
         }
       }

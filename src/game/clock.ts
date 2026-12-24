@@ -2,6 +2,10 @@ import { WeatherType } from './types';
 
 /** Real seconds in one day. */
 const DAY_SECONDS = 12 * 60;
+export const HOURS_PER_SECOND = 24 / DAY_SECONDS;
+/** When the hero may go to bed, and wakes up again. */
+export const BEDTIME = 18;
+export const WAKE_AT = 0.14;
 
 /** The light follows `timeOfDay`; this is the hour each part of it stands for. A day runs from 4:00 to 4:00. */
 const HOURS: Array<[number, number]> = [[0, 4], [0.06, 5], [0.26, 8], [0.56, 17], [0.74, 19.5], [0.8, 20.5], [0.85, 21.5], [1, 28]];
@@ -21,7 +25,7 @@ export function getHour(timeOfDay: number): number {
 /** Moves the light on so that every hour lasts the same. */
 export function passTime(timeOfDay: number, dt: number): number {
   const [[t0, h0], [t1, h1]] = leg(timeOfDay);
-  return timeOfDay + (dt / DAY_SECONDS) * 24 * ((t1 - t0) / (h1 - h0));
+  return timeOfDay + dt * HOURS_PER_SECOND * ((t1 - t0) / (h1 - h0));
 }
 
 /** "14:20", in steps of ten minutes. */

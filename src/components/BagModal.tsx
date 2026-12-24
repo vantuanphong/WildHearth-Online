@@ -76,6 +76,7 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
       icon: `seed_${id}`,
       notes: [
         tr('Plant it in an empty plot on the farm', 'Gieo vào ô đất trống ở Nông Trại'),
+        tr(`Ripe after about ${CROP_META[id].growHours} hours if watered every day`, `Tưới đều mỗi ngày thì khoảng ${CROP_META[id].growHours} tiếng là chín`),
         tr(`The harvest sells for ${CROP_META[id].sellPrice} gold`, `Thu hoạch bán được ${CROP_META[id].sellPrice} vàng`),
       ],
     })),

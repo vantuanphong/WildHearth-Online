@@ -722,14 +722,15 @@ export const MONSTER_META: Record<
   },
 };
 
+/** `growHours` is in hours of the game day, for a crop that is kept watered. */
 export const CROP_META: Record<
   CropId,
-  { name: string; growSeconds: number; sellPrice: number; dustReward: number; healValue: number; color: string }
+  { name: string; growHours: number; sellPrice: number; dustReward: number; healValue: number; color: string }
 > = {
-  moon_berry: { name: 'Moon Berry', growSeconds: 18, sellPrice: 22, dustReward: 6, healValue: 25, color: '#5B9DF9' },
-  gold_shroom: { name: 'Gold Shroom', growSeconds: 24, sellPrice: 36, dustReward: 10, healValue: 35, color: '#F3C95B' },
-  ember_flower: { name: 'Ember Flower', growSeconds: 30, sellPrice: 52, dustReward: 16, healValue: 45, color: '#F9704F' },
-  moss_fruit: { name: 'Moss Fruit', growSeconds: 36, sellPrice: 78, dustReward: 24, healValue: 60, color: '#7DD181' },
+  moon_berry: { name: 'Moon Berry', growHours: 12, sellPrice: 40, dustReward: 10, healValue: 25, color: '#5B9DF9' },
+  gold_shroom: { name: 'Gold Shroom', growHours: 24, sellPrice: 70, dustReward: 18, healValue: 35, color: '#F3C95B' },
+  ember_flower: { name: 'Ember Flower', growHours: 36, sellPrice: 115, dustReward: 30, healValue: 45, color: '#F9704F' },
+  moss_fruit: { name: 'Moss Fruit', growHours: 48, sellPrice: 170, dustReward: 45, healValue: 60, color: '#7DD181' },
 };
 
 export interface CookingRecipe {
@@ -807,6 +808,14 @@ export const COTTAGE_UPGRADES = [
   { level: 3, name: 'Blossom Manor', cost: 340, plots: 10, bonus: '+56 Max HP · +4 farm plots' },
   { level: 4, name: 'Hearth Keep', cost: 620, plots: 12, bonus: '+84 Max HP · +6 farm plots' },
 ];
+
+/** How much slower a dry crop grows. */
+export const DRY_GROWTH = 0.35;
+
+/** Hours until a crop is ripe if nothing changes, weather aside. */
+export function getHoursToRipe(plot: FarmPlot): number {
+  return plot.cropId ? Math.ceil(((1 - plot.progress) * CROP_META[plot.cropId].growHours) / (plot.watered ? 1 : DRY_GROWTH)) : 0;
+}
 
 export function getFarmPlotPosition(index: number): { x: number; y: number } {
   const col = index % 4;

@@ -123,6 +123,8 @@ export interface FarmPlot {
   cropId: CropId | null;
   progress: number; // 0..1
   watered: boolean;
+  /** The day it was last weeded. */
+  tendedDay?: number;
 }
 
 export interface PlayerSave {
