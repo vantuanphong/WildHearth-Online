@@ -298,9 +298,9 @@ export const CARD_ACTIONS: Record<CardActionId, CardActionMeta> = {
     accent: '#E76F51',
     weaponNames: { sword: 'Rising Fang', bow: 'Gust Shot', staff: 'Spore Pillar' },
     weaponEffects: {
-      sword: 'Launches and briefly stuns foes',
-      bow: 'Knocks back and stuns targets',
-      staff: 'Erupts a small stun pulse',
+      sword: 'Throws foes into the air, where they take 25% more damage',
+      bow: 'Throws the target into the air, where it takes 25% more damage',
+      staff: 'A pillar throws the target up, where it takes 25% more damage',
     },
   },
   spin: {

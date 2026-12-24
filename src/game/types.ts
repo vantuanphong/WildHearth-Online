@@ -440,6 +440,8 @@ export interface ActiveMonster {
   rushHit?: boolean;
   /** On its way through the air to where it will land. */
   jump?: { x: number; y: number; tx: number; ty: number; total: number; high: number } | null;
+  /** Seconds left in the air after being thrown up. */
+  lift?: number;
   /** Seconds before it can be stunned or rooted again. */
   steady?: number;
   phase2?: boolean;
@@ -487,7 +489,8 @@ export interface Projectile {
   hitIds: Set<number>;
   pierce: boolean;
   targetMonsterId?: number;
-  statusEffect?: 'stun' | 'slow' | 'burn';
+  /** `lift` throws them into the air, where every blow bites deeper. */
+  statusEffect?: 'stun' | 'slow' | 'burn' | 'lift';
   critBonus?: number;
   lifesteal?: number;
   seedDropBonus?: number;

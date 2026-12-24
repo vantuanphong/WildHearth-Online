@@ -40,7 +40,7 @@ export const STORY: Step[] = [
   },
   {
     chapter: 0, kind: 'talk', who: 'maple', line: ['Tell Maple about the three hollows', 'Kể cho bà Maple về ba cái hốc'],
-    says: ['So they are gone. There were three stones in there that hold the heat. One came from the forest, one from the fire cave, one from the ice. The old golem in the Hunting Woods carries a forest stone in its chest. Do not go before you are ready.', 'Vậy là mòn hết rồi. Trong đó vốn có ba viên đá giữ lửa: một viên của rừng, một viên của hang lửa, một viên của băng. Con golem già trong Rừng Săn có một viên trong ngực đó. Thấy sức mình chưa đủ thì khoan đi nghe cháu.'],
+    says: ['So they are gone. There were three stones in there that hold the heat. One came from the forest, one from the fire cave, one from the ice. The old golem in the Hunting Woods carries a forest stone in its chest. Do not go before you are ready. Finn at the lake will teach you to swim meanwhile, it makes strong lungs.', 'Vậy là mòn hết rồi. Trong đó vốn có ba viên đá giữ lửa: một viên của rừng, một viên của hang lửa, một viên của băng. Con golem già trong Rừng Săn có một viên trong ngực đó. Thấy sức mình chưa đủ thì khoan đi nghe cháu. Ghé Finn ở bờ hồ học bơi trước đã, bơi giỏi thì dai sức.'],
     action: ['I will get it', 'Cháu đi lấy'],
   },
   { chapter: 0, kind: 'boss', boss: 'forest', line: ['Beat the Elder Moss Golem in the Hunting Woods', 'Hạ Golem Rêu Cổ trong Rừng Săn'], got: ['You have the Forest Stone', 'Lấy được Đá Rừng rồi'] },

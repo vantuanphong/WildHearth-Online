@@ -146,6 +146,7 @@ import type { TradeId } from './types';
 import {
   CLOUD_GATES, Flight, LENT_SWORD, PartingSword, STEP_ON, TAKE_OFF_COST, drawCloudGate, drawFlyingSword, drawLentSword, drawPartingSword, getFlying, startFlight, steer, stepFlight,
 } from './flight';
+import { FEATHER_REACH, Flyover, LANDINGS, drawFeather, drawFlyover, hasLanded, isFlyoverDue, startFlyover } from './flyover';
 import { CLEAR, Jump, JUMP_COST, getJumpPose, kickOff, startFall, startJump, stepJump, touchDown, vault } from './jump';
 import { REACH, Roof, getRoofHeight, getRoofs, isOverHouse, isOverTiles, keepOffChimney } from './roofs';
 import { BLOW, Dig, FlyingOre, IMPACT, STAND, drawFlyingOre, drawOreRock, drawPick, getDigPose, moveOre } from './mining';
@@ -189,6 +190,8 @@ const HAZARD_COLOR: Record<HazardKind, string> = { rock: '#F2A33C', fire: '#FF5A
 
 /** World pixels per pixel of the hero's drawings. */
 const HERO_SCALE = 58 / 88;
+/** How long a thrown monster is in the air. */
+const LIFT_TIME = 0.62;
 /** Low enough to jump over. */
 const LOW_PROPS = new Set(['boulder', 'log', 'stump']);
 
@@ -278,6 +281,8 @@ export class WildHearthEngine {
   private hintShown = false;
   private flight: Flight | null = null;
   private partingSword: PartingSword | null = null;
+  private flyover: Flyover | null = null;
+  private flyoverWait = 6;
   private gatesPassed = 0;
   private rammed = new Set<number>();
   private petX = 336;
@@ -619,6 +624,8 @@ export class WildHearthEngine {
     this.decals = [];
     this.shockwaves = [];
     this.pendingSlams = [];
+    this.flyover = null;
+    this.flyoverWait = 6;
     this.dynamicLights = [];
     this.cardCooldowns.clear();
     this.cardMaxCooldowns.clear();
@@ -1054,6 +1061,33 @@ export class WildHearthEngine {
     this.roof = null;
     // Taken away to somewhere else rather than fallen
     this.jump = isOverHouse(roof, this.px, this.py) ? startFall(this.px, this.py, getRoofHeight(roof, this.px, this.py)) : null;
+  }
+
+  /** Somebody passes overhead on a sword. */
+  private updateFlyover(dt: number) {
+    const f = this.flyover;
+    if (!f) {
+      if (this.indoors || this.vista || this.feast || this.drill || this.py < 0 || getTutorialStep(this.save.tutorial) || !isFlyoverDue(this.save, getHour(this.save.timeOfDay)) || getCave(this.px, this.py) || this.getPrey(320).length) return;
+      // Not the moment the day begins or a panel closes
+      if ((this.flyoverWait -= dt) > 0) return;
+      // Open ground all round, within reach
+      const spot = LANDINGS.map(([dx, dy]) => ({ x: this.px + dx, y: this.py + dy })).find(({ x, y }) => [[0, 0], [-24, 0], [24, 0], [0, 22], [0, -14]].every(([dx, dy]) => this.canStandAt(x + dx, y + dy)));
+      if (!spot) return;
+      this.flyover = startFlyover(this.px, this.py, spot.x, spot.y);
+      sfx.swordRise();
+      this.heroEmote = { glyph: '!', color: '#FFE082', life: 1.6, maxLife: 1.6 };
+      return;
+    }
+    const before = f.t;
+    f.t += dt;
+    if (before < 2.2 && f.t >= 2.2) this.tell(this.tr('Was that somebody on a sword?', 'Ai vừa đứng trên kiếm bay qua vậy?'));
+    if (this.indoors) return;
+    if (!hasLanded(f) || Math.hypot(f.fx - this.px, f.fy - this.py - 8) > FEATHER_REACH || this.isAloft()) return;
+    this.flyover = null;
+    this.save.openings = [...(this.save.openings ?? []), 'feather'];
+    sfx.pickup();
+    this.tell(this.tr('A crane feather, still cold. It came from the mountain in the north.', 'Một chiếc lông hạc, còn lạnh buốt. Nó từ ngọn núi phía bắc rơi xuống.'));
+    this.callbacks.onSaveChange({ ...this.save });
   }
 
   /** A burst of speed on the sword. */
@@ -3714,6 +3748,8 @@ export class WildHearthEngine {
       const uid = preset[i];
       if (!uid) continue;
       const found = this.save.cards.find((c) => c.uid === uid);
+      // Nobody wastes a healing on a scratch; pressed by hand it always works
+      if (found?.actionId === 'heal_bloom' && this.save.hp >= this.getEffectiveMaxHp() * 0.8) continue;
       if (found && isStrikeCard(found.actionId)) equippedCards.push({ card: found, slot: i });
     }
 
@@ -4184,10 +4220,10 @@ export class WildHearthEngine {
         tierRank,
       });
       if (w === 'sword') {
-        this.damageEnemiesInArc(angle, 86 * areaScale, 1.85, baseDmg, critPct, lifesteal, seedDrop, 215, 'stun', this.px, this.py, meta.element);
+        this.damageEnemiesInArc(angle, 86 * areaScale, 1.85, baseDmg, critPct, lifesteal, seedDrop, 120, 'lift', this.px, this.py, meta.element);
         this.triggerEnvImpact(this.px + Math.cos(angle) * 42, this.py + Math.sin(angle) * 42, 72 * areaScale, 'crack', angle, tierRank, meta.element);
       } else {
-        this.spawnProjectile(angle, 380, baseDmg, w === 'bow' ? 'arrow' : 'orb', color, false, 'stun', critPct, lifesteal, seedDrop, tierRank, meta.element);
+        this.spawnProjectile(angle, 380, baseDmg, w === 'bow' ? 'arrow' : 'orb', color, false, 'lift', critPct, lifesteal, seedDrop, tierRank, meta.element);
         if (tierRank >= 1) {
           this.triggerEnvImpact(this.px + Math.cos(angle) * 32, this.py + Math.sin(angle) * 32, 62 * areaScale, 'crack', angle, tierRank, meta.element);
         }
@@ -4315,7 +4351,7 @@ export class WildHearthEngine {
     lifesteal: number,
     seedDropBonus: number,
     knockback = 60,
-    status?: 'stun' | 'slow' | 'burn',
+    status?: Projectile['statusEffect'],
     originX = this.px,
     originY = this.py,
     element?: CardElement,
@@ -4349,7 +4385,7 @@ export class WildHearthEngine {
     seedDropBonus: number,
     hitAngle: number,
     knockback: number,
-    status?: 'stun' | 'slow' | 'burn',
+    status?: Projectile['statusEffect'],
     element?: CardElement
   ) {
     if (m.tied) return;
@@ -4358,6 +4394,7 @@ export class WildHearthEngine {
     const equippedRelicId = this.getEquippedRelicId();
     let effDmg = baseDmg;
     let effCrit = critPct;
+    if ((m.lift ?? 0) > 0) effDmg *= 1.25;
     if (element) {
       if (m.weakElement === element) {
         effDmg *= 1.5;
@@ -4393,6 +4430,9 @@ export class WildHearthEngine {
     } else if (equippedRelicId === 'glacier_bow') {
       m.slowTimer = 2.6;
     }
+
+    const thrown = status === 'lift';
+    if (thrown) status = 'stun';
 
     const flowCard = this.getEquippedPassiveCard('pas_combo_flow');
     if (flowCard) {
@@ -4433,7 +4473,12 @@ export class WildHearthEngine {
     if (status === 'stun' && m.state !== 'stunned' && !firm) {
       m.state = 'stunned';
       m.stateTimer = 0.85;
-      this.spawnText(m.x, m.y - 36, this.tr('Stunned', 'Choáng'), '#FFE066');
+      if (thrown && !m.boss) {
+        m.lift = LIFT_TIME;
+        m.jump = null;
+        m.rush = 0;
+        for (let i = 0; i < 7; i += 1) this.spawnParticle(m.x + (i - 3) * 6, m.y + 10, (i - 3) * 22, -60 - Math.random() * 60, i % 2 ? '#E6D3A8' : '#B99B6B', 3.5, 0.4, 'square', { gravity: 260 });
+      } else this.spawnText(m.x, m.y - 36, this.tr('Stunned', 'Choáng'), '#FFE066');
     } else if (status === 'slow' && !firm) {
       m.state = 'recover';
       m.stateTimer = 0.7;
@@ -6757,6 +6802,7 @@ export class WildHearthEngine {
     this.updateFlight(dt);
     this.updateJump(dt);
     this.updateLesson(dt);
+    this.updateFlyover(dt);
 
     // Thin out any tree the hero is standing behind
     const fadeStep = Math.min(1, dt * 9);
@@ -7204,6 +7250,11 @@ export class WildHearthEngine {
       m.lastX = m.x;
       m.lastY = m.y;
       if (m.hitFlash > 0) m.hitFlash -= dt;
+      if (m.lift && (m.lift -= dt) <= 0) {
+        m.lift = 0;
+        sfx.land();
+        for (let i = 0; i < 6; i += 1) this.spawnParticle(m.x + (i - 2.5) * 6, m.y + 12, (i - 2.5) * 30, -16 - Math.random() * 14, '#E6D3A8', 3.4, 0.3, 'circle', { drag: 0.88 });
+      }
       if (m.wallSlamCd && m.wallSlamCd > 0) m.wallSlamCd -= dt;
       if (m.bowlingCd && m.bowlingCd > 0) m.bowlingCd -= dt;
       if (m.slowTimer && m.slowTimer > 0) m.slowTimer -= dt;
@@ -7727,7 +7778,7 @@ export class WildHearthEngine {
       swimming: this.swimming,
       quiet: this.vista !== null || this.feast !== null,
       caption: this.feast ? this.tr(...FEAST[Math.min(FEAST.length - 1, Math.floor(this.feast.t / FEAST_LINE))]) : null,
-      lessons: [getStoryLine(this.save, curLang === 'vi'), ...getLessonLines(this.save, curLang, this.floatsPassed.size, this.gatesPassed), ...getOpenFavors(this.save).slice(0, 2).map((id) => getFavorLine(this.save, id, curLang === 'vi'))].filter((l): l is string => l !== null),
+      lessons: [getStoryLine(this.save, curLang === 'vi'), getStory(this.save).step === 3 && getLessonStep(this.save, 'swim') === 0 ? this.tr('Finn at the lake teaches swimming', 'Ghé Finn ở bờ hồ học bơi') : null, ...getLessonLines(this.save, curLang, this.floatsPassed.size, this.gatesPassed), ...getOpenFavors(this.save).slice(0, 2).map((id) => getFavorLine(this.save, id, curLang === 'vi'))].filter((l): l is string => l !== null),
       ride: this.riding ? 'down' : !this.indoors && this.getActivePet() && !whyNotRide(this.save, this.getActivePet()!) ? 'up' : null,
       orbKind: getRopeInHand(this.save),
       heartOrbs: countRopes(this.save, getRopeInHand(this.save)),
@@ -8792,6 +8843,12 @@ export class WildHearthEngine {
       CLOUD_GATES.forEach(([x, y], i) => {
         if (isVisible(x, y)) renderList.push({ y: 1e6 - 1, draw: () => drawCloudGate(ctx, x, y, this.elapsed + i, i < this.gatesPassed ? 'passed' : i === this.gatesPassed ? 'next' : 'later') });
       });
+    }
+    const over = this.flyover;
+    if (over) {
+      // On top of whatever it came down on
+      renderList.push({ y: 1e6, draw: () => drawFeather(ctx, over) });
+      renderList.push({ y: 1e6, draw: () => drawFlyover(ctx, over) });
     }
     const parting = this.partingSword;
     if (parting) renderList.push({ y: parting.y + 60, draw: () => drawPartingSword(ctx, parting) });
@@ -10390,7 +10447,10 @@ export class WildHearthEngine {
     const hop = Math.abs(Math.sin(m.bobPhase));
     const rushing = m.state === 'attack' && (m.rush ?? 0) > 0;
     const leap = rushing && m.move === 'leap' ? Math.sin(((m.rush ?? 0) / 0.3) * Math.PI) * 26 : m.jump ? Math.sin((1 - m.stateTimer / m.jump.total) * Math.PI) * m.jump.high : 0;
-    const bob = (hover ? Math.sin(this.elapsed * 3 + m.id) * 3 : posed || m.state === 'windup' ? 0 : hop * 3.8) + leap;
+    // Thrown up it turns half over, the heavy ones less high
+    const air = m.lift && !m.tied ? 1 - m.lift / LIFT_TIME : 0;
+    const lifted = Math.sin(air * Math.PI) * (m.species === 'golem' ? 26 : 50);
+    const bob = (hover ? Math.sin(this.elapsed * 3 + m.id) * 3 : posed || m.state === 'windup' ? 0 : hop * 3.8) + leap + lifted;
     const targetH = this.getMonsterHeight(m);
 
     ctx.fillStyle = 'rgba(20, 26, 20, 0.26)';
@@ -10415,7 +10475,7 @@ export class WildHearthEngine {
       ctx.save();
       ctx.translate(Math.round(m.x) + shiver, Math.round(m.y + 14 - hover - bob));
       if (faceLeft) ctx.scale(-1, 1);
-      ctx.rotate((hover || drawn ? 0 : Math.sin(m.bobPhase) * 0.055) + lean);
+      ctx.rotate((hover || drawn ? 0 : Math.sin(m.bobPhase) * 0.055) + lean - Math.sin(air * Math.PI) * 0.42);
       ctx.scale(2 - sqY, sqY);
       ctx.drawImage(image, Math.round(-dw / 2), -dh, dw, dh);
       const flash = m.hitFlash > 0 ? 0.65 : m.state === 'windup' && m.stateTimer < 0.14 ? 0.45 : 0;
