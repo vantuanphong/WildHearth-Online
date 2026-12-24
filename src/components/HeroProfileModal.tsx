@@ -7,9 +7,10 @@ import { getWeaponLabel, t } from '../game/i18n';
 import { AudioPrefs } from '../game/storage';
 import { PlayerSave } from '../game/types';
 import { HeroPortrait } from './HeroPortrait';
+import { FishBook } from './FishBook';
 import { Panel, Section, useNotice } from './Panel';
 
-type ProfileTab = 'profile' | 'settings' | 'controls';
+type ProfileTab = 'profile' | 'fish' | 'settings' | 'controls';
 
 interface HeroProfileModalProps {
   save: PlayerSave;
@@ -125,7 +126,7 @@ export function HeroProfileModal({
     ['Q', tr('Next weapon', 'Đổi vũ khí')],
     ['E', tr('Talk, farm, fish', 'Nói chuyện, làm vườn, câu cá')],
     ['F', tr('Throw an orb, give a gift', 'Ném cầu bắt thú, tặng quà')],
-    ['G', tr('Next kind of orb', 'Đổi loại cầu')],
+    ['G', tr('Next kind of orb, or bait', 'Đổi loại cầu, đổi mồi câu')],
     ['R', tr('Drink a potion', 'Uống bình máu')],
     ['Tab', tr('Next pet', 'Đổi thú cưng')],
     ['M', tr('Map', 'Bản đồ')],
@@ -141,6 +142,7 @@ export function HeroProfileModal({
       lang={lang}
       tabs={[
         { id: 'profile', label: tr('Hero', 'Nhân vật') },
+        { id: 'fish', label: tr('Fish', 'Sổ cá') },
         { id: 'settings', label: tr('Settings', 'Cài đặt') },
         { id: 'controls', label: tr('Keys', 'Phím tắt') },
       ]}
@@ -349,6 +351,8 @@ export function HeroProfileModal({
           </div>
         </>
       )}
+
+      {tab === 'fish' && <FishBook save={save} />}
 
       {tab === 'controls' && (
         <>

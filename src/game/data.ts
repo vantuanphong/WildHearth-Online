@@ -19,6 +19,7 @@ import {
   WeatherType,
   WeaponType,
 } from './types';
+import { FISHES } from './fish';
 
 export const WORLD_MIN_X = -540;
 export const WORLD_WIDTH = 2160;
@@ -890,7 +891,7 @@ export function createInitialSave(): PlayerSave {
     dayCount: 1,
     timeOfDay: 0.28,
     weather: 'sunny',
-    fishCaught: { golden_carp: 0, koi_flower: 0, moon_fish: 0, forest_eel: 0, frost_koi: 0, coral_bream: 0 },
+    fishCaught: Object.fromEntries(FISHES.map((id) => [id, 0])) as Record<FishId, number>,
     dailyQuests: createDailyQuests(1),
     bossDefeats: 0,
     heroName: 'Wayfarer',
@@ -1031,14 +1032,7 @@ export function getDayPhase(timeOfDay: number): DayPhaseInfo {
   return { id: 'night', label: 'Night', cropMul: 0.72, spawnRateMul: 1.55, eliteBonus: 0.16, aggroMul: 1.24, speedMul: 1.1, isNight: true };
 }
 
-export const FISH_META: Record<FishId, { name: string; sellPrice: number; color: string; petXp: number }> = {
-  golden_carp: { name: 'Golden Carp', sellPrice: 24, color: '#FFD466', petXp: 15 },
-  koi_flower: { name: 'Blossom Koi', sellPrice: 40, color: '#FF8562', petXp: 25 },
-  moon_fish: { name: 'Moon Fish', sellPrice: 62, color: '#9AD4FF', petXp: 35 },
-  forest_eel: { name: 'Forest Eel', sellPrice: 48, color: '#7AE09B', petXp: 28 },
-  frost_koi: { name: 'Frost Koi', sellPrice: 78, color: '#7AE8FF', petXp: 45 },
-  coral_bream: { name: 'Coral Bream', sellPrice: 56, color: '#FF9078', petXp: 32 },
-};
+export { FISH_META } from './fish';
 
 export interface PetEvolutionTier {
   stage: 1 | 2;

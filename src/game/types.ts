@@ -102,7 +102,10 @@ export type CropId = 'moon_berry' | 'gold_shroom' | 'ember_flower' | 'moss_fruit
 
 export type WeatherType = 'sunny' | 'rain' | 'autumn' | 'snow' | 'fog';
 
-export type FishId = 'golden_carp' | 'koi_flower' | 'moon_fish' | 'forest_eel' | 'frost_koi' | 'coral_bream';
+export type FishId =
+  | 'perch' | 'golden_carp' | 'catfish' | 'river_prawn' | 'koi_flower' | 'forest_eel' | 'moon_fish' | 'old_snakehead'
+  | 'ice_minnow' | 'crystal_char' | 'frost_koi' | 'glacier_sturgeon'
+  | 'mackerel' | 'crab' | 'octopus' | 'pufferfish' | 'coral_bream' | 'seahorse' | 'baby_shark' | 'swordfish';
 
 /** What the farm hands put aside until the player opens the chest. */
 export interface FarmBox {
@@ -221,6 +224,15 @@ export interface PlayerSave {
   presetNames?: [string, string];
   caughtSpecies?: MonsterSpecies[];
   caughtFishSpecies?: FishId[];
+  /** The longest of each kind so far, in centimetres. */
+  fishBest?: Partial<Record<FishId, number>>;
+  /** Catches made today in each water. */
+  fishDay?: { day: number; lake?: number; spring?: number; sea?: number };
+  /** Waters whose every fish has been caught and rewarded. */
+  fishSets?: Array<'lake' | 'spring' | 'sea'>;
+  rod?: number;
+  bait?: { worm: number; shiny: number };
+  baitOn?: 'worm' | 'shiny' | null;
   unlockedPassives?: PassiveSkillId[];
   activeAura?: PassiveSkillId | null;
   cavernBossDefeats?: number;
@@ -309,6 +321,11 @@ export interface LiveHudSnapshot {
   fishingReelCursor: number;
   fishingReelTarget: number;
   fishingReelWidth: number;
+  /** Good pulls still to go, and slips the line will stand. */
+  fishingPulls: number;
+  fishingSlips: number;
+  /** Bait on the hook while standing at the water; null when not there or without any bait. */
+  fishingBait: { id: 'worm' | 'shiny' | null; count: number } | null;
   weaponLevels: Record<WeaponType, number>;
   language: LanguageCode;
   nightMiniBossAlive: boolean;

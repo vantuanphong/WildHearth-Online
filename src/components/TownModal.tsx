@@ -10,6 +10,7 @@ import {
 import { FRUITS, FRUIT_META } from '../game/fruit';
 import { getQuestTitle, getWeaponLabel, t } from '../game/i18n';
 import { Goods, takeItem } from '../game/petFood';
+import { BAITS, BAIT_PACK, BaitId, RODS, getRodLevel } from '../game/fish';
 import { getFriendPrice, isClose } from '../game/friends';
 import { ORBS, ORB_RECIPES, canMakeOrb, countOrbs, listNeeds, makeOrb } from '../game/orbs';
 import { WOOL_PRICE } from '../game/petWork';
@@ -51,14 +52,14 @@ const MATERIALS = Object.keys(BOSS_MATERIAL_META) as BossMaterialId[];
 
 const KEEPER: Record<TownTab, string> = { market: 'mina', forge: 'bram', kitchen: 'hana', home: 'otto', quests: 'maple' };
 
-type StockId = 'orb' | 'potion' | 'card' | `seed_${CropId}`;
+type StockId = 'rod' | BaitId | 'orb' | 'potion' | 'card' | `seed_${CropId}`;
 
 /** What each stall sells. They all buy the same things. */
 const STOCK: Record<string, StockId[]> = {
   mina: ['orb', 'potion', 'seed_moon_berry', 'card'],
   poppy: ['seed_moon_berry', 'seed_gold_shroom', 'seed_ember_flower'],
   rowan: ['seed_moon_berry', 'seed_gold_shroom', 'seed_ember_flower'],
-  finn: ['orb', 'potion'],
+  finn: ['rod', 'worm', 'shiny', 'potion'],
 };
 /** For two seeds. */
 const SEED_PRICE: Partial<Record<CropId, number>> = { moon_berry: 18, gold_shroom: 32, ember_flower: 52 };
@@ -131,6 +132,7 @@ export function TownModal({
   const nextHome = COTTAGE_UPGRADES[save.cottageLevel] ?? null;
   const readyQuests = save.dailyQuests.filter((q) => q.progress >= q.target && !q.claimed).length;
 
+  const nextRod = getRodLevel(save) + 1;
   const allItems: Array<{ id: StockId; icon: PixelItemKind; name: string; detail: string; cost: number; buy: () => void }> = [
     {
       id: 'orb', icon: 'heart_orb', cost: 30,
@@ -144,6 +146,17 @@ export function TownModal({
       detail: tr(`You have ${save.potions}`, `Đang có ${save.potions}`),
       buy: () => buy(25, (s) => ({ ...s, potions: s.potions + 2 })),
     },
+    ...(nextRod <= RODS.length ? [{
+      id: 'rod' as const, icon: `rod_${nextRod as 2 | 3}` as const, cost: RODS[nextRod - 1].cost,
+      name: tr(...RODS[nextRod - 1].name), detail: tr(...RODS[nextRod - 1].note),
+      buy: () => buy(RODS[nextRod - 1].cost, (s) => ({ ...s, rod: nextRod })),
+    }] : []),
+    ...(Object.keys(BAITS) as BaitId[]).map((id) => ({
+      id, icon: `bait_${id}` as const, cost: BAITS[id].cost,
+      name: `${BAIT_PACK} ${tr(...BAITS[id].name).toLowerCase()}`,
+      detail: `${tr(...BAITS[id].note)}. ${tr(`You have ${save.bait?.[id] ?? 0}`, `Đang có ${save.bait?.[id] ?? 0}`)}`,
+      buy: () => buy(BAITS[id].cost, (s) => ({ ...s, bait: { worm: 0, shiny: 0, ...s.bait, [id]: (s.bait?.[id] ?? 0) + BAIT_PACK }, baitOn: s.baitOn ?? id })),
+    })),
     ...(Object.entries(SEED_PRICE) as Array<[CropId, number]>).map(([crop, cost]) => ({
       id: `seed_${crop}` as const, icon: `seed_${crop}` as const, cost,
       name: tr(`2 ${CROP_META[crop].name} seeds`, `2 hạt ${loc(CROP_META[crop].name)}`),

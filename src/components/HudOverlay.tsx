@@ -4,6 +4,7 @@ import { CARD_ACTIONS, PASSIVE_SKILLS, TIER_META, isPassiveCardAction } from '..
 import { formatHour, getHour } from '../game/clock';
 import { getQuestTitle, getWeaponLabel, getWeatherLabel, getZoneLabel, t } from '../game/i18n';
 import { TOUCH_LAYOUT_QUERY, getMinimapRect, isTouchLayout } from '../game/layout';
+import { BAITS } from '../game/fish';
 import { ORBS } from '../game/orbs';
 import { getTutorialText } from '../game/tutorial';
 import { ComboCard, LiveHudSnapshot, PlayerSave, WeaponType } from '../game/types';
@@ -27,6 +28,7 @@ interface HudOverlayProps {
   onBlockStart: () => void;
   onBlockEnd: () => void;
   onThrowOrb: () => void;
+  onSwitchBait: () => void;
   onUsePotion: () => void;
   onInteract: () => void;
   onClaimQuest: (questId: string) => void;
@@ -152,6 +154,7 @@ export function HudOverlay({
   onBlockStart,
   onBlockEnd,
   onThrowOrb,
+  onSwitchBait,
   onUsePotion,
   onInteract,
   onClaimQuest,
@@ -286,7 +289,9 @@ export function HudOverlay({
       <button type="button" onClick={onInteract} className="hud-frame pointer-events-auto block w-64 px-3 py-2 text-left">
         <span className="mb-1.5 flex items-center gap-2 text-sm font-bold">
           {!touch && <kbd className="hud-kbd">E</kbd>}
-          {t(lang, 'Pull when the line is in the green', 'Kéo khi vạch vào vùng xanh')}
+          {hud.fishingPulls > 1
+            ? t(lang, `Pull in the green, ${hud.fishingPulls} more times`, `Kéo ở vùng xanh, còn ${hud.fishingPulls} lần`)
+            : t(lang, 'Pull when the line is in the green', 'Kéo khi vạch vào vùng xanh')}
         </span>
         <span className="hud-bar relative block h-4">
           <span
@@ -297,6 +302,11 @@ export function HudOverlay({
             }}
           />
           <span className="absolute inset-y-0 w-1 bg-white" style={{ left: `${hud.fishingReelCursor * 100}%` }} />
+        </span>
+        <span className="mt-1 block text-[13px]">
+          {hud.fishingSlips > 0
+            ? t(lang, `The line can stand ${hud.fishingSlips} slips`, `Còn được trượt ${hud.fishingSlips} lần`)
+            : t(lang, 'One more slip and it is gone', 'Trượt nữa là đứt dây')}
         </span>
       </button>
     ) : hud.interactHint ? (
@@ -309,6 +319,18 @@ export function HudOverlay({
         {!touch && <kbd className="hud-kbd">E</kbd>}
         {hud.interactHint}
       </button>
+      {hud.fishingBait && (
+        <button
+          type="button"
+          onClick={onSwitchBait}
+          className="hud-frame pointer-events-auto flex min-h-9 items-center gap-2 px-3 text-sm font-bold pointer-coarse:min-h-11"
+        >
+          {!touch && <kbd className="hud-kbd">G</kbd>}
+          {hud.fishingBait.id
+            ? `${t(lang, 'Bait', 'Mồi')}: ${t(lang, ...BAITS[hud.fishingBait.id].name)} (${hud.fishingBait.count})`
+            : t(lang, 'No bait', 'Không mồi')}
+        </button>
+      )}
       {hud.giftTo && (
         <button
           type="button"

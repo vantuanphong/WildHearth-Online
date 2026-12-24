@@ -1,4 +1,6 @@
 import { DayWeather, formatHour, getDayWeather, getHour } from '../game/clock';
+import { localize } from '../game/content';
+import { FISH_META, getFishNews } from '../game/fish';
 import { getWeatherLabel, t } from '../game/i18n';
 import { PlayerSave, WeatherType } from '../game/types';
 import { PixelItemIcon } from './CardArt';
@@ -39,6 +41,9 @@ export function TvModal({ save, timeOfDay, onClose }: { save: PlayerSave; timeOf
     );
   };
 
+  const today = getDayWeather(save.weatherSeed ?? 0, save.dayCount);
+  const biting = getFishNews(hour >= today.turnsAt ? [today.later] : [today.first, today.later]);
+
   return (
     <Panel title={t(lang, 'Weather forecast', 'Dự báo thời tiết')} lang={lang} narrow counter fit onClose={onClose}>
       <div className="tv">
@@ -47,6 +52,13 @@ export function TvModal({ save, timeOfDay, onClose }: { save: PlayerSave; timeOf
           <span className="tabular-nums">{formatHour(hour)}</span>
         </p>
         <ol className="tv-days">{[0, 1, 2].map((i) => column(getDayWeather(save.weatherSeed ?? 0, save.dayCount + i), i))}</ol>
+        <p className="tv-fish">
+          <b>{t(lang, 'Fishing today', 'Câu cá hôm nay')}</b>
+          {biting.map((id) => (
+            <span key={id}><PixelItemIcon kind={id} className="h-7 w-7" />{localize(FISH_META[id].name, lang)}</span>
+          ))}
+          {biting.length === 0 && <span>{t(lang, 'Nothing out of the ordinary.', 'Không có gì lạ.')}</span>}
+        </p>
       </div>
     </Panel>
   );

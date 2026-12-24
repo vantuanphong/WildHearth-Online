@@ -183,6 +183,7 @@ export default function App() {
           onBlockStart={() => engineRef.current?.setBlockingState(true)}
           onBlockEnd={() => engineRef.current?.setBlockingState(false)}
           onThrowOrb={() => engineRef.current?.triggerThrowHeartOrb()}
+          onSwitchBait={() => engineRef.current?.cycleOrb()}
           onUsePotion={() => engineRef.current?.triggerPotion()}
           onInteract={() => engineRef.current?.triggerInteract()}
           onClaimQuest={(id) => engineRef.current?.claimQuest(id)}

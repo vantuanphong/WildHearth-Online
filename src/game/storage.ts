@@ -1,3 +1,4 @@
+import { getRodLevel } from './fish';
 import { readFruits, readPicked } from './fruit';
 import { readStats } from './stats';
 import { createInitialSave, MAX_COMBO_SLOTS } from './data';
@@ -219,6 +220,12 @@ export function parseSave(raw: string): PlayerSave | null {
       caughtSpecies: Array.isArray(parsed.caughtSpecies)
         ? Array.from(new Set([...parsed.caughtSpecies, ...pets.map((p) => p.species)]))
         : Array.from(new Set(pets.map((p) => p.species))),
+      fishBest: parsed.fishBest && typeof parsed.fishBest === 'object' ? parsed.fishBest : {},
+      fishDay: parsed.fishDay && typeof parsed.fishDay === 'object' ? parsed.fishDay : undefined,
+      fishSets: Array.isArray(parsed.fishSets) ? parsed.fishSets : [],
+      rod: getRodLevel({ rod: Number(parsed.rod) || 1 } as PlayerSave),
+      bait: { worm: Math.max(0, Number(parsed.bait?.worm) || 0), shiny: Math.max(0, Number(parsed.bait?.shiny) || 0) },
+      baitOn: parsed.baitOn === 'worm' || parsed.baitOn === 'shiny' ? parsed.baitOn : null,
       caughtFishSpecies: Array.isArray(parsed.caughtFishSpecies) ? parsed.caughtFishSpecies : [],
       cards,
       pets,

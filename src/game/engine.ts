@@ -38,6 +38,9 @@ import {
   isPassiveCardAction,
 } from './data';
 import { localize } from './content';
+import {
+  BAITS, BITES_A_DAY, BaitId, FishPlace, PLACE_NAME, RODS, getBaitOn, getBitesToday, getPulls, getRodLevel, getSetPrize, getWait, landFish, pickFish, rollSize,
+} from './fish';
 import { HOUSES, LAKE, NpcService, TOWN_NPCS, VILLAGE_PROPS, VILLAGE_STALLS, WorldNpc } from './village';
 import { getHouseImage, getNpcImage, getStallImage, getVillageItems } from './villageScene';
 import { getQuestTitle, getWeaponLabel, getWeatherLabel, t } from './i18n';
@@ -290,6 +293,9 @@ export class WildHearthEngine {
   private fishingReelDir = 1;
   private fishingReelTarget = 0.5;
   private fishingReelWidth = 0.22;
+  private baitUsed: BaitId | null = null;
+  /** What is on the hook, how many good pulls it still takes and how many slips the line will stand. */
+  private hooked: { id: FishId; pulls: number; slips: number; clean: boolean } | null = null;
   private sleepFade = 0;
   private knockoutFade = 0;
   private bossRespawnTimer = 0;
@@ -1237,7 +1243,7 @@ export class WildHearthEngine {
       return;
     }
     if (this.fishingState === 'bite') {
-      this.completeFishingCatch();
+      this.pullLine();
       return;
     }
     if (this.fishingState === 'waiting') {
@@ -1247,9 +1253,19 @@ export class WildHearthEngine {
     }
     if (this.isNearPondBridge()) {
       this.fishingState = 'waiting';
-      this.fishingTimer = 1.9 + Math.random() * 1.9;
+      const { place } = this.getFishingSpot();
+      const bait = getBaitOn(this.save);
+      this.fishingTimer = getWait(this.save, place, bait);
+      this.baitUsed = bait;
+      if (bait) {
+        const left = { worm: 0, shiny: 0, ...this.save.bait };
+        left[bait] -= 1;
+        this.save.bait = left;
+        this.callbacks.onSaveChange({ ...this.save });
+      }
       sfx.splash();
-      this.showToast(this.tr('Line cast. Wait for a bite.', 'Đã thả câu. Đợi cá cắn nhé.'), 'info');
+      if (getBitesToday(this.save, place) >= BITES_A_DAY) this.showToast(this.tr('The fish here are wary now. Try other water, or tomorrow.', 'Cá ở đây nhát rồi, cắn chậm lắm. Đổi chỗ khác hoặc mai quay lại.'), 'info');
+      else this.showToast(this.tr('Line cast. Wait for a bite.', 'Đã thả câu. Đợi cá cắn nhé.'), 'info');
       this.pushHud();
       return;
     }
@@ -1631,89 +1647,107 @@ export class WildHearthEngine {
     return Math.hypot(this.px - 810, this.py - 518) < 62 || this.isOnLakeDock() || this.isNearFrostSpringBridge() || this.isNearBeachPier();
   }
 
-  private completeFishingCatch() {
-    this.fishingState = 'idle';
-    const lang = this.save.language ?? 'en';
-    const inFrostSpring = this.isNearFrostSpringBridge();
-    const atBeachPier = this.isNearBeachPier();
-    const halfW = this.fishingReelWidth / 2;
-    const perfect = Math.abs(this.fishingReelCursor - this.fishingReelTarget) <= halfW;
-    const roll = Math.random();
-    const weather = this.save.weather;
-    const isDark = this.getEveningGlow() > 0.3 || weather === 'fog';
-    const id: FishId = atBeachPier
-      ? perfect
-        ? roll < 0.68
-          ? 'coral_bream'
-          : 'moon_fish'
-        : roll < 0.52
-          ? 'coral_bream'
-          : roll < 0.8
-            ? 'koi_flower'
-            : 'golden_carp'
-      : inFrostSpring
-        ? perfect
-          ? roll < 0.72
-            ? 'frost_koi'
-            : 'moon_fish'
-          : roll < 0.48
-            ? 'frost_koi'
-            : roll < 0.78
-              ? 'moon_fish'
-              : 'golden_carp'
-        : perfect
-          ? isDark && roll < 0.55
-            ? 'moon_fish'
-            : roll < 0.45
-              ? 'koi_flower'
-              : weather === 'rain'
-                ? 'forest_eel'
-                : 'moon_fish'
-          : isDark && roll < 0.36
-            ? 'moon_fish'
-            : weather === 'rain' && roll < 0.56
-              ? 'forest_eel'
-              : roll < 0.22
-                ? 'koi_flower'
-                : roll < 0.42
-                  ? 'forest_eel'
-                  : 'golden_carp';
-    const fish = FISH_META[id];
-    this.save.fishCaught[id] = (this.save.fishCaught[id] ?? 0) + 1;
-    const caughtFish = new Set(this.save.caughtFishSpecies ?? []);
-    caughtFish.add(id);
-    this.save.caughtFishSpecies = Array.from(caughtFish);
-    this.gainXp(perfect ? 30 : 18);
-    if (perfect) this.save.gold += 15;
-    const activePet = this.getActivePet();
-    if (activePet) {
-      activePet.bond = Math.min(100, activePet.bond + (perfect ? 7 : 4));
+  /** The water at the hero's feet, and where the float lands in it. */
+  private getFishingSpot(): { place: FishPlace; x: number; y: number } {
+    if (this.isNearBeachPier()) return { place: 'sea', x: -326, y: 358 };
+    if (this.isNearFrostSpringBridge()) return { place: 'spring', x: 1320, y: 1068 };
+    if (this.isOnLakeDock()) return { place: 'lake', x: LAKE.x + 6, y: Math.min(LAKE.y + 20, Math.max(this.py + 44, LAKE.y - 14)) };
+    return { place: 'lake', x: 812, y: 556 };
+  }
+
+  private setMark() {
+    if (!this.hooked) return;
+    const rod = RODS[getRodLevel(this.save) - 1];
+    this.fishingTimer = 4.4;
+    this.fishingReelWidth = rod.mark * (1 - FISH_META[this.hooked.id].fight * 0.25);
+    const last = this.fishingReelTarget;
+    // Always somewhere new, so the second pull is not a repeat of the first
+    do this.fishingReelTarget = 0.2 + Math.random() * 0.6; while (Math.abs(this.fishingReelTarget - last) < 0.12);
+  }
+
+  private hookFish() {
+    const { place } = this.getFishingSpot();
+    const rod = getRodLevel(this.save);
+    const id = pickFish(place, getHour(this.save.timeOfDay), this.save.weather, rod, this.baitUsed);
+    this.hooked = { id, pulls: getPulls(id), slips: RODS[rod - 1].slips, clean: true };
+    this.fishingState = 'bite';
+    this.fishingReelCursor = 0.08;
+    this.fishingReelDir = 1;
+    this.setMark();
+    this.heroEmote = { glyph: '!', color: '#FFE066', life: 2.5, maxLife: 2.5 };
+    if (FISH_META[id].king) this.spawnText(this.px, this.py - 46, this.tr('Something huge!', 'Con gì to lắm!'), '#FFD166', true);
+    sfx.fishBite();
+  }
+
+  private pullLine() {
+    const fish = this.hooked;
+    if (!fish) return;
+    if (Math.abs(this.fishingReelCursor - this.fishingReelTarget) > this.fishingReelWidth / 2) {
+      fish.clean = false;
+      if (fish.slips <= 0) {
+        this.loseFish();
+        return;
+      }
+      fish.slips -= 1;
+      this.spawnText(this.px, this.py - 30, this.tr('Slipped', 'Trượt'), '#F2B8A0', false);
+      sfx.splash();
+      this.pushHud();
+      return;
     }
+    fish.pulls -= 1;
+    if (fish.pulls > 0) {
+      this.spawnText(this.px, this.py - 30, this.tr('Again!', 'Kéo nữa!'), '#FFD166', true);
+      sfx.splash();
+      this.setMark();
+      this.pushHud();
+      return;
+    }
+    this.landHooked(fish.id, fish.clean);
+  }
+
+  private loseFish() {
+    this.fishingState = 'idle';
+    this.hooked = null;
+    this.showToast(this.tr('The fish got away', 'Cá thoát mất rồi'), 'warn');
+    this.pushHud();
+  }
+
+  private landHooked(id: FishId, clean: boolean) {
+    const spot = this.getFishingSpot();
+    this.fishingState = 'idle';
+    this.hooked = null;
+    const fish = FISH_META[id];
+    const cm = rollSize(id, clean);
+    const { save, isNew, record, big, finished } = landFish(this.save, id, cm);
+    this.save = save;
+    this.gainXp(fish.king ? 80 : clean ? 30 : 18);
+    const pet = this.getActivePet();
+    if (pet) pet.bond = Math.min(100, pet.bond + (clean ? 7 : 4));
     this.heroEmote = { glyph: '★', color: '#FFE066', life: 1.3, maxLife: 1.3 };
     this.advanceQuest('catch_fish', 1);
     sfx.catchSuccess();
-    this.spawnText(
-      this.px,
-      this.py - 28,
-      perfect
-        ? t(lang, `PERFECT! ${fish.name} (+15g)`, `HOÀN HẢO! ${fish.name} (+15g)`)
-        : t(lang, `Caught ${fish.name}!`, `Câu được ${fish.name}!`),
-      perfect ? '#FFD166' : fish.color,
-      true
-    );
-    const splashX = atBeachPier ? -326 : inFrostSpring ? 1320 : 810;
-    const splashY = atBeachPier ? 358 : inFrostSpring ? 1068 : 560;
-    for (let i = 0; i < (perfect ? 14 : 10); i += 1) {
-      this.spawnParticle(
-        splashX,
-        splashY,
-        (Math.random() - 0.5) * 90,
-        -Math.random() * 80,
-        perfect ? '#FFE066' : atBeachPier ? '#8CEEFF' : inFrostSpring ? '#7CE8FF' : '#B8ECFF',
-        4,
-        0.45
-      );
+    const name = localize(fish.name, this.save.language);
+    this.spawnText(this.px, this.py - 28, `${name} ${cm} cm`, clean ? '#FFD166' : fish.color, true);
+    if (finished) {
+      sfx.levelUp();
+      const [en, vi] = getSetPrize(finished);
+      this.showToast(this.tr(`Every fish of the ${PLACE_NAME[finished][0].toLowerCase()}! You get ${en}.`, `Đủ bộ cá ${PLACE_NAME[finished][1].toLowerCase()}! Bạn được ${vi}.`), 'gold');
+    } else if (isNew) this.showToast(this.tr(`New in your fish book: ${name}`, `Loài mới trong sổ cá: ${name}`), 'gold');
+    else if (big) this.showToast(this.tr(`A big one! It counts as two.`, `Con này to, tính bằng 2 con!`), 'gold');
+    else if (record) this.showToast(this.tr(`Your longest ${name}: ${cm} cm`, `Kỷ lục mới: ${name} ${cm} cm`), 'gold');
+    const splash = { lake: '#B8ECFF', spring: '#7CE8FF', sea: '#8CEEFF' }[spot.place];
+    for (let i = 0; i < (clean ? 14 : 10); i += 1) {
+      this.spawnParticle(spot.x, spot.y, (Math.random() - 0.5) * 90, -Math.random() * 80, clean && i % 2 ? '#FFE066' : splash, 4, 0.45);
     }
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  /** Puts the next kind of bait on the hook, or none. */
+  private cycleBait() {
+    const all: Array<BaitId | null> = [null, ...(Object.keys(BAITS) as BaitId[]).filter((b) => (this.save.bait?.[b] ?? 0) > 0)];
+    this.save.baitOn = all[(all.indexOf(getBaitOn(this.save)) + 1) % all.length];
+    sfx.pickup();
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -3339,6 +3373,10 @@ export class WildHearthEngine {
 
   /** Switches to the next kind of orb in the bag. */
   public cycleOrb() {
+    if (!this.indoors && this.isNearPondBridge()) {
+      if (this.fishingState === 'idle') this.cycleBait();
+      return;
+    }
     this.save.orbKind = nextOrb(this.save);
     sfx.pickup();
     const { name } = ORBS[this.save.orbKind];
@@ -4626,16 +4664,12 @@ export class WildHearthEngine {
       } else {
         this.fishingTimer -= dt;
         if (this.fishingState === 'waiting' && this.fishingTimer <= 0) {
-          this.fishingState = 'bite';
-          this.fishingTimer = 3.2;
-          this.fishingReelCursor = 0.08;
-          this.fishingReelDir = 1;
-          this.fishingReelTarget = 0.28 + Math.random() * 0.44;
-          this.fishingReelWidth = 0.22;
-          this.heroEmote = { glyph: '!', color: '#FFE066', life: 2.5, maxLife: 2.5 };
-          sfx.fishBite();
+          this.hookFish();
         } else if (this.fishingState === 'bite') {
-          this.fishingReelCursor += this.fishingReelDir * dt * 1.15;
+          const fight = this.hooked ? FISH_META[this.hooked.id].fight : 0;
+          // A wild one turns when it likes
+          if (Math.random() < dt * Math.max(0, fight - 0.4) * 2.2) this.fishingReelDir *= -1;
+          this.fishingReelCursor += this.fishingReelDir * dt * (0.75 + fight * 0.75);
           if (this.fishingReelCursor >= 0.96) {
             this.fishingReelCursor = 0.96;
             this.fishingReelDir = -1;
@@ -4643,10 +4677,7 @@ export class WildHearthEngine {
             this.fishingReelCursor = 0.04;
             this.fishingReelDir = 1;
           }
-          if (this.fishingTimer <= 0) {
-            this.fishingState = 'idle';
-            this.showToast(this.tr('The fish got away', 'Cá thoát mất rồi'), 'warn');
-          }
+          if (this.fishingTimer <= 0) this.loseFish();
         }
       }
     }
@@ -5931,6 +5962,12 @@ export class WildHearthEngine {
       fishingReelCursor: this.fishingReelCursor,
       fishingReelTarget: this.fishingReelTarget,
       fishingReelWidth: this.fishingReelWidth,
+      fishingPulls: this.hooked?.pulls ?? 0,
+      fishingSlips: this.hooked?.slips ?? 0,
+      fishingBait:
+        !this.indoors && this.fishingState === 'idle' && this.isNearPondBridge() && (this.save.bait?.worm || this.save.bait?.shiny)
+          ? { id: getBaitOn(this.save), count: this.save.bait[getBaitOn(this.save) ?? 'worm'] }
+          : null,
       weaponLevels: this.save.weaponLevels ?? { sword: 1, bow: 1, staff: 1 },
       language: curLang,
       nightMiniBossAlive,
@@ -6987,11 +7024,8 @@ export class WildHearthEngine {
 
     // Pond, Frost Spring & Ocean Pier fishing rod line, floating bobber & urgent golden "!!" splash cue
     if (this.fishingState !== 'idle') {
-      const inFrostSpring = this.isNearFrostSpringBridge();
-      const atBeachPier = this.isNearBeachPier();
-      const baseBobY = atBeachPier ? 358 : inFrostSpring ? 1068 : 556;
+      const { x: bobX, y: baseBobY } = this.getFishingSpot();
       const bobY = baseBobY + Math.sin(this.elapsed * (this.fishingState === 'bite' ? 18 : 3.5)) * (this.fishingState === 'bite' ? 4.5 : 1.5);
-      const bobX = atBeachPier ? -326 : inFrostSpring ? 1320 : 812;
       ctx.save();
       ctx.setTransform(this.camZoom, 0, 0, this.camZoom, Math.round(-this.camX * this.camZoom), Math.round(-this.camY * this.camZoom));
       ctx.strokeStyle = 'rgba(255,255,255,0.8)';
