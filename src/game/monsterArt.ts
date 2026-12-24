@@ -3,7 +3,7 @@ import { BossId, Variant } from './bestiary';
 import { noise } from './noise';
 import { bake, step } from './scenery';
 import { SpriteTint, tintSprite } from './spriteTint';
-import { MonsterSpecies } from './types';
+import { MonsterSpecies, PetRarity } from './types';
 
 const tinted = new Map<string, HTMLCanvasElement>();
 
@@ -32,6 +32,9 @@ const TINTS: Record<string, SpriteTint[]> = {
   // Evolved pets, first and second stage; the red scarf and the faces keep their colours
   'evo1-slime': slime('#5FB4F2'),
   'evo2-slime': slime('#F2C24A'),
+  // Precious and legendary finds
+  'rare2-slime': slime('#F08CB4'),
+  'rare3-slime': slime('#8A5BE0'),
   'evo1-mushroom': cap('#F0A02E'),
   'evo2-mushroom': cap('#7A54D8'),
   'evo1-fox': coat('#E0405E'),
@@ -94,7 +97,7 @@ function getWisp(variant: Look, frame: number): HTMLCanvasElement {
 }
 
 /** The monster's picture, or null while the drawings are still loading. */
-export function getMonsterImage(species: MonsterSpecies, look?: { variant?: Variant; bossId?: BossId; time?: number; pose?: MonsterPose | null; stage?: 0 | 1 | 2 }): HTMLCanvasElement | null {
+export function getMonsterImage(species: MonsterSpecies, look?: { variant?: Variant; bossId?: BossId; time?: number; pose?: MonsterPose | null; stage?: 0 | 1 | 2; rarity?: PetRarity }): HTMLCanvasElement | null {
   const time = look?.time ?? 0;
   const grown = look?.stage ? (`evo${look.stage}` as Look) : undefined;
   if (species === 'bat') return getBat(grown ?? look?.variant ?? 'ember', [0, 1, 2, 1][Math.floor(time * 11) % 4]);
@@ -103,7 +106,8 @@ export function getMonsterImage(species: MonsterSpecies, look?: { variant?: Vari
   // Without a drawing of its own, a pose falls back to the standing picture
   const posed = pose ? getLoadedSprite(`${species}${pose}` as LoadedPoseKey) : null;
   const sprite = posed ?? getLoadedSprite(species as LoadedSpriteKey);
-  const id = look?.bossId ? `boss-${look.bossId}` : `${grown ?? look?.variant}-${species}`;
+  const rare = (look?.rarity ?? 0) >= 2 ? `rare${look?.rarity}-${species}` : '';
+  const id = TINTS[rare] ? rare : look?.bossId ? `boss-${look.bossId}` : `${grown ?? look?.variant}-${species}`;
   if (!sprite || !TINTS[id]) return sprite;
   const key = posed ? `${id}-${pose}` : id;
   const known = tinted.get(key);

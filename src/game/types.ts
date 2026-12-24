@@ -1,3 +1,4 @@
+import type { Tied } from './taming';
 import type { BossId, MoveId, Variant } from './bestiary';
 import type { TutorialStep } from './tutorial';
 import type { VfxKind } from './vfx';
@@ -66,7 +67,12 @@ export interface ComboCard {
 
 export type MonsterSpecies = 'slime' | 'mushroom' | 'fox' | 'sheep' | 'golem' | 'bat' | 'wisp';
 
-export type PetTrait = 'fierce' | 'sturdy' | 'timid' | 'bright' | 'cuddly' | 'glutton' | 'lucky' | 'handsome' | 'diligent' | 'lazy';
+export type PetTrait = 'fierce' | 'sturdy' | 'timid' | 'bright' | 'cuddly' | 'glutton' | 'lucky' | 'handsome' | 'diligent' | 'lazy' | 'hearthborn';
+
+/** Small, medium, large, giant. */
+export type PetSize = 0 | 1 | 2 | 3;
+/** Common, rare, precious, legendary. */
+export type PetRarity = 0 | 1 | 2 | 3;
 
 export interface CaughtPet {
   uid: string;
@@ -78,6 +84,8 @@ export interface CaughtPet {
   /** Missing means unhurt. At 0 it rests until the next morning. */
   hp?: number;
   traits?: PetTrait[];
+  size?: PetSize;
+  rarity?: PetRarity;
   /** Kept safe from being sold or let go. */
   locked?: boolean;
   /** Meals eaten on `mealDay`. */
@@ -286,6 +294,8 @@ export interface LiveHudSnapshot {
   interactHint: string | null;
   /** The villager close enough to give something to. */
   giftTo: string | null;
+  /** The worn-out or tied monster in reach, and what it would be fed next. */
+  tame: { name: string; tied: boolean; opening: boolean; food: { id: FoodId; count: number; liked: boolean } | null; choices: number } | null;
   tutorial: TutorialStep | null;
   toast: { id: number; text: string; tone: 'info' | 'good' | 'gold' | 'warn' } | null;
   nearbyCatchable: boolean;
@@ -356,6 +366,12 @@ export interface ActiveMonster {
   lastX?: number;
   lastY?: number;
   elite: boolean;
+  size: PetSize;
+  /** While it is held by a rope. */
+  tied?: Tied | null;
+  /** Known once the rope has come off, even if it then fought back; and how often it has. */
+  rarity?: PetRarity;
+  resisted?: number;
   boss?: boolean;
   bossId?: BossId;
   level: number;

@@ -1,6 +1,6 @@
 import { MONSTER_META, PET_EVOLVED_META, getXpForNextLevel } from './data';
 import { FoodChoice, getFoodBond, takeItem } from './petFood';
-import { CaughtPet, FoodId, MonsterSpecies, PetTrait, PlayerSave } from './types';
+import { CaughtPet, FoodId, MonsterSpecies, PetRarity, PetSize, PetTrait, PlayerSave } from './types';
 
 export const TEAM_SIZE = 3;
 const PEN_ROOM = [20, 26, 32, 40];
@@ -33,24 +33,45 @@ export const TRAITS: Record<PetTrait, TraitMeta> = {
   lucky: { name: ['Lucky', 'May mắn'], effect: ['Monsters drop 15% more gold while it is out', 'Quái rơi thêm 15% vàng khi nó ra trận'], gold: 1.15 },
   handsome: { name: ['Handsome', 'Đẹp mã'], effect: ['Sells for 60% more', 'Bán được giá hơn 60%'], price: 1.6 },
   diligent: { name: ['Diligent', 'Chăm chỉ'], effect: ['Works 35% faster on the farm', 'Làm việc ở nông trại nhanh hơn 35%'], work: 1.35 },
+  hearthborn: { name: ['Hearthborn', 'Con của lửa'], effect: ['Learns 30% faster and brings 20% more gold', 'Lên cấp nhanh hơn 30%, quái rơi thêm 20% vàng'], xp: 1.3, gold: 1.2 },
   lazy: { name: ['Lazy', 'Lười'], effect: ['Works 25% slower, eats half as much', 'Làm việc chậm hơn 25%, ăn ít đi một nửa'], work: 0.75, hunger: 0.5 },
 };
-const TRAIT_IDS = Object.keys(TRAITS) as PetTrait[];
+const TRAIT_IDS = (Object.keys(TRAITS) as PetTrait[]).filter((id) => id !== 'hearthborn');
+
+type Boost = Pick<TraitMeta, 'damage' | 'health' | 'price' | 'work' | 'hunger'>;
+/** Every size is good for something: small ones at farm work, big ones in a fight. */
+export const SIZES: Array<Boost & { name: [string, string]; scale: number; note: [string, string] }> = [
+  { name: ['Small', 'Nhỏ'], scale: 0.8, note: ['Eats little and works fast', 'Ăn ít, làm vườn nhanh'], health: 0.85, work: 1.15, hunger: 0.8, price: 0.85 },
+  { name: ['Medium', 'Vừa'], scale: 1, note: ['Good at a bit of everything', 'Việc gì cũng làm được'] },
+  { name: ['Large', 'Lớn'], scale: 1.28, note: ['Tougher, but eats more', 'Khỏe hơn, ăn nhiều hơn'], health: 1.2, damage: 1.08, hunger: 1.3, price: 1.3 },
+  { name: ['Giant', 'Khổng lồ'], scale: 1.6, note: ['Very tough, slow at farm work', 'Rất khỏe, làm vườn chậm'], health: 1.45, damage: 1.18, work: 0.9, hunger: 1.6, price: 2 },
+];
+const RARITY_BOOST: Boost[] = [
+  {}, { health: 1.06, damage: 1.06, price: 1.4 }, { health: 1.14, damage: 1.12, price: 2.2 }, { health: 1.25, damage: 1.22, work: 1.2, price: 5 },
+];
+/** Traits nobody would be glad to see on a precious pet. */
+const PLAIN: PetTrait[] = ['timid', 'lazy', 'glutton'];
+
+/** The better the find, the better its nature. */
+export function rollTraitsFor(rarity: PetRarity, leader: boolean): PetTrait[] {
+  if (rarity === 0) return rollTraits(Math.random, leader).slice(0, leader ? 2 : 1);
+  if (rarity === 1) return rollTraits(Math.random, true);
+  const good = rollTraits(Math.random, true, PLAIN);
+  return rarity === 3 ? ['hearthborn', good[0]] : good;
+}
 
 export const FAVOURITE_FOOD: Record<MonsterSpecies, FoodId> = {
   slime: 'moon_berry', mushroom: 'apple', fox: 'golden_carp', sheep: 'gold_shroom', golem: 'moss_fruit', bat: 'orange', wisp: 'ember_flower',
 };
 
 /** One or two traits, always two for `both`. Pass `random` to always get the same ones. */
-export function rollTraits(random: () => number = Math.random, both = false): PetTrait[] {
-  const pool = [...TRAIT_IDS];
+export function rollTraits(random: () => number = Math.random, both = false, never: PetTrait[] = []): PetTrait[] {
+  const pool: PetTrait[] = TRAIT_IDS.filter((id) => !never.includes(id));
   const take = () => pool.splice(Math.floor(random() * pool.length), 1)[0];
   const first = take();
   // Nobody is both fierce and timid, or diligent and lazy
-  if (first === 'fierce') pool.splice(pool.indexOf('timid'), 1);
-  if (first === 'timid') pool.splice(pool.indexOf('fierce'), 1);
-  if (first === 'diligent') pool.splice(pool.indexOf('lazy'), 1);
-  if (first === 'lazy') pool.splice(pool.indexOf('diligent'), 1);
+  const opposite = ({ fierce: 'timid', timid: 'fierce', diligent: 'lazy', lazy: 'diligent' } as Partial<Record<PetTrait, PetTrait>>)[first];
+  if (opposite && pool.includes(opposite)) pool.splice(pool.indexOf(opposite), 1);
   return both || random() < 0.4 ? [first, take()] : [first];
 }
 
@@ -64,9 +85,18 @@ export function traitsFromUid(uid: string): PetTrait[] {
   });
 }
 
+/** Pets from before there were sizes get one that never changes. Leaders were always big. */
+export function sizeFromUid(uid: string, leader: boolean): PetSize {
+  let seed = 11;
+  for (const ch of uid) seed = (seed * 33 + ch.charCodeAt(0)) % 1000003;
+  const roll = (seed % 1000) / 1000;
+  return leader ? (roll < 0.75 ? 2 : 3) : roll < 0.3 ? 0 : roll < 0.8 ? 1 : 2;
+}
+
 type Multiplier = 'damage' | 'health' | 'hurt' | 'xp' | 'bond' | 'gold' | 'price' | 'work' | 'hunger';
 export const getTraitEffect = (pet: CaughtPet, kind: Multiplier): number =>
-  (pet.traits ?? []).reduce((total, id) => total * (TRAITS[id][kind] ?? 1), 1);
+  (pet.traits ?? []).reduce((total, id) => total * (TRAITS[id][kind] ?? 1), 1)
+  * ((SIZES[pet.size ?? 1] as Partial<Record<Multiplier, number>>)[kind] ?? 1) * ((RARITY_BOOST[pet.rarity ?? 0] as Partial<Record<Multiplier, number>>)[kind] ?? 1);
 
 export const getPetMaxHp = (pet: CaughtPet): number =>
   Math.round((46 + pet.level * 14 + (pet.evolutionStage ?? 0) * 40) * getTraitEffect(pet, 'health'));

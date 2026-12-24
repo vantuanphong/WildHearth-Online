@@ -10,7 +10,7 @@ import { t } from '../game/i18n';
 import { GUIDE_GOAL, GUIDE_GOLD, claimGuide, isGuideReady } from '../game/orbs';
 import { FoodChoice } from '../game/petFood';
 import {
-  FAVOURITE_FOOD, TEAM_SIZE, TRAITS, canPart, feedPet, getMealBond, getMealsLeft, getPenRoom, getPetHp, getPetMaxHp, getPetPrice,
+  FAVOURITE_FOOD, SIZES, TEAM_SIZE, TRAITS, canPart, feedPet, getMealBond, getMealsLeft, getPenRoom, getPetHp, getPetMaxHp, getPetPrice,
   getPetXpNeeded, getReleaseDust, getTeam, isResting, joinTeam, leaveTeam, partWith,
 } from '../game/pets';
 import {
@@ -22,6 +22,7 @@ import { TOWN_NPCS } from '../game/village';
 import { PixelItemIcon } from './CardArt';
 import { Keeper } from './Counter';
 import { Detail, Panel, Price, useNotice } from './Panel';
+import { RARITY } from '../game/taming';
 import { PixelPortrait } from './PixelPortrait';
 
 type Tab = 'team' | 'work' | 'pen' | 'guide';
@@ -167,7 +168,7 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onClose }: PetsMo
       <button
         key={p.uid}
         type="button"
-        className={`skill-card pet-card ${['', 'tier-rare', 'tier-legend'][p.evolutionStage ?? 0]} ${stuck ? 'opacity-50' : ''}`}
+        className={`skill-card pet-card ${['', 'tier-rare', 'tier-epic', 'tier-legend'][p.rarity ?? 0]} ${stuck ? 'opacity-50' : ''}`}
         aria-pressed={ticked ? isTicked : p.uid === pet?.uid}
         disabled={stuck}
         onClick={() => {
@@ -176,9 +177,9 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onClose }: PetsMo
           setTicked(isTicked ? ticked.filter((id) => id !== p.uid) : [...ticked, p.uid]);
         }}
       >
-        <span className={`skill-card-art ${isResting(p) ? 'opacity-50' : ''}`}><PixelPortrait species={p.species} variant={p.variant} stage={p.evolutionStage} size={64} /></span>
+        <span className={`skill-card-art ${isResting(p) ? 'opacity-50' : ''}`}><PixelPortrait species={p.species} variant={p.variant} stage={p.evolutionStage} rarity={p.rarity} size={64} /></span>
         <b className="w-full truncate px-1">{p.nickname}</b>
-        <span className="skill-card-tier">Lv.{p.level}</span>
+        <span className="skill-card-tier">Lv.{p.level}, {t(lang, ...SIZES[p.size ?? 1].name).toLowerCase()}</span>
         {tab === 'work' ? (
           <span className="text-soft w-full truncate px-1 text-[13px]">{t(lang, ...JOBS[p.species].name)}</span>
         ) : <span className="text-soft w-full truncate px-1 text-[13px]">{(p.traits ?? []).map((id) => t(lang, ...TRAITS[id].name)).join(', ')}</span>}
@@ -206,7 +207,7 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onClose }: PetsMo
     return (
       <>
         <div className="flex items-center gap-3 pet-head">
-          <PixelPortrait species={p.species} variant={p.variant} stage={p.evolutionStage} size={76} />
+          <PixelPortrait species={p.species} variant={p.variant} stage={p.evolutionStage} rarity={p.rarity} size={76} />
           <div className="min-w-0 flex-1">
             <input
               key={p.uid + p.nickname}
@@ -222,6 +223,7 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onClose }: PetsMo
               className="panel-input font-display w-full text-xl"
             />
             <p className="text-soft mt-1 text-sm">{stage === 0 && kind ? t(lang, ...kind) : (lang === 'vi' ? evo.titlesVi : evo.titles)[stage]}, Lv.{p.level}{p.alpha && tr(', leader', ', đầu đàn')}</p>
+            <p className="text-sm">{p.rarity ? <b>{t(lang, ...RARITY[p.rarity].name)}, </b> : null}{tr('size', 'cỡ')} {t(lang, ...SIZES[p.size ?? 1].name).toLowerCase()}. <span className="text-soft">{t(lang, ...SIZES[p.size ?? 1].note)}</span></p>
           </div>
         </div>
 
@@ -260,7 +262,7 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onClose }: PetsMo
               <div className="flex gap-2">
                 {team.map((m) => (
                   <button key={m.uid} type="button" className="hud-slot" aria-label={m.nickname} title={m.nickname} onClick={() => change(joinTeam(save, p.uid, m.uid), 'team')}>
-                    <PixelPortrait species={m.species} variant={m.variant} stage={m.evolutionStage} size={38} />
+                    <PixelPortrait species={m.species} variant={m.variant} stage={m.evolutionStage} rarity={m.rarity} size={38} />
                   </button>
                 ))}
                 <button type="button" className="btn" onClick={() => setSwapping(false)}>{tr('Never mind', 'Thôi')}</button>

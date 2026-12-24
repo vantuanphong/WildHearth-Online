@@ -3,12 +3,13 @@ import { ensureSpritesLoaded, subscribeSpritesLoaded } from '../game/assetLoader
 import { Variant } from '../game/bestiary';
 import { getMonsterImage } from '../game/monsterArt';
 import { getMonsterSprite } from '../game/sprites';
-import { MonsterSpecies } from '../game/types';
+import { MonsterSpecies, PetRarity } from '../game/types';
 
 export function PixelPortrait({
   species,
   variant,
   stage,
+  rarity,
   tamed = true,
   size = 44,
 }: {
@@ -16,6 +17,7 @@ export function PixelPortrait({
   variant?: Variant;
   /** How far a pet has evolved. */
   stage?: 0 | 1 | 2;
+  rarity?: PetRarity;
   tamed?: boolean;
   size?: number;
 }) {
@@ -35,7 +37,7 @@ export function PixelPortrait({
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    const loaded = getMonsterImage(species, { variant, stage });
+    const loaded = getMonsterImage(species, { variant, stage, rarity });
 
     if (loaded) {
       const ratio = Math.min(canvas.width / loaded.width, canvas.height / loaded.height);
@@ -53,7 +55,7 @@ export function PixelPortrait({
 
     const sprite = getMonsterSprite(species, tamed, 2);
     ctx.drawImage(sprite, 0, 0, sprite.width, sprite.height, 0, 0, canvas.width, canvas.height);
-  }, [species, variant, stage, tamed, tick]);
+  }, [species, variant, stage, rarity, tamed, tick]);
 
   return (
     <canvas

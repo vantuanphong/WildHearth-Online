@@ -5,6 +5,7 @@ import { formatHour, getHour } from '../game/clock';
 import { getQuestTitle, getWeaponLabel, getWeatherLabel, getZoneLabel, t } from '../game/i18n';
 import { TOUCH_LAYOUT_QUERY, getMinimapRect, isTouchLayout } from '../game/layout';
 import { BAITS } from '../game/fish';
+import { getThingName } from '../game/things';
 import { ORBS } from '../game/orbs';
 import { getTutorialText } from '../game/tutorial';
 import { ComboCard, LiveHudSnapshot, PlayerSave, WeaponType } from '../game/types';
@@ -309,6 +310,36 @@ export function HudOverlay({
             : t(lang, 'One more slip and it is gone', 'Trượt nữa là đứt dây')}
         </span>
       </button>
+    ) : hud.tame ? (
+      <span className="flex gap-2">
+        {!hud.tame.tied ? (
+          <button type="button" onClick={onThrowOrb} className="hud-frame pointer-events-auto flex min-h-9 items-center gap-2 px-3 text-sm font-bold pointer-coarse:min-h-11">
+            {!touch && <kbd className="hud-kbd">F</kbd>}
+            {t(lang, `Tie up ${hud.tame.name}`, `Trói ${hud.tame.name}`)}
+            <span className="inline-flex items-center">-1<PixelItemIcon kind={ORBS[hud.orbKind].icon} className="h-5 w-5" /></span>
+          </button>
+        ) : hud.tame.opening ? (
+          <span className="hud-frame flex min-h-9 items-center px-3 text-sm font-bold">{t(lang, 'Taking the rope off…', 'Đang cởi dây…')}</span>
+        ) : (
+          <>
+            <button type="button" onClick={onThrowOrb} className="hud-frame pointer-events-auto flex min-h-9 items-center gap-2 px-3 text-sm font-bold pointer-coarse:min-h-11">
+              {!touch && <kbd className="hud-kbd">F</kbd>}
+              {hud.tame.food ? (
+                <>
+                  <PixelItemIcon kind={hud.tame.food.id} className="h-6 w-6" />
+                  {t(lang, 'Feed', 'Cho ăn')} {getThingName(hud.tame.food.id, lang)} ({hud.tame.food.count}){hud.tame.food.liked && <span className="text-[#FF9EC6]">♥</span>}
+                </>
+              ) : t(lang, 'Nothing to feed it', 'Hết đồ ăn')}
+            </button>
+            {hud.tame.choices > 1 && (
+              <button type="button" onClick={onSwitchBait} className="hud-frame pointer-events-auto flex min-h-9 items-center gap-2 px-3 text-sm font-bold pointer-coarse:min-h-11">
+                {!touch && <kbd className="hud-kbd">G</kbd>}
+                {t(lang, 'Other food', 'Đổi món')}
+              </button>
+            )}
+          </>
+        )}
+      </span>
     ) : hud.interactHint ? (
       <span className="flex gap-2">
       <button
@@ -482,7 +513,7 @@ export function HudOverlay({
             <PixelItemIcon kind="card_pack" className="hud-glyph" />
           </Slot>
           <Slot label={t(lang, 'Pets', 'Thú cưng')} hotkey={key('P')} onClick={() => onOpenModal('pets')}>
-            <PixelPortrait species={hud.activePet?.species ?? 'slime'} variant={hud.activePet?.variant} stage={hud.activePet?.evolutionStage} size={30} />
+            <PixelPortrait species={hud.activePet?.species ?? 'slime'} variant={hud.activePet?.variant} stage={hud.activePet?.evolutionStage} rarity={hud.activePet?.rarity} size={30} />
           </Slot>
           <Slot label={t(lang, 'Village', 'Làng')} hotkey={key('B')} onClick={() => onOpenModal('shop')}>
             <HudIcon name="house" className="hud-glyph" />

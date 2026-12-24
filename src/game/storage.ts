@@ -6,7 +6,7 @@ import { TUTORIAL } from './tutorial';
 import { LanguageCode, PlayerSave } from './types';
 import { ORB_KINDS } from './orbs';
 import { TROUGH_ROOM, readBox } from './petWork';
-import { TEAM_SIZE, TRAITS, pickActive, traitsFromUid } from './pets';
+import { TEAM_SIZE, TRAITS, pickActive, sizeFromUid, traitsFromUid } from './pets';
 
 const STORAGE_KEY = 'wildhearth_online_save_v1';
 
@@ -75,6 +75,8 @@ export function parseSave(raw: string): PlayerSave | null {
       ...p,
       evolutionStage: (p.evolutionStage === 2 ? 2 : p.evolutionStage === 1 ? 1 : 0) as 0 | 1 | 2,
       traits: Array.isArray(p.traits) ? p.traits.filter((id) => id in TRAITS) : traitsFromUid(p.uid),
+      size: p.size !== undefined && [0, 1, 2, 3].includes(p.size) ? p.size : sizeFromUid(p.uid, Boolean(p.alpha)),
+      rarity: p.rarity !== undefined && [1, 2, 3].includes(p.rarity) ? p.rarity : undefined,
     }));
     const cards = Array.isArray(parsed.cards) && parsed.cards.length > 0 ? parsed.cards : base.cards;
     const level = Number.isFinite(parsed.level) ? Math.max(1, Math.floor(parsed.level as number)) : base.level;

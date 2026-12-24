@@ -12,7 +12,7 @@ const TEXT: Record<TutorialStep, { key: [string, string]; touch?: [string, strin
   sell: { key: ['Take them to Mina at the market', 'Mang dâu tới quầy của Mina'] },
   dash: { key: ['Press Space to dash out of danger', 'Bấm Space để lướt né đòn'], touch: ['Tap the boot to dash', 'Bấm hình chiếc ủng để lướt'] },
   hunt: { key: ['Go east and beat a monster (click or J)', 'Ra rừng phía đông, hạ một con quái (chuột trái hoặc J)'], touch: ['Go east and beat a monster', 'Ra rừng phía đông, hạ một con quái'] },
-  catch: { key: ['Weaken one until ♥ shows, then press F', 'Đánh yếu một con tới khi hiện ♥ rồi bấm F'], touch: ['Weaken one until ♥ shows, then throw a Heart Orb', 'Đánh yếu một con tới khi hiện ♥ rồi ném Cầu Tim'] },
+  catch: { key: ['Weaken a slime, stand close, press F to tie it up, then F to feed it', 'Đánh mệt một con slime, lại gần bấm F để trói, rồi bấm F cho ăn'], touch: ['Weaken a slime, stand close, tie it up and feed it', 'Đánh mệt một con slime, lại gần trói rồi cho ăn'] },
   elder: { key: ['Show your new friend to Maple by the lake', 'Dẫn bạn mới tới gặp bà Maple ở Xóm Hồ'] },
 };
 
