@@ -9,7 +9,8 @@ import {
 } from '../game/data';
 import { FRUITS, FRUIT_META } from '../game/fruit';
 import { getQuestTitle, getWeaponLabel, t } from '../game/i18n';
-import { FoodChoice, takeItem } from '../game/petFood';
+import { Goods, takeItem } from '../game/petFood';
+import { WOOL_PRICE } from '../game/petWork';
 import { BossMaterialId, CookingRecipeId, CropId, DailyQuestKind, FishId, PlayerSave, RelicWeaponId, WeaponType } from '../game/types';
 import { TOWN_NPCS, WorldNpc } from '../game/village';
 import { PixelItemIcon, PixelItemKind, WeaponGlyph } from './CardArt';
@@ -81,11 +82,12 @@ export function TownModal({
     ...CROPS.map((id) => ({ food: { kind: 'crop' as const, id }, meta: CROP_META[id], qty: save.harvested[id] ?? 0 })),
     ...FRUITS.map((id) => ({ food: { kind: 'fruit' as const, id }, meta: FRUIT_META[id], qty: save.fruits?.[id] ?? 0 })),
     ...FISHES.map((id) => ({ food: { kind: 'fish' as const, id }, meta: FISH_META[id], qty: save.fishCaught[id] ?? 0 })),
+    { food: { kind: 'wool' as const, id: 'wool' as const }, meta: { name: 'Wool', sellPrice: WOOL_PRICE }, qty: save.wool ?? 0 },
   ].filter((g) => g.qty > 0);
   const good = goods.find((g) => g.food.id === picked) ?? goods[0] ?? null;
   const worth = goods.reduce((sum, g) => sum + g.qty * g.meta.sellPrice, 0);
 
-  const sell = (list: Array<{ food: FoodChoice; meta: { sellPrice: number }; qty: number }>) => {
+  const sell = (list: Array<{ food: Goods; meta: { sellPrice: number }; qty: number }>) => {
     let next = save;
     for (const g of list) next = { ...next, ...takeItem(next, g.food, g.qty), gold: next.gold + g.meta.sellPrice * g.qty };
     sfx.pickup();

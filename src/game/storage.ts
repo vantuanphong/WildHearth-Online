@@ -3,6 +3,7 @@ import { readStats } from './stats';
 import { createInitialSave, MAX_COMBO_SLOTS } from './data';
 import { TUTORIAL } from './tutorial';
 import { LanguageCode, PlayerSave } from './types';
+import { TROUGH_ROOM, readBox } from './petWork';
 import { TEAM_SIZE, TRAITS, pickActive, traitsFromUid } from './pets';
 
 const STORAGE_KEY = 'wildhearth_online_save_v1';
@@ -131,6 +132,10 @@ export function loadSave(): PlayerSave {
       hp,
       activePetUid,
       team,
+      workers: (Array.isArray(parsed.workers) ? parsed.workers : []).filter((uid) => pets.some((p) => p.uid === uid) && !team.includes(uid)),
+      farmBox: readBox(parsed.farmBox),
+      trough: Number.isFinite(parsed.trough) ? Math.max(0, Math.min(TROUGH_ROOM, Math.floor(parsed.trough as number))) : 0,
+      wool: Number.isFinite(parsed.wool) ? Math.max(0, Math.floor(parsed.wool as number)) : 0,
       activePreset,
       presets: [
         sanitizePreset(parsed.presets?.[0]),

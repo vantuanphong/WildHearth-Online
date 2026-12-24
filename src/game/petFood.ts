@@ -10,7 +10,11 @@ const CROP_BOND: Record<CropId, number> = { moon_berry: 25, gold_shroom: 35, emb
 export const getFoodBond = (food: FoodChoice): number =>
   food.kind === 'crop' ? CROP_BOND[food.id] : food.kind === 'fruit' ? FRUIT_META[food.id].bond : FISH_META[food.id].petXp;
 
-export function takeItem(save: PlayerSave, food: FoodChoice, qty: number): Partial<PlayerSave> {
+/** Anything the market buys. */
+export type Goods = FoodChoice | { kind: 'wool'; id: 'wool' };
+
+export function takeItem(save: PlayerSave, food: Goods, qty: number): Partial<PlayerSave> {
+  if (food.kind === 'wool') return { wool: (save.wool ?? 0) - qty };
   if (food.kind === 'crop') return { harvested: { ...save.harvested, [food.id]: (save.harvested[food.id] ?? 0) - qty } };
   if (food.kind === 'fruit') return { fruits: { ...readFruits(save.fruits), [food.id]: (save.fruits?.[food.id] ?? 0) - qty } };
   return { fishCaught: { ...save.fishCaught, [food.id]: (save.fishCaught[food.id] ?? 0) - qty } };

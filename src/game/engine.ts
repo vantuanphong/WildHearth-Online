@@ -98,6 +98,9 @@ import { Light, drawLighting, getDarkness, getSkyColor, getSun } from './lightin
 import { BUSH_PLANT, FRUIT_META, FRUIT_PLANTS, FruitPlant, TREE_PLANT, getFruitLook, isRipe, pickFruit } from './fruit';
 import { TUTORIAL, TutorialStep, getTutorialStep } from './tutorial';
 import { HOVER, MONSTER_HEIGHT, getMonsterImage, getStep, hasPoses, whiten } from './monsterArt';
+import { CHEST, FARM_SOLIDS, FarmScene, TROUGH } from './farmScene';
+import { TROUGH_ROOM, emptyChest, getGrowthHelp, listBox, runFarm } from './petWork';
+import { getThingName } from './things';
 import {
   TEAM_SIZE, TRAITS, getPetHp, getPetMaxHp, getTeam, getTraitEffect, hasGivenName, isPenFull, isResting, pickActive, rollTraits, strokePet, trainPet,
 } from './pets';
@@ -265,6 +268,8 @@ export class WildHearthEngine {
   private heroIdleTime = 0;
   private petEmote: null | { glyph: string; color: string; life: number; maxLife: number } = null;
   private petEmoteCooldown = 2.0;
+  private farm = new FarmScene();
+  private petStuck = 0;
   private petHurtAt = -9;
   private petActedAt = -9;
   /** Damage the pet's shield still takes for the hero. */
@@ -1121,7 +1126,7 @@ export class WildHearthEngine {
   /** Life indoors: walk about, use the furniture. Outside, only the clock and the crops go on. */
   private updateIndoors(dt: number, { room }: { room: Room }) {
     this.passTime(dt);
-    this.growCrops(dt * HOURS_PER_SECOND);
+    this.passFarmTime(dt * HOURS_PER_SECOND);
     this.fadeSpeech(dt);
     if (this.sleepFade > 0) this.sleepFade = Math.max(0, this.sleepFade - dt * 0.62);
     if (this.doorFade > 0) this.doorFade = Math.max(0, this.doorFade - dt * 3.2);
@@ -1246,6 +1251,14 @@ export class WildHearthEngine {
       this.talkTo(npc);
       return;
     }
+    if (this.isBy(CHEST)) {
+      this.openChest();
+      return;
+    }
+    if (this.isBy(TROUGH)) {
+      this.callbacks.onOpenModal('pets', 'farm');
+      return;
+    }
     const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
     let bestPlotIdx = -1;
     let bestD = 58;
@@ -1270,24 +1283,43 @@ export class WildHearthEngine {
       this.pick(plant);
       return;
     }
-    const pet = this.getPetToStroke();
-    if (pet) {
-      const gain = strokePet(pet, this.save.dayCount);
-      this.petEmote = { glyph: '♥', color: '#FF7AA8', life: 1.6, maxLife: 1.6 };
+    const dear = this.getPetToStroke();
+    if (dear) {
+      const gain = strokePet(dear.pet, this.save.dayCount);
+      if (dear.pet === this.getActivePet()) this.petEmote = { glyph: '♥', color: '#FF7AA8', life: 1.6, maxLife: 1.6 };
       this.petEmoteCooldown = 5;
       sfx.emote();
-      this.spawnText(this.petX, this.petY - 40, this.tr(`Bond +${gain}`, `Thân thiết +${gain}`), '#FF9EC6');
+      this.spawnParticle(dear.x, dear.y - 26, 0, -30, '#FF7DA8', 7, 0.75, 'heart');
+      this.spawnText(dear.x, dear.y - 40, this.tr(`Bond +${gain}`, `Thân thiết +${gain}`), '#FF9EC6');
       this.callbacks.onSaveChange({ ...this.save });
       return;
     }
     this.showToast(this.tr('Nothing to do here', 'Ở đây không có gì để làm'), 'info');
   }
 
-  /** The pet at the hero's side, when it has not been stroked today and nothing is hunting them. */
-  private getPetToStroke(): CaughtPet | null {
-    const pet = this.getActivePet();
-    if (!pet || this.indoors || pet.strokedDay === this.save.dayCount || this.heroIdleTime < 0.5) return null;
-    return Math.hypot(this.petX - this.px, this.petY - this.py) < 70 && !this.getPrey(260).length ? pet : null;
+  private isBy(spot: { x: number; y: number }): boolean {
+    return Math.hypot(spot.x - this.px, spot.y - this.py) < 46;
+  }
+
+  private openChest() {
+    const found = listBox(this.save.farmBox);
+    if (!found.length) {
+      this.showToast(this.tr('The chest is empty. Pets at work on the farm fill it.', 'Rương trống. Cho pet làm việc ở nông trại thì sẽ có đồ.'), 'info');
+      return;
+    }
+    this.save = emptyChest(this.save);
+    sfx.catchSuccess();
+    this.showToast(found.map(({ id, qty }) => `+${qty} ${getThingName(id, this.save.language ?? 'en')}`).join(', '), 'gold');
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  /** A pet within reach that has not been stroked today, while nothing is hunting them. */
+  private getPetToStroke(): { pet: CaughtPet; x: number; y: number } | null {
+    if (this.indoors || this.heroIdleTime < 0.5 || this.getPrey(260).length) return null;
+    const active = this.getActivePet();
+    const beside = active && Math.hypot(this.petX - this.px, this.petY - this.py) < 70 ? { pet: active, x: this.petX, y: this.petY } : null;
+    return [beside, this.farm.getNear(this.save, this.px, this.py)].find((s) => s && s.pet.strokedDay !== this.save.dayCount) ?? null;
   }
 
   /** Moves the guide on, if this is the step it is waiting for. */
@@ -1683,7 +1715,11 @@ export class WildHearthEngine {
   }
 
   private advanceToNextDay(fromSleep: boolean) {
-    if (fromSleep) this.growCrops(24 + getHour(WAKE_AT) - getHour(this.save.timeOfDay));
+    if (fromSleep) {
+      const bed = getHour(this.save.timeOfDay);
+      const rest = 24 + getHour(WAKE_AT) - bed;
+      for (let h = 0; h < rest; h += 1) this.passFarmTime(Math.min(1, rest - h), bed + h);
+    }
     this.save.dayCount += 1;
     this.save.timeOfDay = fromSleep ? WAKE_AT : 0;
     this.dueWeather = this.getDueWeather();
@@ -4227,6 +4263,7 @@ export class WildHearthEngine {
     // Circle colliders: fountain, well, tree trunks
     pushCircle(372, 366, 36);
     pushCircle(558, 752, 24);
+    for (const [fx, fy, fr] of FARM_SOLIDS) pushCircle(fx, fy, fr);
     for (const t of TREES) {
       pushCircle(t.x, t.y + 4, 13);
     }
@@ -4920,7 +4957,7 @@ export class WildHearthEngine {
       if (move.x !== 0 || move.y !== 0) this.pFacing = Math.atan2(move.y, move.x);
     }
 
-    this.growCrops(dt * HOURS_PER_SECOND);
+    this.passFarmTime(dt * HOURS_PER_SECOND);
     const dayPhase = getDayPhase(this.save.timeOfDay);
     const weatherMeta = WEATHER_META[this.save.weather];
 
@@ -5010,10 +5047,30 @@ export class WildHearthEngine {
     this.tickSaveAndHud(dt);
   }
 
+  /** Crops grow and the pets on the farm work. Without `hour` it is now, and what they finish shows. */
+  private passFarmTime(hours: number, hour?: number) {
+    const now = hour === undefined ? getHour(this.save.timeOfDay) : hour >= 28 ? hour - 24 : hour;
+    this.growCrops(hours, now);
+    const done = runFarm(this.save, hours, now);
+    if (hour !== undefined) return;
+    this.farm.update(hours / HOURS_PER_SECOND, this.save, now);
+    if (this.indoors) return;
+    for (const round of done) {
+      if (round.pet.species === 'wisp') continue;
+      const at = this.farm.cheer(round);
+      if (!at || Math.hypot(at.x - this.px, at.y - this.py) > 420) continue;
+      if (round.pet.species === 'slime') {
+        for (let i = 0; i < 8; i += 1) this.spawnParticle(at.x + (Math.random() - 0.5) * 34, at.y - 22, (Math.random() - 0.5) * 20, 50, '#7EC4FF', 4, 0.4, 'circle');
+      } else if (round.got === 'dust') {
+        this.spawnParticle(at.x - 16, at.y - 10, -30, -50, '#C78BFF', 5, 0.5, 'star', { glow: true });
+      } else for (let i = 0; i < 5; i += 1) this.spawnParticle(at.x, at.y - 8, (Math.random() - 0.5) * 60, -30 - Math.random() * 30, '#FFE7A3', 4, 0.45, 'star');
+    }
+  }
+
   /** Crops grow faster when watered, in kind weather and by day. */
-  private growCrops(hours: number) {
+  private growCrops(hours: number, hour: number) {
     // Over a usual day weather and light come to about 1.18, so growHours holds on average
-    const rate = WEATHER_META[this.save.weather].cropMul * getDayPhase(this.save.timeOfDay).cropMul / 1.18;
+    const rate = WEATHER_META[this.save.weather].cropMul * getDayPhase(this.save.timeOfDay).cropMul / 1.18 * getGrowthHelp(this.save, hour);
     const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
     for (const plot of this.save.plots.slice(0, unlockedPlots)) {
       if (!plot.cropId || plot.progress >= 1) continue;
@@ -5074,12 +5131,20 @@ export class WildHearthEngine {
       const speed = d > 180 ? 290 : 175;
       const nx = this.petX + ((targetX - this.petX) / d) * speed * dt;
       const ny = this.petY + ((targetY - this.petY) / d) * speed * dt;
-      const resolved = this.resolveWorldCollisions(nx, ny, 13, true);
+      const resolved = this.resolveWorldCollisions(nx, ny, 13, false);
       // Keeps a lively pace without its feet turning into a blur
       this.petWalked += Math.min(speed * dt, 90 * dt);
       this.petWalkedAt = this.elapsed;
+      // Held up by a fence or a wall: it finds its own way round and turns up at the hero's side
+      const gained = Math.hypot(resolved.x - this.petX, resolved.y - this.petY);
+      this.petStuck = d > 80 && gained < speed * dt * 0.5 ? this.petStuck + dt : 0;
       this.petX = resolved.x;
       this.petY = resolved.y;
+      if (this.petStuck > 1 || d > 700) {
+        this.petStuck = 0;
+        this.petX = this.px;
+        this.petY = this.py + 6;
+      }
       this.petBob += dt * 9;
     }
 
@@ -5685,6 +5750,10 @@ export class WildHearthEngine {
       hint = this.tr('Go inside', 'Vào nhà');
     } else if (npc) {
       hint = `${npc.name}, ${this.tr(npc.role[0], npc.role[1])}`;
+    } else if (!this.indoors && this.isBy(CHEST)) {
+      hint = this.tr('Farm chest', 'Rương nông trại');
+    } else if (!this.indoors && this.isBy(TROUGH)) {
+      hint = this.tr(`Feeding trough (${this.save.trough ?? 0}/${TROUGH_ROOM})`, `Máng ăn (${this.save.trough ?? 0}/${TROUGH_ROOM})`);
     } else if (this.indoors) {
       const { room } = this.indoors;
       const piece = getFurnitureNear(room, this.px, this.py);
@@ -5723,7 +5792,7 @@ export class WildHearthEngine {
     const ripe = hint || this.indoors ? null : this.getRipePlant();
     if (ripe) hint = this.tr(`Pick ${FRUIT_META[ripe.fruit].name}`, `Hái ${localize(FRUIT_META[ripe.fruit].name, 'vi')}`);
     const dear = hint ? null : this.getPetToStroke();
-    if (dear) hint = this.tr(`Stroke ${dear.nickname}`, `Vuốt ve ${dear.nickname}`);
+    if (dear) hint = this.tr(`Stroke ${dear.pet.nickname}`, `Vuốt ve ${dear.pet.nickname}`);
 
     const curZone = this.getZone();
     const curLang = this.save.language ?? 'en';
@@ -6362,6 +6431,7 @@ export class WildHearthEngine {
         },
       });
     }
+    renderList.push(...this.farm.getItems(ctx, this.save, getHour(this.save.timeOfDay), this.elapsed, snow, isVisible));
     // Charming cobblestone farm well near plots
     if (wellSprite && isVisible(558, 760)) {
       renderList.push({

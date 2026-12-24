@@ -322,6 +322,12 @@ h2, h3, h4 { font-weight: 400; }
 .pet-tag-right { right: 6px; left: auto; }
 .pet-head { padding-right: 46px; }
 @media (min-width: 768px) and (min-height: 481px) { .pet-head { padding-right: 0; } }
+.things { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-weight: 700; }
+.things li { display: inline-flex; align-items: center; gap: 4px; }
+.things .item-art, .things svg { width: 32px; height: 32px; }
+.pet-stars { display: inline-flex; gap: 3px; }
+.pet-stars i { width: 9px; height: 9px; border: 2px solid #2A170C; background: #C9AE80; transform: rotate(45deg); }
+.pet-stars i.on { background: #F0A045; }
 .pet-empty { min-height: 140px; padding: 8px; border: 3px dashed #8A6238; color: #DDBE8C; }
 .pet-empty:hover { border-color: #DDBE8C; color: #FFF1D0; }
 .pet-bar { display: grid; grid-template-columns: 92px 1fr 68px; align-items: center; gap: 8px; font-size: 14px; }

@@ -84,6 +84,7 @@ const VI: Record<string, string> = {
   // Home
   'Cozy Cottage': 'Nhà Tranh', 'Timber Lodge': 'Nhà Gỗ', 'Blossom Manor': 'Nhà Vườn', 'Hearth Keep': 'Dinh Thự',
   'Humble hearth & garden': 'Nhà nhỏ với mảnh vườn',
+  Wool: 'Cuộn len',
   '+28 Max HP · +2 farm plots': '+28 máu tối đa, thêm 2 ô đất',
   '+56 Max HP · +4 farm plots': '+56 máu tối đa, thêm 4 ô đất',
   '+84 Max HP · +6 farm plots': '+84 máu tối đa, thêm 6 ô đất',

@@ -1,0 +1,15 @@
+import { localize } from './content';
+import { BOSS_MATERIAL_META, CROP_META, FISH_META } from './data';
+import { FRUIT_META } from './fruit';
+import { t } from './i18n';
+import { BossMaterialId, CropId, FishId, FruitId, LanguageCode } from './types';
+
+/** The name of anything that can end up in the farm chest or a pet's bowl. */
+export function getThingName(id: string, lang: LanguageCode): string {
+  if (id === 'dust') return t(lang, 'dust', 'bụi');
+  if (id === 'heart_orb') return t(lang, 'Heart Orb', 'Cầu Tim');
+  if (id === 'wool') return t(lang, 'wool', 'cuộn len');
+  const core = BOSS_MATERIAL_META[id as BossMaterialId];
+  if (core) return t(lang, core.name, core.nameVi);
+  return localize((CROP_META[id as CropId] ?? FRUIT_META[id as FruitId] ?? FISH_META[id as FishId]).name, lang);
+}

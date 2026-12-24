@@ -19,6 +19,8 @@ interface TraitMeta {
   gold?: number;
   price?: number;
   meals?: number;
+  work?: number;
+  hunger?: number;
 }
 
 export const TRAITS: Record<PetTrait, TraitMeta> = {
@@ -30,6 +32,8 @@ export const TRAITS: Record<PetTrait, TraitMeta> = {
   glutton: { name: ['Big eater', 'Háu ăn'], effect: ['Eats one more meal a day', 'Mỗi ngày ăn thêm được 1 bữa'], meals: 1 },
   lucky: { name: ['Lucky', 'May mắn'], effect: ['Monsters drop 15% more gold while it is out', 'Quái rơi thêm 15% vàng khi nó ra trận'], gold: 1.15 },
   handsome: { name: ['Handsome', 'Đẹp mã'], effect: ['Sells for 60% more', 'Bán được giá hơn 60%'], price: 1.6 },
+  diligent: { name: ['Diligent', 'Chăm chỉ'], effect: ['Works 35% faster on the farm', 'Làm việc ở nông trại nhanh hơn 35%'], work: 1.35 },
+  lazy: { name: ['Lazy', 'Lười'], effect: ['Works 25% slower, eats half as much', 'Làm việc chậm hơn 25%, ăn ít đi một nửa'], work: 0.75, hunger: 0.5 },
 };
 const TRAIT_IDS = Object.keys(TRAITS) as PetTrait[];
 
@@ -42,9 +46,11 @@ export function rollTraits(random: () => number = Math.random): PetTrait[] {
   const pool = [...TRAIT_IDS];
   const take = () => pool.splice(Math.floor(random() * pool.length), 1)[0];
   const first = take();
-  // Nobody is both fierce and timid
+  // Nobody is both fierce and timid, or diligent and lazy
   if (first === 'fierce') pool.splice(pool.indexOf('timid'), 1);
   if (first === 'timid') pool.splice(pool.indexOf('fierce'), 1);
+  if (first === 'diligent') pool.splice(pool.indexOf('lazy'), 1);
+  if (first === 'lazy') pool.splice(pool.indexOf('diligent'), 1);
   return random() < 0.4 ? [first, take()] : [first];
 }
 
@@ -58,7 +64,7 @@ export function traitsFromUid(uid: string): PetTrait[] {
   });
 }
 
-type Multiplier = 'damage' | 'health' | 'hurt' | 'xp' | 'bond' | 'gold' | 'price';
+type Multiplier = 'damage' | 'health' | 'hurt' | 'xp' | 'bond' | 'gold' | 'price' | 'work' | 'hunger';
 export const getTraitEffect = (pet: CaughtPet, kind: Multiplier): number =>
   (pet.traits ?? []).reduce((total, id) => total * (TRAITS[id][kind] ?? 1), 1);
 
@@ -139,7 +145,7 @@ export function pickActive(save: PlayerSave): string | null {
 export function joinTeam(save: PlayerSave, uid: string, instead?: string): PlayerSave {
   const team = getTeam(save).map((p) => p.uid);
   if (team.includes(uid) || (team.length >= TEAM_SIZE && !instead)) return save;
-  const next = { ...save, team: instead ? team.map((id) => (id === instead ? uid : id)) : [...team, uid] };
+  const next = { ...save, workers: (save.workers ?? []).filter((id) => id !== uid), team: instead ? team.map((id) => (id === instead ? uid : id)) : [...team, uid] };
   return { ...next, activePetUid: pickActive(next) };
 }
 
@@ -150,8 +156,8 @@ export function leaveTeam(save: PlayerSave, uid: string): PlayerSave {
   return { ...next, activePetUid: pickActive(next) };
 }
 
-/** Locked pets and the team never leave. The team always has someone in it, so neither does the last pet. */
-export const canPart = (save: PlayerSave, pet: CaughtPet): boolean => !pet.locked && !(save.team ?? []).includes(pet.uid);
+/** Locked pets, farm hands and the team never leave. The team always has someone in it, so neither does the last pet. */
+export const canPart = (save: PlayerSave, pet: CaughtPet): boolean => !pet.locked && !(save.team ?? []).includes(pet.uid) && !(save.workers ?? []).includes(pet.uid);
 
 export function getPetPrice(pet: CaughtPet): number {
   const { petBonusDmg, petBonusHp } = MONSTER_META[pet.species];

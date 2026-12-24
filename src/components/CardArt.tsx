@@ -21,6 +21,9 @@ export type PixelItemKind =
   | 'coral_bream'
   | 'card_pack'
   | BossMaterialId
+  | 'wool'
+  | 'orb_silver'
+  | 'orb_gold'
   | CookingRecipeId
   | `seed_${CropId}`
   | `weather_${WeatherType}`;

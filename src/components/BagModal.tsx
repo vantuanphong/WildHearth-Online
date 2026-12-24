@@ -4,16 +4,17 @@ import { localize } from '../game/content';
 import { BOSS_MATERIAL_META, COOKING_RECIPES, CROP_META, FISH_META, RELIC_WEAPONS } from '../game/data';
 import { FRUITS, FRUIT_META } from '../game/fruit';
 import { t } from '../game/i18n';
-import { FoodChoice, takeItem } from '../game/petFood';
+import { Goods, takeItem } from '../game/petFood';
+import { WOOL_PRICE } from '../game/petWork';
 import { feedPet, getMealsLeft } from '../game/pets';
 import { BossMaterialId, CropId, FishId, PlayerSave, RelicWeaponId } from '../game/types';
 import { PixelItemIcon, PixelItemKind } from './CardArt';
 import { Shelf } from './Counter';
 import { Detail, Panel, Price, useNotice } from './Panel';
 
-type Group = 'gear' | 'crops' | 'fruit' | 'fish' | 'seeds' | 'cores';
+type Group = 'gear' | 'crops' | 'fruit' | 'fish' | 'wool' | 'seeds' | 'cores';
 type Pocket = 'all' | 'use' | 'food' | 'farm';
-const POCKET: Record<Group, Pocket> = { gear: 'use', cores: 'use', crops: 'food', fruit: 'food', fish: 'food', seeds: 'farm' };
+const POCKET: Record<Group, Pocket> = { gear: 'use', cores: 'use', crops: 'food', fruit: 'food', fish: 'food', wool: 'farm', seeds: 'farm' };
 
 interface Item {
   id: string;
@@ -23,7 +24,7 @@ interface Item {
   icon: PixelItemKind;
   /** What it is for, one line each. */
   notes: string[];
-  food?: FoodChoice;
+  goods?: Goods;
   price?: number;
   cooks?: boolean;
 }
@@ -51,10 +52,10 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
 
   const usedIn = (id: string) =>
     COOKING_RECIPES.filter((r) => id in r.crops || id in r.fish).map((r) => loc(r.name));
-  const goods = (food: FoodChoice, group: Group, name: string, qty: number, price: number): Item => {
+  const goods = (food: Goods, group: Group, name: string, qty: number, price: number): Item => {
     const dishes = usedIn(food.id);
     return {
-      id: food.id, group, name: loc(name), qty, price, food, cooks: dishes.length > 0,
+      id: food.id, group, name: loc(name), qty, price, goods: food, cooks: dishes.length > 0,
       icon: food.id,
       notes: dishes.length ? [tr(`Cooks into ${dishes.join(', ')}`, `Nấu được ${dishes.join(', ')}`)] : [],
     };
@@ -72,6 +73,7 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
     ...(Object.keys(CROP_META) as CropId[]).map((id) => goods({ kind: 'crop', id }, 'crops', CROP_META[id].name, save.harvested[id] ?? 0, CROP_META[id].sellPrice)),
     ...FRUITS.map((id) => goods({ kind: 'fruit', id }, 'fruit', FRUIT_META[id].name, save.fruits?.[id] ?? 0, FRUIT_META[id].sellPrice)),
     ...(Object.keys(FISH_META) as FishId[]).map((id) => goods({ kind: 'fish', id }, 'fish', FISH_META[id].name, save.fishCaught[id] ?? 0, FISH_META[id].sellPrice)),
+    { ...goods({ kind: 'wool', id: 'wool' }, 'wool', 'Wool', save.wool ?? 0, WOOL_PRICE), notes: [tr('From the sheep working on your farm', 'Do cừu làm việc ở nông trại cho')] },
     ...(Object.keys(CROP_META) as CropId[]).map((id): Item => ({
       id: `seed_${id}`, group: 'seeds', name: tr(`${CROP_META[id].name} seeds`, `Hạt ${loc(CROP_META[id].name)}`), qty: save.seeds[id] ?? 0,
       icon: `seed_${id}`,
@@ -98,14 +100,14 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
   const item = visible.find((i) => i.id === picked) ?? visible[0] ?? null;
 
   const sell = (i: Item, qty: number) => {
-    if (!i.food || !i.price) return;
+    if (!i.goods || !i.price) return;
     sfx.pickup();
-    onUpdate({ ...save, ...takeItem(save, i.food, qty), gold: save.gold + i.price * qty });
+    onUpdate({ ...save, ...takeItem(save, i.goods, qty), gold: save.gold + i.price * qty });
     flash(tr(`+${i.price * qty} gold`, `+${i.price * qty} vàng`));
   };
   const feed = (i: Item) => {
-    if (!i.food || !pet) return;
-    const fed = feedPet(save, pet, i.food);
+    if (!i.goods || i.goods.kind === 'wool' || !pet) return;
+    const fed = feedPet(save, pet, i.goods);
     if (!fed.gain) return;
     sfx.catchSuccess();
     onUpdate(fed.save);
@@ -121,7 +123,7 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
         { id: 'all', label: tr('All', 'Tất cả') },
         { id: 'use', label: tr('Gear', 'Đồ dùng') },
         { id: 'food', label: tr('Food', 'Đồ ăn') },
-        { id: 'farm', label: tr('Seeds', 'Hạt giống') },
+        { id: 'farm', label: tr('Farm', 'Nông trại') },
       ]}
       tab={pocket}
       onTab={(next) => {
@@ -167,7 +169,7 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
                     {hp >= maxHp ? tr('Health is full', 'Máu đang đầy') : tr(`Drink (${hp}/${maxHp})`, `Uống (${hp}/${maxHp})`)}
                   </button>
                 )}
-                {item.food && pet && (
+                {item.goods && item.goods.kind !== 'wool' && pet && (
                   <button type="button" className="btn btn-main" disabled={getMealsLeft(pet, save.dayCount) <= 0} onClick={() => feed(item)}>
                     {getMealsLeft(pet, save.dayCount) > 0 ? tr(`Feed ${pet.nickname}`, `Cho ${pet.nickname} ăn`) : tr(`${pet.nickname} is full for today`, `${pet.nickname} no rồi`)}
                   </button>

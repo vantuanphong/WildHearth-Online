@@ -66,7 +66,7 @@ export interface ComboCard {
 
 export type MonsterSpecies = 'slime' | 'mushroom' | 'fox' | 'sheep' | 'golem' | 'bat' | 'wisp';
 
-export type PetTrait = 'fierce' | 'sturdy' | 'timid' | 'bright' | 'cuddly' | 'glutton' | 'lucky' | 'handsome';
+export type PetTrait = 'fierce' | 'sturdy' | 'timid' | 'bright' | 'cuddly' | 'glutton' | 'lucky' | 'handsome' | 'diligent' | 'lazy';
 
 export interface CaughtPet {
   uid: string;
@@ -84,6 +84,10 @@ export interface CaughtPet {
   meals?: number;
   mealDay?: number;
   strokedDay?: number;
+  /** 0..100, how full it is while it works on the farm. */
+  belly?: number;
+  /** Part of the current round of work already done. */
+  workDone?: number;
   bonusDmg: number;
   bonusHp: number;
   evolutionStage?: 0 | 1 | 2;
@@ -97,6 +101,16 @@ export type CropId = 'moon_berry' | 'gold_shroom' | 'ember_flower' | 'moss_fruit
 export type WeatherType = 'sunny' | 'rain' | 'autumn' | 'snow' | 'fog';
 
 export type FishId = 'golden_carp' | 'koi_flower' | 'moon_fish' | 'forest_eel' | 'frost_koi' | 'coral_bream';
+
+/** What the farm hands put aside until the player opens the chest. */
+export interface FarmBox {
+  crops: Partial<Record<CropId, number>>;
+  fruits: Partial<Record<FruitId, number>>;
+  cores: Partial<Record<BossMaterialId, number>>;
+  wool: number;
+  dust: number;
+  orbs: number;
+}
 
 export type FoodId = CropId | FruitId | FishId;
 
@@ -161,6 +175,12 @@ export interface PlayerSave {
   team?: string[];
   /** The one that is out; null while the whole team rests. */
   activePetUid: string | null;
+  /** Pets living and working on the farm. */
+  workers?: string[];
+  farmBox?: FarmBox;
+  /** Meals left in the feeding trough. */
+  trough?: number;
+  wool?: number;
   seeds: Record<CropId, number>;
   harvested: Record<CropId, number>;
   /** Picked from wild bushes and trees. */
