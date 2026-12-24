@@ -18,6 +18,10 @@ const coat = (to: string): SpriteTint[] => [{ hue: [8, 48], sat: 0.42, light: [0
 const cap = (to: string): SpriteTint[] => [{ hue: [340, 22], sat: 0.35, light: [0.15, 0.72], y: [0, 0.65], to }];
 const wool = (to: string): SpriteTint[] => [{ hue: [180, 250], sat: 0.08, light: [0.55, 0.985], y: [0, 1], to }];
 
+const pelt = (to: string): SpriteTint[] => [{ hue: [8, 32], sat: 0.38, light: [0.14, 0.6], y: [0, 1], to }];
+/** The cream coat; horns and hooves keep their brown. */
+const fleece = (to: string): SpriteTint[] => [{ hue: [28, 66], sat: 0.1, light: [0.62, 0.99], y: [0, 1], to }];
+
 const TINTS: Record<string, SpriteTint[]> = {
   'ember-golem': golem('#6B4A48', '#E8602A'),
   'frost-golem': golem('#7FA3C2', '#BFE9F8'),
@@ -49,6 +53,15 @@ const TINTS: Record<string, SpriteTint[]> = {
   'evo2-fox': coat('#B9A2F2'),
   'evo1-sheep': wool('#8FE3EE'),
   'evo2-sheep': wool('#A6EBB4'),
+  'frost-goat': fleece('#BFDDF2'),
+  'rare2-otter': pelt('#C8A27E'),
+  'rare3-otter': pelt('#5A5FA8'),
+  'evo1-otter': pelt('#4F8A9A'),
+  'evo2-otter': pelt('#B8842E'),
+  'rare2-goat': fleece('#F2C0B4'),
+  'rare3-goat': fleece('#F0CE6A'),
+  'evo1-goat': fleece('#B4DCC0'),
+  'evo2-goat': fleece('#C9B8F0'),
   'evo1-golem': golem('#7C8FA8', '#46C8E8'),
   'evo2-golem': golem('#8C7A5E', '#F0B838'),
 };
@@ -115,7 +128,7 @@ export function getMonsterImage(species: MonsterSpecies, look?: { variant?: Vari
   const find = (look?.rarity ?? 0) >= 2 ? (`rare${look?.rarity}` as Look) : undefined;
   if (species === 'bat') return getBat(find ?? grown ?? look?.variant ?? 'ember', [0, 1, 2, 1][Math.floor(time * 11) % 4]);
   if (species === 'wisp') return getWisp(find ?? grown ?? look?.variant ?? 'frost', Math.floor(time * 7) % 3);
-  const pose = look?.pose === 'Raise' && species !== 'golem' ? 'Windup' : look?.pose;
+  const pose = look?.pose === 'Raise' && species !== 'golem' && species !== 'hawk' ? 'Windup' : look?.pose;
   // Without a drawing of its own, a pose falls back to the standing picture
   const posed = pose ? getLoadedSprite(`${species}${pose}` as LoadedPoseKey) : null;
   const sprite = posed ?? getLoadedSprite(species as LoadedSpriteKey);
@@ -133,26 +146,26 @@ export function getMonsterImage(species: MonsterSpecies, look?: { variant?: Vari
 const STEPS: MonsterPose[] = ['Step1', 'Step2', 'Step3', 'Step4'];
 
 /** Species drawn walking; the others hop along on their single picture. */
-export const hasPoses = (species: MonsterSpecies): boolean => species === 'golem' || species === 'fox' || species === 'mushroom' || species === 'sheep';
+export const hasPoses = (species: MonsterSpecies): boolean => species === 'golem' || species === 'fox' || species === 'mushroom' || species === 'sheep' || species === 'otter' || species === 'goat' || species === 'hawk';
 
 /** Which leg is forward after walking this far. */
 export const getStep = (walked: number): MonsterPose => STEPS[Math.floor(walked / 9) % 4];
 
 /** Height on screen of the standing picture, in world units. */
 export const MONSTER_HEIGHT: Record<MonsterSpecies, number> = {
-  slime: 44, mushroom: 45, fox: 50, sheep: 48, golem: 62, bat: 46, wisp: 52,
+  slime: 44, mushroom: 45, fox: 50, sheep: 48, golem: 62, bat: 46, wisp: 52, otter: 48, goat: 56, hawk: 74,
 };
 
 /** Half the width of the body where a rope goes round it, as a part of the height. */
 export const GIRTH: Record<MonsterSpecies, number> = {
-  slime: 0.47, mushroom: 0.32, fox: 0.34, sheep: 0.42, golem: 0.4, bat: 0.2, wisp: 0.26,
+  slime: 0.47, mushroom: 0.32, fox: 0.34, sheep: 0.42, golem: 0.4, bat: 0.2, wisp: 0.26, otter: 0.24, goat: 0.34, hawk: 0.3,
 };
 
 /** How high up its two turns lie, where the usual place would cover the face. */
 export const ROPE_AT: Partial<Record<MonsterSpecies, [number, number]>> = { mushroom: [0.12, 0.24], fox: [0.19, 0.31], wisp: [0.1, 0.22] };
 
 /** Off the ground: flyers bob higher and their shadow stays below. */
-export const HOVER: Partial<Record<MonsterSpecies, number>> = { bat: 20, wisp: 10 };
+export const HOVER: Partial<Record<MonsterSpecies, number>> = { bat: 20, wisp: 10, hawk: 24 };
 
 const white = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
 

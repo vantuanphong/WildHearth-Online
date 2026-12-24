@@ -50,6 +50,9 @@ export type LoadedSpriteKey =
   | 'mushroom'
   | 'golem'
   | 'sheep'
+  | 'otter'
+  | 'goat'
+  | 'hawk'
   | 'bush'
   | 'well'
   | 'bench'
@@ -62,7 +65,7 @@ export type LoadedSpriteKey =
 
 /** Drawn poses of a monster, cut by tools/cut_poses.py. Same scale as its standing picture. Not every species has them all. */
 export type MonsterPose = 'Step1' | 'Step2' | 'Step3' | 'Step4' | 'Windup' | 'Raise' | 'Slam' | 'Hurt';
-export type LoadedPoseKey = `${'golem' | 'fox' | 'mushroom' | 'sheep' | 'slime'}${MonsterPose}`;
+export type LoadedPoseKey = `${'golem' | 'fox' | 'mushroom' | 'sheep' | 'slime' | 'otter' | 'goat' | 'hawk'}${MonsterPose}`;
 
 export type LoadedTileKey =
   | 'meadowTile'

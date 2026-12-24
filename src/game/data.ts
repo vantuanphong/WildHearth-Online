@@ -6,6 +6,7 @@ import {
   CardElement,
   CardRole,
   CardTier,
+  CaughtPet,
   ComboCard,
   CookingRecipeId,
   CropId,
@@ -14,6 +15,7 @@ import {
   FishId,
   MonsterSpecies,
   PassiveSkillId,
+  PetSpecies,
   PlayerSave,
   RelicWeaponId,
   WeatherType,
@@ -721,6 +723,27 @@ export const MONSTER_META: Record<
     hp: 82, dmg: 17, speed: 54, radius: 17, xp: 44, gold: 26,
     seed: 'moon_berry', petBonusDmg: 12, petBonusHp: 16, color: '#86D3F5',
   },
+  otter: {
+    name: 'River Otter',
+    role: 'Stone Skipper',
+    ability: 'Skips stones at monsters and swims with you on its back.',
+    hp: 80, dmg: 13, speed: 86, radius: 17, xp: 34, gold: 21,
+    seed: 'moon_berry', petBonusDmg: 8, petBonusHp: 16, color: '#A8683C',
+  },
+  goat: {
+    name: 'Mountain Goat',
+    role: 'Cliff Climber',
+    ability: 'Butts monsters away and climbs cliffs with you on its back.',
+    hp: 118, dmg: 18, speed: 74, radius: 20, xp: 46, gold: 29,
+    seed: 'moss_fruit', petBonusDmg: 10, petBonusHp: 24, color: '#E6D8B4',
+  },
+  hawk: {
+    name: 'Storm Hawk',
+    role: '',
+    ability: '',
+    hp: 120, dmg: 20, speed: 96, radius: 34, xp: 70, gold: 44,
+    seed: 'ember_flower', petBonusDmg: 0, petBonusHp: 0, color: '#5C86A0',
+  },
 };
 
 /** `growHours` is in hours of the game day, for a crop that is kept watered. */
@@ -843,9 +866,9 @@ export function createInitialSave(): PlayerSave {
   preset2[1] = starter5.uid;
   preset2[2] = starter1.uid;
 
-  const starterPet = {
+  const starterPet: CaughtPet = {
     uid: createUid('pet'),
-    species: 'slime' as MonsterSpecies,
+    species: 'slime',
     nickname: 'Sprout Slime',
     level: 1,
     bond: 20,
@@ -920,7 +943,7 @@ export const HERO_TINTS: Array<{ id: string; label: string; color: string }> = [
   { id: '#FF8562', label: 'Hearth Ember', color: '#FF8562' },
 ];
 
-export const MONSTER_HABITATS: Record<MonsterSpecies, string> = {
+export const MONSTER_HABITATS: Record<PetSpecies, string> = {
   slime: 'Meadow edge of Hunting Woods (common)',
   mushroom: 'Beneath tall pines in mid-woods',
   fox: 'Eastern ridge & dusk prowls (ranged)',
@@ -928,6 +951,8 @@ export const MONSTER_HABITATS: Record<MonsterSpecies, string> = {
   golem: 'Deep woods, cavern & Boss arenas',
   bat: 'Both caves, up near the ceiling',
   wisp: 'Frost Cavern, around the crystals',
+  otter: 'Banks of the northern river',
+  goat: 'Slopes of Storm Mountain',
 };
 
 export interface WeatherMetaEntry {
@@ -1049,7 +1074,7 @@ export const PET_EVOLUTION_REQUIREMENTS: Record<1 | 2, PetEvolutionTier> = {
 };
 
 export const PET_EVOLVED_META: Record<
-  MonsterSpecies,
+  PetSpecies,
   { titles: [string, string, string]; titlesVi: [string, string, string]; skills: [string, string, string]; skillsVi: [string, string, string] }
 > = {
   slime: {
@@ -1093,6 +1118,18 @@ export const PET_EVOLVED_META: Record<
     titlesVi: ['Đốm Linh', 'Đốm Đèn Lồng', 'Ánh Sao'],
     skills: ['Throws a slowing orb', 'Two orbs', 'Three piercing orbs'],
     skillsVi: ['Ném cầu làm chậm', 'Ném hai cầu', 'Ném ba cầu xuyên quái'],
+  },
+  otter: {
+    titles: ['River Otter', 'Rapids Otter', 'Otter of the Falls'],
+    titlesVi: ['Rái Cá Sông', 'Rái Cá Ghềnh', 'Rái Cá Thác Lớn'],
+    skills: ['Throws a stone that skips to a second monster', 'The stone skips to three', 'The stone skips to five'],
+    skillsVi: ['Ném đá nảy sang con thứ hai', 'Đá nảy qua ba con', 'Đá nảy qua năm con'],
+  },
+  goat: {
+    titles: ['Mountain Goat', 'Crag Goat', 'Lord of the Peaks'],
+    titlesVi: ['Dê Núi', 'Dê Vách Đá', 'Chúa Đỉnh Núi'],
+    skills: ['Butts a monster far away', 'Butts harder and dazes', 'Bowls over everything near'],
+    skillsVi: ['Húc quái văng xa', 'Húc mạnh hơn, làm choáng', 'Húc văng cả đám xung quanh'],
   },
 };
 

@@ -17,7 +17,7 @@ import {
   JOBS, TROUGH_ROOM, emptyChest, fillTrough, getBelly, getMealsIn, getStars, getWorkRoom, getWorkers, listBox, setWorking,
 } from '../game/petWork';
 import { getThingName } from '../game/things';
-import { CaughtPet, CropId, FishId, MonsterSpecies, PlayerSave } from '../game/types';
+import { CaughtPet, CropId, FishId, PetSpecies, PlayerSave } from '../game/types';
 import { TOWN_NPCS } from '../game/village';
 import { PixelItemIcon } from './CardArt';
 import { Keeper } from './Counter';
@@ -41,7 +41,7 @@ interface PetsModalProps {
 
 const CROPS = Object.keys(CROP_META) as CropId[];
 const FISHES = Object.keys(FISH_META) as FishId[];
-const SPECIES = Object.keys(MONSTER_META) as MonsterSpecies[];
+const SPECIES = Object.keys(JOBS) as PetSpecies[];
 
 function Bar({ label, value, most, color }: { label: string; value: number; most: number; color: string }) {
   return (

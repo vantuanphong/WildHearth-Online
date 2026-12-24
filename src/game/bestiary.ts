@@ -2,12 +2,13 @@ import { CardElement, MonsterSpecies } from './types';
 
 /** What monsters look like in each cave, how strong they are and how they fight. */
 export type Variant = 'ember' | 'frost';
-export type BossId = 'forest' | 'cavern' | 'frost' | 'night_alpha';
-export type HazardKind = 'rock' | 'fire' | 'ice' | 'spore' | 'moon';
+export type BossId = 'forest' | 'cavern' | 'frost' | 'night_alpha' | 'summit';
+export type HazardKind = 'rock' | 'fire' | 'ice' | 'spore' | 'moon' | 'bolt';
 
 export type MoveId =
   | 'bite' | 'leap' | 'spores' | 'shot' | 'charge' | 'slam' | 'swoop' | 'orbs'
-  | 'quake' | 'boulders' | 'fan' | 'fissure' | 'ring' | 'cross' | 'storm' | 'pounce' | 'moonfall';
+  | 'quake' | 'boulders' | 'fan' | 'fissure' | 'ring' | 'cross' | 'storm' | 'pounce' | 'moonfall'
+  | 'skim' | 'vault' | 'dive' | 'gust';
 
 export interface Move {
   /** The hero must be this close for the monster to try it. */
@@ -40,6 +41,10 @@ export const MOVES: Record<MoveId, Move> = {
   storm: { range: 340, windup: 0.8, recover: 1.3, power: 0.85, reach: 44, late: true },
   pounce: { range: 240, windup: 0.5, recover: 0.65, power: 1, reach: 260 },
   moonfall: { range: 300, windup: 0.6, recover: 0.9, power: 0.95, reach: 42 },
+  skim: { range: 185, windup: 0.6, recover: 0.85, power: 0.9, reach: 26 },
+  vault: { range: 170, windup: 0.6, recover: 0.95, power: 1.15, reach: 170 },
+  dive: { range: 380, windup: 0.8, recover: 1.5, power: 1.3, reach: 66 },
+  gust: { range: 260, windup: 0.75, recover: 1.1, power: 0.8, reach: 40 },
 };
 
 export const SPECIES_MOVES: Record<MonsterSpecies, MoveId[]> = {
@@ -50,6 +55,9 @@ export const SPECIES_MOVES: Record<MonsterSpecies, MoveId[]> = {
   golem: ['slam'],
   bat: ['swoop'],
   wisp: ['orbs'],
+  otter: ['bite', 'skim'],
+  goat: ['charge', 'vault'],
+  hawk: ['dive'],
 };
 
 export interface BossDef {
@@ -86,6 +94,10 @@ export const BOSSES: Record<BossId, BossDef> = {
     species: 'golem', name: ['Glacier Warden', 'Kẻ Canh Băng'], x: 1860, y: 1065, level: [16, 40],
     hp: 14, dmg: 1.45, radius: 38, moves: ['fan', 'cross', 'quake', 'storm'], hazard: 'ice', weak: 'fire', resist: 'spirit', helpers: ['wisp', 'bat'],
   },
+  summit: {
+    species: 'hawk', name: ['Storm Hawk', 'Chim Ưng Bão'], x: 1030, y: -9560, level: [20, 45],
+    hp: 16, dmg: 1.4, radius: 34, moves: ['dive', 'gust', 'fan', 'storm'], hazard: 'bolt', weak: 'earth', resist: 'wind', helpers: ['bat', 'bat'],
+  },
 };
 
 const VARIANT_NAMES: Partial<Record<`${Variant}-${MonsterSpecies}`, [string, string]>> = {
@@ -99,6 +111,7 @@ const VARIANT_NAMES: Partial<Record<`${Variant}-${MonsterSpecies}`, [string, str
   'frost-golem': ['Ice Golem', 'Golem Băng'],
   'frost-bat': ['Frost Bat', 'Dơi Tuyết'],
   'frost-wisp': ['Ice Wisp', 'Đốm Băng'],
+  'frost-goat': ['Snow Goat', 'Dê Tuyết'],
 };
 
 export function getVariantName(species: MonsterSpecies, variant?: Variant): [string, string] | undefined {

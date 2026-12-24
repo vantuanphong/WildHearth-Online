@@ -22,6 +22,7 @@ const BOSS_COLORS: Record<string, string> = {
   cavern: '#FF4769',
   frost: '#6CD4FF',
   night_alpha: '#C084FC',
+  summit: '#FFE27A',
 };
 
 export function drawWorldMinimap(ctx: CanvasRenderingContext2D, params: MinimapParams): void {

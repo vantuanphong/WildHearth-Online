@@ -1,4 +1,4 @@
-import { MonsterSpecies, RopeKind, PlayerSave } from './types';
+import { PetSpecies, RopeKind, PlayerSave } from './types';
 
 interface RopeMeta {
   name: [string, string];
@@ -75,9 +75,9 @@ export function makeRope(save: PlayerSave, recipe: RopeRecipe): PlayerSave {
 /** Catch this many of a kind and the field guide pays out. */
 export const GUIDE_GOAL = 5;
 export const GUIDE_GOLD = 120;
-export const isGuideReady = (save: PlayerSave, species: MonsterSpecies): boolean =>
+export const isGuideReady = (save: PlayerSave, species: PetSpecies): boolean =>
   (save.caughtCount?.[species] ?? 0) >= GUIDE_GOAL && !(save.guidePaid ?? []).includes(species);
-export function claimGuide(save: PlayerSave, species: MonsterSpecies): PlayerSave {
+export function claimGuide(save: PlayerSave, species: PetSpecies): PlayerSave {
   if (!isGuideReady(save, species)) return save;
   return { ...save, gold: save.gold + GUIDE_GOLD, ...addRopes(save, 'gold', 1), guidePaid: [...(save.guidePaid ?? []), species] };
 }

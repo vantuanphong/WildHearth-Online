@@ -1,6 +1,6 @@
 import { MONSTER_META, PET_EVOLVED_META, getXpForNextLevel } from './data';
 import { FoodChoice, getFoodBond, takeItem } from './petFood';
-import { CaughtPet, FoodId, MonsterSpecies, PetRarity, PetSize, PetTrait, PlayerSave } from './types';
+import { CaughtPet, FoodId, PetSpecies, PetRarity, PetSize, PetTrait, PlayerSave } from './types';
 
 export const TEAM_SIZE = 3;
 const PEN_ROOM = [20, 26, 32, 40];
@@ -60,8 +60,8 @@ export function rollTraitsFor(rarity: PetRarity, leader: boolean): PetTrait[] {
   return rarity === 3 ? ['hearthborn', good[0]] : good;
 }
 
-export const FAVOURITE_FOOD: Record<MonsterSpecies, FoodId> = {
-  slime: 'moon_berry', mushroom: 'apple', fox: 'golden_carp', sheep: 'gold_shroom', golem: 'moss_fruit', bat: 'orange', wisp: 'ember_flower',
+export const FAVOURITE_FOOD: Record<PetSpecies, FoodId> = {
+  slime: 'moon_berry', mushroom: 'apple', fox: 'golden_carp', sheep: 'gold_shroom', golem: 'moss_fruit', bat: 'orange', wisp: 'ember_flower', otter: 'river_goby', goat: 'red_berry',
 };
 
 /** One or two traits, always two for `both`. Pass `random` to always get the same ones. */

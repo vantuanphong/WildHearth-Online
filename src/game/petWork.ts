@@ -2,7 +2,7 @@ import { COTTAGE_UPGRADES, CROP_META } from './data';
 import { FRUITS, readFruits } from './fruit';
 import { FoodChoice, takeItem } from './petFood';
 import { getTeam, getTraitEffect, trainPet } from './pets';
-import { BossMaterialId, CaughtPet, CropId, FarmBox, FruitId, MonsterSpecies, PlayerSave } from './types';
+import { BossMaterialId, CaughtPet, CropId, FarmBox, FishId, FruitId, PetSpecies, PlayerSave } from './types';
 
 const WORK_ROOM = [2, 3, 4, 6];
 export const TROUGH_ROOM = 30;
@@ -20,7 +20,7 @@ interface Job {
   night?: boolean;
 }
 
-export const JOBS: Record<MonsterSpecies, Job> = {
+export const JOBS: Record<PetSpecies, Job> = {
   slime: { name: ['Waters', 'Tưới cây'], about: ['Waters every dry plot during the day', 'Ban ngày tưới hết các ô đất khô'], hours: 0.5 },
   mushroom: { name: ['Sows and tends', 'Gieo và chăm cây'], about: ['Sows your seeds in empty plots; crops grow 10% faster', 'Lấy hạt của bạn gieo vào ô trống, cây lớn nhanh hơn 10%'], hours: 1 },
   fox: { name: ['Forages', 'Đi tìm đồ'], about: ['Brings back fruit, now and then a Hemp Rope', 'Tha trái cây về, lâu lâu được một Dây Gai'], hours: 3 },
@@ -28,6 +28,8 @@ export const JOBS: Record<MonsterSpecies, Job> = {
   golem: { name: ['Digs', 'Đào mỏ'], about: ['Digs up dust, very rarely a boss core', 'Đào ra bụi, rất hiếm khi trúng lõi boss'], hours: 2 },
   bat: { name: ['Harvests', 'Thu hoạch'], about: ['Carries ripe crops into the chest at night', 'Ban đêm hái cây chín bỏ vào rương'], hours: 0.75, night: true },
   wisp: { name: ['Lights the night', 'Soi đèn'], about: ['Crops grow 45% faster at night', 'Ban đêm cây lớn nhanh hơn 45%'], hours: 1, night: true },
+  otter: { name: ['Fishes', 'Bắt cá'], about: ['Brings fish from the lake and the river', 'Bắt cá hồ, cá sông bỏ vào rương'], hours: 3.5 },
+  goat: { name: ['Finds seeds', 'Tìm hạt giống'], about: ['Comes back from the slopes with seeds in its coat', 'Đi rong trên núi, mang hạt giống về'], hours: 2.5 },
 };
 
 export const getStars = (pet: CaughtPet): number => 1 + (pet.evolutionStage ?? 0);
@@ -49,7 +51,9 @@ export function setWorking(save: PlayerSave, uid: string, on: boolean): PlayerSa
   return { ...save, workers: [...now, uid] };
 }
 
-const emptyBox = (): FarmBox => ({ crops: {}, fruits: {}, cores: {}, wool: 0, dust: 0, orbs: 0 });
+const OTTER_CATCH: FishId[] = ['perch', 'perch', 'golden_carp', 'golden_carp', 'river_goby', 'river_goby', 'river_prawn', 'catfish', 'river_pike'];
+
+const emptyBox = (): FarmBox => ({ crops: {}, fruits: {}, cores: {}, fish: {}, seeds: {}, wool: 0, dust: 0, orbs: 0 });
 export function readBox(raw: unknown): FarmBox {
   const from = (raw && typeof raw === 'object' ? raw : {}) as Partial<FarmBox>;
   const count = (v: unknown) => (Number.isFinite(v) ? Math.max(0, Math.floor(v as number)) : 0);
@@ -57,15 +61,18 @@ export function readBox(raw: unknown): FarmBox {
     crops: from.crops && typeof from.crops === 'object' ? from.crops : {},
     fruits: from.fruits && typeof from.fruits === 'object' ? from.fruits : {},
     cores: from.cores && typeof from.cores === 'object' ? from.cores : {},
+    fish: from.fish && typeof from.fish === 'object' ? from.fish : {},
+    seeds: from.seeds && typeof from.seeds === 'object' ? from.seeds : {},
     wool: count(from.wool), dust: count(from.dust), orbs: count(from.orbs),
   };
 }
 
-type BoxItem = CropId | FruitId | BossMaterialId | 'wool' | 'dust' | 'rope_hemp';
+type BoxItem = CropId | FruitId | FishId | BossMaterialId | `seed_${CropId}` | 'wool' | 'dust' | 'rope_hemp';
 export function listBox(box: FarmBox | undefined): Array<{ id: BoxItem; qty: number }> {
   if (!box) return [];
   return [
-    ...(Object.entries({ ...box.crops, ...box.fruits, ...box.cores }) as Array<[BoxItem, number]>).map(([id, qty]) => ({ id, qty })),
+    ...(Object.entries({ ...box.crops, ...box.fruits, ...box.fish, ...box.cores }) as Array<[BoxItem, number]>).map(([id, qty]) => ({ id, qty })),
+    ...(Object.entries(box.seeds) as Array<[CropId, number]>).map(([id, qty]) => ({ id: `seed_${id}` as const, qty })),
     { id: 'wool' as const, qty: box.wool }, { id: 'dust' as const, qty: box.dust }, { id: 'rope_hemp' as const, qty: box.orbs },
   ].filter((i) => i.qty > 0);
 }
@@ -82,6 +89,8 @@ export function emptyChest(save: PlayerSave): PlayerSave {
   return {
     ...save, farmBox: emptyBox(),
     harvested: add(save.harvested, box.crops),
+    fishCaught: { ...save.fishCaught, ...add(save.fishCaught, box.fish) },
+    seeds: { ...save.seeds, ...add(save.seeds, box.seeds) },
     fruits: add(readFruits(save.fruits), box.fruits),
     bossMaterials: add(save.bossMaterials ?? { ember_core: 0, frost_core: 0, moonfang_shard: 0 }, box.cores),
     wool: (save.wool ?? 0) + box.wool, dust: save.dust + box.dust, heartOrbs: save.heartOrbs + box.orbs,
@@ -172,6 +181,18 @@ function finishRound(save: PlayerSave, box: FarmBox, pet: CaughtPet): WorkDone |
       }
       box.dust += 4;
       return { pet, plot: -1, got: 'dust' };
+    }
+    case 'otter': {
+      const fish = OTTER_CATCH[Math.floor(Math.random() * OTTER_CATCH.length)];
+      box.fish[fish] = (box.fish[fish] ?? 0) + 1;
+      return { pet, plot: -1, got: fish };
+    }
+    case 'goat': {
+      // The dearer the crop, the rarer its seed
+      const r = Math.random();
+      const seed: CropId = r < 0.4 ? 'moon_berry' : r < 0.7 ? 'gold_shroom' : r < 0.9 ? 'ember_flower' : 'moss_fruit';
+      box.seeds[seed] = (box.seeds[seed] ?? 0) + 1;
+      return { pet, plot: -1, got: `seed_${seed}` };
     }
     case 'wisp':
       return { pet, plot: -1 };

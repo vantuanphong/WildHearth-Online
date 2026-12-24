@@ -66,7 +66,9 @@ export interface ComboCard {
   locked?: boolean;
 }
 
-export type MonsterSpecies = 'slime' | 'mushroom' | 'fox' | 'sheep' | 'golem' | 'bat' | 'wisp';
+export type PetSpecies = 'slime' | 'mushroom' | 'fox' | 'sheep' | 'golem' | 'bat' | 'wisp' | 'otter' | 'goat';
+/** The hawk only comes as a boss and is nobody's pet. */
+export type MonsterSpecies = PetSpecies | 'hawk';
 
 export type PetTrait = 'fierce' | 'sturdy' | 'timid' | 'bright' | 'cuddly' | 'glutton' | 'lucky' | 'handsome' | 'diligent' | 'lazy' | 'hearthborn';
 
@@ -77,7 +79,7 @@ export type PetRarity = 0 | 1 | 2 | 3;
 
 export interface CaughtPet {
   uid: string;
-  species: MonsterSpecies;
+  species: PetSpecies;
   nickname: string;
   level: number;
   bond: number; // 0..100
@@ -122,6 +124,8 @@ export interface FarmBox {
   crops: Partial<Record<CropId, number>>;
   fruits: Partial<Record<FruitId, number>>;
   cores: Partial<Record<BossMaterialId, number>>;
+  fish: Partial<Record<FishId, number>>;
+  seeds: Partial<Record<CropId, number>>;
   wool: number;
   dust: number;
   orbs: number;
@@ -185,8 +189,8 @@ export interface PlayerSave {
   orbs?: { silver: number; gold: number };
   orbKind?: RopeKind;
   /** How many of each kind were ever caught, and which kinds the guide has paid for. */
-  caughtCount?: Partial<Record<MonsterSpecies, number>>;
-  guidePaid?: MonsterSpecies[];
+  caughtCount?: Partial<Record<PetSpecies, number>>;
+  guidePaid?: PetSpecies[];
   /** How fond each villager is of the hero, 0..100, and the day of the last gift. */
   friends?: Record<string, number>;
   giftDay?: Record<string, number>;
@@ -244,7 +248,7 @@ export interface PlayerSave {
   heroName?: string;
   heroTint?: string;
   presetNames?: [string, string];
-  caughtSpecies?: MonsterSpecies[];
+  caughtSpecies?: PetSpecies[];
   caughtFishSpecies?: FishId[];
   /** The longest of each kind so far, in centimetres. */
   fishBest?: Partial<Record<FishId, number>>;
@@ -259,6 +263,7 @@ export interface PlayerSave {
   activeAura?: PassiveSkillId | null;
   cavernBossDefeats?: number;
   frostBossDefeats?: number;
+  hawkDefeats?: number;
   nightMiniBossDefeats?: number;
   weaponLevels?: Record<WeaponType, number>;
   activeMealBuff?: ActiveMealBuff | null;
@@ -397,6 +402,8 @@ export interface ActiveMonster {
   /** Seconds left of a rush, and whether it already struck. */
   rush?: number;
   rushHit?: boolean;
+  /** On its way through the air to where it will land. */
+  jump?: { x: number; y: number; tx: number; ty: number; total: number; high: number } | null;
   /** Seconds before it can be stunned or rooted again. */
   steady?: number;
   phase2?: boolean;

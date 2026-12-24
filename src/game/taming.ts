@@ -4,7 +4,7 @@ import { FRUITS } from './fruit';
 import { FoodChoice, getFoodBond } from './petFood';
 import { FAVOURITE_FOOD } from './pets';
 import { ROPES } from './ropes';
-import { CropId, FishId, MonsterSpecies, RopeKind, PetRarity, PetSize, PlayerSave } from './types';
+import { CropId, FishId, PetSpecies, RopeKind, PetRarity, PetSize, PlayerSave } from './types';
 
 /** How near the hero must be to tie it and feed it, and how far it may be left. */
 export const TIE_REACH = 74;
@@ -34,11 +34,11 @@ export function rollSize(leader: boolean, roll = Math.random()): PetSize {
 const NEED = [80, 100, 145, 200];
 export const getTameNeed = (size: PetSize, leader: boolean): number => NEED[size] * (leader ? 1.25 : 1);
 /** A favourite does the work of three or four other things. */
-export const getFill = (species: MonsterSpecies, food: FoodChoice): number =>
+export const getFill = (species: PetSpecies, food: FoodChoice): number =>
   FAVOURITE_FOOD[species] === food.id ? 55 : 17 + Math.min(18, getFoodBond(food) * 0.25);
 
 /** What there is to feed it, the favourite first and then the cheapest. */
-export function listTameFood(save: PlayerSave, species: MonsterSpecies): Array<{ food: FoodChoice; count: number; liked: boolean }> {
+export function listTameFood(save: PlayerSave, species: PetSpecies): Array<{ food: FoodChoice; count: number; liked: boolean }> {
   const all: Array<{ food: FoodChoice; count: number }> = [
     ...(Object.keys(CROP_META) as CropId[]).map((id) => ({ food: { kind: 'crop' as const, id }, count: save.harvested[id] ?? 0 })),
     ...FRUITS.map((id) => ({ food: { kind: 'fruit' as const, id }, count: save.fruits?.[id] ?? 0 })),

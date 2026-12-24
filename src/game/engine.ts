@@ -88,7 +88,7 @@ import {
   FloatingText,
   LanguageCode,
   LiveHudSnapshot,
-  MonsterSpecies,
+  MonsterSpecies, PetSpecies,
   Particle,
   PassiveSkillId,
   PlayerSave,
@@ -123,7 +123,7 @@ import {
 } from './north';
 import { drawNorthCover, drawNorthGround, getNorthOverview } from './northGround';
 import { drawDragonflies, getNorthLife, updateNorthLife } from './northLife';
-import { CLIFFS, RUBBLE, getSnowline, setRubbleCleared } from './mountain';
+import { CLIFFS, RUBBLE, getSnowline, isOnCliff, setRubbleCleared } from './mountain';
 import { drawNorthWater, getNorthItems } from './northScene';
 import { Drill, DrillKind, drawDrill, pressDrill, startDrill, stepDrill } from './drills';
 import {
@@ -168,7 +168,7 @@ export interface EngineCallbacks {
   onOpenModal: (modal: NpcService | 'bag', host?: string) => void;
 }
 
-const HAZARD_COLOR: Record<HazardKind, string> = { rock: '#F2A33C', fire: '#FF5A2E', ice: '#7CD8FF', spore: '#C070E0', moon: '#B07CFF' };
+const HAZARD_COLOR: Record<HazardKind, string> = { rock: '#F2A33C', fire: '#FF5A2E', ice: '#7CD8FF', spore: '#C070E0', moon: '#B07CFF', bolt: '#E08A14' };
 
 export class WildHearthEngine {
   private canvas: HTMLCanvasElement;
@@ -326,6 +326,7 @@ export class WildHearthEngine {
   private bossRespawnTimer = 0;
   private cavernBossRespawnTimer = 0;
   private frostBossRespawnTimer = 0;
+  private hawkRespawnTimer = 0;
   private nightMiniBossSpawnedNight = -1;
   private relicHitCounter = 0;
   /** What the forecast says for this hour. */
@@ -487,6 +488,7 @@ export class WildHearthEngine {
     this.spawnBoss('forest');
     this.spawnBoss('cavern');
     this.spawnBoss('frost');
+    this.spawnBoss('summit');
 
     ensureSpritesLoaded();
     this.bakeGround();
@@ -612,6 +614,10 @@ export class WildHearthEngine {
     this.spawnBoss('forest');
     this.spawnBoss('cavern');
     this.spawnBoss('frost');
+    this.spawnBoss('summit');
+    this.stones = [];
+    this.gust = null;
+    this.hawkRespawnTimer = 0;
     this.bossRespawnTimer = 0;
     this.cavernBossRespawnTimer = 0;
     this.frostBossRespawnTimer = 0;
@@ -1781,8 +1787,9 @@ export class WildHearthEngine {
   /** Over the falls and down into the pool. */
   private goOverFalls(dt: number): boolean {
     if (this.plunge <= 0) {
-      if (!(this.swimming || this.surfing) || this.py > FALLS.top || this.py < FALLS.top - 34 || Math.abs(this.px - FALLS.x) > FALLS.half) return false;
+      if (!(this.swimming || this.surfing || this.ferried) || this.py > FALLS.top || this.py < FALLS.top - 34 || Math.abs(this.px - FALLS.x) > FALLS.half) return false;
       this.plunge = 1;
+      this.dismount();
       this.dashTimer = 0;
       this.showToast(this.tr('Over the falls!', 'Rớt thác rồi!'), 'warn');
       sfx.dash();
@@ -1801,6 +1808,8 @@ export class WildHearthEngine {
   /** Counts down from 1 while falling. */
   private plunge = 0;
 
+  private ferried = false;
+
   private updateSwim(dt: number) {
     if (this.plunge > 0) return;
     const water = this.drill?.kind === 'hop' || (this.dashTimer > 0 && !this.swimming && !this.surfing) ? null : this.getWater(this.px, this.py);
@@ -1808,7 +1817,9 @@ export class WildHearthEngine {
     const wet = Boolean(water && water.depth > (was || this.surfing ? 5 : 10));
     if (!wet) this.sunk = false;
     this.updateSurf(dt, wet && !this.sunk && this.maySurf(water!.place));
-    this.swimming = wet && !this.surfing && (this.sunk || this.maySwim(water!.place));
+    // An otter swims for its rider, who has to know how in case of falling off
+    this.ferried = wet && !this.surfing && !this.sunk && this.riding && this.getActivePet()?.species === 'otter' && this.maySwim(water!.place);
+    this.swimming = wet && !this.surfing && !this.ferried && (this.sunk || this.maySwim(water!.place));
     this.wading = Boolean(water && water.depth > 0 && !this.swimming && !this.surfing);
     if (this.swimming !== was) {
       sfx.splash();
@@ -3657,6 +3668,7 @@ export class WildHearthEngine {
       const isCavern = m.bossId === 'cavern';
       const isFrost = m.bossId === 'frost';
       const isNightAlpha = m.bossId === 'night_alpha';
+      const isHawk = m.bossId === 'summit';
       const luckyCard = this.getEquippedPassiveCard('pas_lucky_harvest');
       const luckyMul = luckyCard ? 1 + Math.min(0.4, 0.18 * this.getPassiveScale(luckyCard)) : 1.0;
       if (isCavern) {
@@ -3665,10 +3677,12 @@ export class WildHearthEngine {
         this.save.frostBossDefeats = (this.save.frostBossDefeats ?? 0) + 1;
       } else if (isNightAlpha) {
         this.save.nightMiniBossDefeats = (this.save.nightMiniBossDefeats ?? 0) + 1;
+      } else if (isHawk) {
+        this.save.hawkDefeats = (this.save.hawkDefeats ?? 0) + 1;
       } else {
         this.save.bossDefeats += 1;
       }
-      this.gainXp(Math.round(meta.xp * levelXp(m.level, this.save.level) * (isFrost ? 7 : isCavern ? 6.5 : isNightAlpha ? 7 : 5)));
+      this.gainXp(Math.round(meta.xp * levelXp(m.level, this.save.level) * (isHawk ? 8 : isFrost ? 7 : isCavern ? 6.5 : isNightAlpha ? 7 : 5)));
       this.drops.push({
         id: this.entityId++,
         x: m.x,
@@ -3676,7 +3690,7 @@ export class WildHearthEngine {
         vx: (Math.random() - 0.5) * 90,
         vy: -55,
         kind: 'gold',
-        value: Math.round((isFrost ? 200 : isCavern ? 190 : isNightAlpha ? 160 : 140) * luckyMul * levelGold(m.level)),
+        value: Math.round((isHawk ? 260 : isFrost ? 200 : isCavern ? 190 : isNightAlpha ? 160 : 140) * luckyMul * levelGold(m.level)),
         age: 0,
       });
       this.drops.push({
@@ -3686,7 +3700,7 @@ export class WildHearthEngine {
         vx: (Math.random() - 0.5) * 100,
         vy: -60,
         kind: 'dust',
-        value: Math.round((isFrost ? 95 : isCavern ? 85 : isNightAlpha ? 68 : 45) * luckyMul),
+        value: Math.round((isHawk ? 120 : isFrost ? 95 : isCavern ? 85 : isNightAlpha ? 68 : 45) * luckyMul),
         age: 0,
       });
       this.drops.push({
@@ -3696,7 +3710,7 @@ export class WildHearthEngine {
         vx: (Math.random() - 0.5) * 110,
         vy: -70,
         kind: 'card',
-        card: generateCard(undefined, Math.random() < (isCavern || isFrost ? 0.42 : 0.25) ? 'legend' : 'epic'),
+        card: generateCard(undefined, Math.random() < (isHawk ? 0.6 : isCavern || isFrost ? 0.42 : 0.25) ? 'legend' : 'epic'),
         age: 0,
       });
       this.drops.push({
@@ -3713,7 +3727,7 @@ export class WildHearthEngine {
         ? 'ember_core'
         : isFrost
           ? 'frost_core'
-          : isNightAlpha
+          : isNightAlpha || isHawk
             ? 'moonfang_shard'
             : Math.random() < 0.35
               ? 'moonfang_shard'
@@ -3736,7 +3750,9 @@ export class WildHearthEngine {
         ? ['ember_blade']
         : isFrost
           ? ['glacier_bow', 'storm_staff']
-          : [];
+          : isHawk
+            ? ['storm_staff']
+            : [];
       const dropCandidate = relicPool.find((r) => !unlocked.has(r));
       if (dropCandidate && Math.random() < 0.24) {
         this.drops.push({
@@ -3754,6 +3770,8 @@ export class WildHearthEngine {
         this.cavernBossRespawnTimer = 120;
       } else if (isFrost) {
         this.frostBossRespawnTimer = 125;
+      } else if (isHawk) {
+        this.hawkRespawnTimer = 150;
       } else if (!isNightAlpha) {
         this.bossRespawnTimer = 105;
       }
@@ -3765,6 +3783,8 @@ export class WildHearthEngine {
           ? t(lang, 'Defeated Emberclaw Behemoth! Ember Core dropped!', 'Hạ Quái Thú Vuốt Lửa! Rơi Lõi Hỏa Diệm!')
           : isFrost
             ? t(lang, 'Defeated Glacier Warden! Frost Core dropped!', 'Hạ Kẻ Canh Băng! Rơi Lõi Băng Tâm!')
+            : isHawk
+              ? this.tr('The Storm Hawk is beaten! The sky over the mountain clears.', 'Hạ được Chim Ưng Bão rồi! Trời trên núi quang hẳn.')
             : isNightAlpha
               ? t(lang, 'Defeated Moonfang Alpha! Moonfang Shard dropped!', 'Hạ Sói Nanh Trăng! Rơi Mảnh Nanh Trăng!')
               : t(lang, 'Defeated Elder Moss Golem! Epic/Legend loot dropped!', 'Hạ Golem Rêu Cổ! Rơi thẻ Sử Thi/Huyền Thoại!'),
@@ -3871,7 +3891,7 @@ export class WildHearthEngine {
   }
 
   private getMonsterHeight(m: ActiveMonster): number {
-    const size = m.boss ? (m.bossId === 'forest' ? 1.75 : m.bossId === 'night_alpha' ? 1.6 : 2) : SIZES[m.size].scale;
+    const size = m.boss ? (m.bossId === 'forest' ? 1.75 : m.bossId === 'night_alpha' ? 1.6 : m.bossId === 'summit' ? 1.8 : 2) : SIZES[m.size].scale;
     return Math.round(MONSTER_HEIGHT[m.species] * size);
   }
 
@@ -3913,7 +3933,7 @@ export class WildHearthEngine {
   private getTameHud(): LiveHudSnapshot['tame'] {
     const m = this.getTameTarget();
     if (!m || (!m.tied && Math.hypot(m.x - this.px, m.y - this.py) > TIE_REACH + 40)) return null;
-    const foods = listTameFood(this.save, m.species);
+    const foods = listTameFood(this.save, m.species as PetSpecies);
     const next = foods[this.foodPick % Math.max(1, foods.length)];
     return {
       name: this.getMonsterName(m), tied: Boolean(m.tied), opening: m.tied?.opening !== undefined,
@@ -3976,14 +3996,14 @@ export class WildHearthEngine {
       this.showToast(this.tr('Get closer to feed it', 'Lại gần hơn để cho ăn'), 'info');
       return;
     }
-    const foods = listTameFood(this.save, m.species);
+    const foods = listTameFood(this.save, m.species as PetSpecies);
     if (!foods.length) {
       this.showToast(this.tr('Nothing to feed it. Berries grow on the bushes nearby.', 'Không có gì cho nó ăn. Bụi dâu gần đây hái được đó.'), 'warn');
       return;
     }
     const { food, liked } = foods[this.foodPick % foods.length];
     Object.assign(this.save, takeItem(this.save, food, 1));
-    tied.fill = Math.min(tied.need, tied.fill + getFill(m.species, food) * (1 + this.getTameBonus()));
+    tied.fill = Math.min(tied.need, tied.fill + getFill(m.species as PetSpecies, food) * (1 + this.getTameBonus()));
     tied.chewing = BITE_TIME;
     tied.meals += 1;
     if (liked) tied.liked += 1;
@@ -4059,10 +4079,11 @@ export class WildHearthEngine {
   /** It joins the hero for good. */
   private tame(m: ActiveMonster, rarity: PetRarity, natures: PetTrait[] = rollTraitsFor(rarity, m.elite)) {
     const meta = MONSTER_META[m.species];
+    const species = m.species as PetSpecies;
     const level = Math.max(1, Math.min(this.save.level, m.level) - 1);
     const pet: CaughtPet = {
       uid: createUid('pet'),
-      species: m.species,
+      species,
       nickname: `${this.getMonsterName(m)} #${this.save.pets.length + 1}`,
       level,
       traits: natures,
@@ -4076,10 +4097,10 @@ export class WildHearthEngine {
     };
     this.save.pets.push(pet);
     this.save.petsCaught += 1;
-    this.save.caughtCount = { ...this.save.caughtCount, [m.species]: (this.save.caughtCount?.[m.species] ?? 0) + 1 };
+    this.save.caughtCount = { ...this.save.caughtCount, [species]: (this.save.caughtCount?.[species] ?? 0) + 1 };
     this.finishStep('catch');
     const speciesSet = new Set(this.save.caughtSpecies ?? []);
-    speciesSet.add(m.species);
+    speciesSet.add(species);
     this.save.caughtSpecies = Array.from(speciesSet);
     if (getTeam(this.save).length < TEAM_SIZE) this.save.team = [...(this.save.team ?? []), pet.uid];
     this.save.activePetUid = pickActive(this.save);
@@ -4193,8 +4214,8 @@ export class WildHearthEngine {
     }
     pool.forEach((sp) => {
       let w = baseList.includes(sp) ? 1.0 : 0.45;
-      if (weather === 'snow' && (sp === 'sheep' || sp === 'golem')) w *= 1.8;
-      if (weather === 'rain' && (sp === 'slime' || sp === 'mushroom')) w *= 1.75;
+      if (weather === 'snow' && (sp === 'sheep' || sp === 'golem' || sp === 'goat')) w *= 1.8;
+      if (weather === 'rain' && (sp === 'slime' || sp === 'mushroom' || sp === 'otter')) w *= 1.75;
       if (weather === 'fog' && (sp === 'fox' || sp === 'mushroom')) w *= 1.65;
       if (phase.isNight && (sp === 'fox' || sp === 'golem')) w *= 1.55;
       weighted.push({ species: sp, weight: w });
@@ -4333,7 +4354,7 @@ export class WildHearthEngine {
     const kind: HazardKind = boss?.hazard ?? (m.variant === 'ember' ? 'fire' : m.variant === 'frost' ? 'ice' : 'rock');
     const icy = kind === 'ice';
     const [color, pale] = {
-      rock: ['#FF9A4A', '#FFD08A'], fire: ['#FF6B3D', '#FFB86B'], ice: ['#6FD0FF', '#C8F1FF'], spore: ['#C98BE0', '#E9C6F5'], moon: ['#B07CFF', '#DCC4FF'],
+      rock: ['#FF9A4A', '#FFD08A'], fire: ['#FF6B3D', '#FFB86B'], ice: ['#6FD0FF', '#C8F1FF'], spore: ['#C98BE0', '#E9C6F5'], moon: ['#B07CFF', '#DCC4FF'], bolt: ['#7FB4D6', '#E8F4FF'],
     }[kind];
     m.state = 'attack';
     m.stateTimer = 0.24;
@@ -4388,6 +4409,39 @@ export class WildHearthEngine {
         const a = angle + (arm / (m.phase2 ? 6 : 4)) * Math.PI * 2;
         for (let i = 1; i <= 4; i += 1) this.addHazard(m, m.x + Math.cos(a) * i * 56, m.y + Math.sin(a) * i * 50, move.reach, 0.5 + i * 0.13, move.power, kind);
       }
+    } else if (id === 'vault' || id === 'dive') {
+      const high = id === 'dive' ? 150 : 46;
+      const total = id === 'dive' ? 0.8 : 0.55;
+      const d = Math.min(move.range + 40, Math.hypot(this.px - m.x, this.py - m.y));
+      const to = { x: m.x + Math.cos(angle) * d, y: m.y + Math.sin(angle) * d };
+      m.jump = { x: m.x, y: m.y, tx: to.x, ty: to.y, total, high };
+      m.stateTimer = total;
+      this.addHazard(m, to.x, to.y, id === 'dive' ? move.reach : 46, total, move.power, 'rock');
+      // In its second half the storm comes down with it
+      if (id === 'dive' && m.phase2) {
+        for (let i = 0; i < 5; i += 1) {
+          const a = (i / 5) * Math.PI * 2 + 0.3;
+          this.addHazard(m, to.x + Math.cos(a) * 118, to.y + Math.sin(a) * 88, 36, total + 0.35 + i * 0.09, 0.8, 'bolt');
+        }
+      }
+    } else if (id === 'skim') {
+      // One stone, three bounces, one of them right at the hero's feet
+      const away = Math.hypot(this.px - m.x, this.py - m.y);
+      const gap = Math.max(42, away / (away > 110 ? 3 : 2));
+      const hops = [{ x: m.x, y: m.y, t: 0 }];
+      for (let i = 1; i <= 3; i += 1) {
+        const p = { x: m.x + Math.cos(angle) * i * gap, y: m.y + Math.sin(angle) * i * gap, t: 0.12 + i * 0.22 };
+        hops.push(p);
+        this.addHazard(m, p.x, p.y, move.reach, p.t, move.power, 'rock');
+      }
+      this.stones.push({ hops, age: 0 });
+    } else if (id === 'gust') {
+      this.gust = { angle, left: 0.85 };
+      sfx.dash();
+      for (let i = 0; i < (m.phase2 ? 5 : 3); i += 1) {
+        const off = (i - (m.phase2 ? 2 : 1)) * 62;
+        this.addHazard(m, this.px + Math.cos(angle) * 118 - Math.sin(angle) * off, this.py + Math.sin(angle) * 118 + Math.cos(angle) * off, move.reach, 0.95 + i * 0.05, move.power, kind);
+      }
     } else if (id === 'ring') {
       for (let i = 0; i < 9; i += 1) {
         const a = (i / 9) * Math.PI * 2;
@@ -4405,7 +4459,7 @@ export class WildHearthEngine {
     const speed = move.reach / total;
     const x = m.x + Math.cos(m.attackAngle) * speed * dt;
     const y = m.y + Math.sin(m.attackAngle) * speed * dt;
-    const free = this.resolveWorldCollisions(x, y, Math.max(12, m.radius * 0.7), true);
+    const free = this.resolveWorldCollisions(x, y, Math.max(12, m.radius * 0.7), true, m.species === 'otter');
     m.x = free.x;
     m.y = free.y;
     m.rush = (m.rush ?? 0) - dt;
@@ -4479,6 +4533,79 @@ export class WildHearthEngine {
     });
   }
 
+  /** Stones on their way: `t` is when each hop comes down. */
+  private stones: Array<{ hops: Array<{ x: number; y: number; t: number }>; age: number; onLand?: () => void }> = [];
+  private strikes: Array<{ x: number; y: number; life: number }> = [];
+  /** Wind from the hawk's wings. */
+  private gust: { angle: number; left: number } | null = null;
+
+  /** An otter's stone goes from one monster to the next. */
+  private skipStone(from: { x: number; y: number }, to: ActiveMonster, dmg: number, bounces: number, hit: Set<number>) {
+    hit.add(to.id);
+    this.stones.push({
+      hops: [{ ...from, t: 0 }, { x: to.x, y: to.y, t: 0.2 }],
+      age: 0,
+      onLand: () => {
+        if (to.hp <= 0 || to.tied) return;
+        const at = { x: to.x, y: to.y };
+        this.applyHitToMonster(to, dmg, 14, 0, 0, Math.atan2(to.y - from.y, to.x - from.x), 60);
+        const next = bounces > 1 && this.getPrey(320).filter((m) => !hit.has(m.id) && Math.hypot(m.x - at.x, m.y - at.y) < 150)
+          .sort((a, b) => Math.hypot(a.x - at.x, a.y - at.y) - Math.hypot(b.x - at.x, b.y - at.y))[0];
+        if (next) this.skipStone(at, next, dmg * 0.85, bounces - 1, hit);
+      },
+    });
+  }
+
+  private updateGust(dt: number) {
+    const g = this.gust;
+    if (!g) return;
+    g.left -= dt;
+    if (g.left <= 0) this.gust = null;
+    // Behind a raised guard the hero stands firm
+    const push = this.blocking ? 40 : 205;
+    this.px += Math.cos(g.angle) * push * dt;
+    this.py += Math.sin(g.angle) * push * dt;
+    if (Math.random() < dt * 70) {
+      const side = (Math.random() - 0.5) * 240;
+      this.spawnParticle(this.px - Math.cos(g.angle) * 170 - Math.sin(g.angle) * side, this.py - Math.sin(g.angle) * 170 + Math.cos(g.angle) * side, Math.cos(g.angle) * 520, Math.sin(g.angle) * 520, Math.random() < 0.5 ? '#F2FBFF' : '#BFD8E6', 4, 0.5, 'circle');
+    }
+  }
+
+  private drawStone(ctx: CanvasRenderingContext2D, s: { hops: Array<{ x: number; y: number; t: number }>; age: number }) {
+    const i = Math.max(1, s.hops.findIndex((h) => h.t > s.age));
+    const [a, b] = [s.hops[i - 1], s.hops[i]];
+    const part = Math.min(1, (s.age - a.t) / (b.t - a.t));
+    const x = Math.round(a.x + (b.x - a.x) * part);
+    const ground = Math.round(a.y + (b.y - a.y) * part) + 8;
+    const y = ground - Math.round(Math.sin(part * Math.PI) * 24 / i) - 6;
+    ctx.fillStyle = 'rgba(20, 26, 20, 0.28)';
+    ctx.fillRect(x - 4, ground - 1, 8, 3);
+    ctx.fillStyle = '#33383C';
+    ctx.fillRect(x - 5, y - 3, 10, 6);
+    ctx.fillRect(x - 3, y - 5, 6, 10);
+    ctx.fillStyle = '#8C969C';
+    ctx.fillRect(x - 3, y - 3, 6, 6);
+    ctx.fillStyle = '#C3CBCE';
+    ctx.fillRect(x - 3, y - 3, 3, 2);
+  }
+
+  /** A jagged bolt from the top of the screen down to where it struck. */
+  private drawStrike(ctx: CanvasRenderingContext2D, s: { x: number; y: number; life: number }) {
+    const seed = Math.floor(s.x + s.y);
+    const beat = s.life > 0.12 ? 0 : 1;
+    let x = s.x;
+    for (let y = s.y + 6, i = 0; y > s.y - 330; y -= 6, i += 1) {
+      x += (hash2(i >> 2, seed + beat) - 0.5) * 17;
+      const w = s.life > 0.08 ? 4 : 2;
+      ctx.fillStyle = '#2F4C74';
+      ctx.fillRect(Math.round(x) - w - 2, Math.round(y), w * 2 + 5, 7);
+      ctx.fillStyle = '#FFD84A';
+      ctx.fillRect(Math.round(x) - w, Math.round(y), w * 2 + 1, 7);
+      ctx.fillStyle = '#FFFDF0';
+      ctx.fillRect(Math.round(x) - w / 2, Math.round(y), w, 7);
+    }
+  }
+
   private updateHazards(dt: number) {
     if (this.chillTimer > 0) this.chillTimer -= dt;
     this.hazards = this.hazards.filter((h) => {
@@ -4487,12 +4614,13 @@ export class WildHearthEngine {
       h.delay -= dt;
       if (h.delay > 0) return true;
       const look = {
-        rock: ['launch', '#E6B255'], fire: ['nova', '#FF7A3D'], ice: ['spirit', '#7CE8FF'], spore: ['spirit', '#C98BE0'], moon: ['spirit', '#C084FC'],
+        rock: ['launch', '#E6B255'], fire: ['nova', '#FF7A3D'], ice: ['spirit', '#7CE8FF'], spore: ['spirit', '#C98BE0'], moon: ['spirit', '#C084FC'], bolt: ['spirit', '#FFE27A'],
       } as const;
       const [kind, color] = look[h.kind];
       this.addSlash({ id: this.entityId++, x: h.x, y: h.y + 4, angle: 0, radius: h.r * 1.1, spread: Math.PI * 2, color, kind, life: 1, maxLife: 1 });
       this.pushLight(h.x, h.y, h.r * 2.2, color, 0.5, 0.35);
       if (h.kind === 'fire' || h.kind === 'rock') this.pushDecal(h.x, h.y, h.kind === 'fire' ? 'scorch' : 'crack', h.r * 0.8, 4, 0, color);
+      if (h.kind === 'bolt') this.strikes.push({ x: h.x, y: h.y, life: 0.22 });
       sfx.burst(h.kind, h.x - this.px);
       if (Math.hypot(this.petX - h.x, (this.petY - h.y) / 0.72) < h.r) this.hurtPet(h.dmg);
       if (Math.hypot(this.px - h.x, (this.py - h.y) / 0.72) < h.r) {
@@ -4509,6 +4637,12 @@ export class WildHearthEngine {
       f.vy *= 0.92;
       return f.life > 0;
     });
+    this.strikes = this.strikes.filter((s) => (s.life -= dt) > 0);
+    for (const s of this.stones) s.age += dt;
+    const landed = this.stones.filter((s) => s.age >= s.hops[s.hops.length - 1].t);
+    this.stones = this.stones.filter((s) => !landed.includes(s));
+    // Landing may send the stone on again
+    for (const s of landed) s.onLand?.();
   }
 
   private triggerShake(power: number, time: number) {
@@ -4940,7 +5074,7 @@ export class WildHearthEngine {
     return getEveningGlowValue(this.save.timeOfDay);
   }
 
-  private resolveWorldCollisions(x: number, y: number, radius: number, _isMonster: boolean): { x: number; y: number } {
+  private resolveWorldCollisions(x: number, y: number, radius: number, _isMonster: boolean, swims = false): { x: number; y: number } {
     let rx = x;
     let ry = y;
 
@@ -5046,7 +5180,7 @@ export class WildHearthEngine {
     } else if (_isMonster) {
       pushWater(LAKE.x, LAKE.y, LAKE.rx - 6, LAKE.ry - 6, false);
     }
-    if (_isMonster && ry < -2100 && !isOnBridge(rx, ry)) {
+    if (_isMonster && !swims && ry < -2100 && !isOnBridge(rx, ry)) {
       const depth = getRiverDepth(rx, ry) + radius;
       if (depth > 0) {
         const out = this.getBank(rx, ry);
@@ -5071,6 +5205,10 @@ export class WildHearthEngine {
     if (_isMonster && rx < 640 && ry >= 0) rx = 640;
 
     return { x: rx, y: ry };
+  }
+
+  private canClimb(): boolean {
+    return this.riding && this.getActivePet()?.species === 'goat';
   }
 
   private canLeap(): boolean {
@@ -5441,6 +5579,13 @@ export class WildHearthEngine {
         sfx.bossAlert();
       }
     }
+    if (this.hawkRespawnTimer > 0 && (this.hawkRespawnTimer -= dt) <= 0) {
+      this.spawnBoss('summit');
+      if (this.py < VALLEY_TOP) {
+        this.showToast(this.tr('The Storm Hawk is back on the summit!', 'Chim Ưng Bão đã về lại đỉnh núi!'), 'warn');
+        sfx.bossAlert();
+      }
+    }
     // Night Mini-Boss: Moonfang Alpha stalks deep Hunting Woods once per night, retreats at dawn
     const phaseNow = getDayPhase(this.save.timeOfDay);
     if (phaseNow.isNight && this.nightMiniBossSpawnedNight !== this.save.dayCount) {
@@ -5644,7 +5789,7 @@ export class WildHearthEngine {
       const mealSpeedMul = 1 + (this.save.activeMealBuff?.speedPct ?? 0) / 100;
       const chill = this.chillTimer > 0 ? 0.62 : 1;
       const mount = this.riding ? this.getActivePet() : null;
-      const speed = (this.washed ? 0 : this.swimming ? getSwimming(getWaterLevel(this.save, 'swim')).speed : this.blocking ? 105 : mount ? 210 * MOUNTS[mount.species].speed : baseSpeed) * windSpeedMul * mealSpeedMul * getStatBonus(this.save).speed * chill;
+      const speed = (this.washed ? 0 : this.swimming ? getSwimming(getWaterLevel(this.save, 'swim')).speed : this.blocking ? 105 : mount ? 210 * (mount.species === 'goat' && isOnCliff(this.px, this.py) ? 0.62 : MOUNTS[mount.species].speed) : baseSpeed) * windSpeedMul * mealSpeedMul * getStatBonus(this.save).speed * chill;
       this.px += move.x * speed * dt;
       this.py += move.y * speed * dt;
       if (move.x !== 0 || move.y !== 0) {
@@ -5693,6 +5838,7 @@ export class WildHearthEngine {
 
     setRubbleCleared(Boolean(this.save.openings?.includes('rubble')));
     this.updateSwim(dt);
+    this.updateGust(dt);
     this.waterRings = this.waterRings.filter((r) => (r.life -= dt * 1.3) > 0);
     // Resolve smooth solid collisions & clamp player within world bounds (including west Sunset Beach & pier)
     const pCol = this.resolveWorldCollisions(this.px, this.py, 15, false);
@@ -5703,7 +5849,7 @@ export class WildHearthEngine {
     }
     this.px = Math.max(-276, Math.min(WORLD_WIDTH - 46, pCol.x));
     this.py = Math.min(WORLD_HEIGHT - 44, pCol.y);
-    if (!this.goOverFalls(dt)) Object.assign(this, this.toHero(keepInValley(this.px, this.py, 15)));
+    if (!this.goOverFalls(dt)) Object.assign(this, this.toHero(keepInValley(this.px, this.py, 15, this.canClimb())));
     if (this.plunge <= 0 && !this.swimming && this.drill?.kind !== 'hop') this.stayInShallows(from, dt);
     this.updateLesson(dt);
 
@@ -6075,6 +6221,25 @@ export class WildHearthEngine {
         this.spawnText(this.px, this.py - 20, `+${heal}`, '#9BF0BA');
       }
       this.petActionTimer = prey.length ? 2.6 : 0.6;
+    } else if (pet.species === 'otter') {
+      const prey = this.getPrey(230)[0];
+      if (prey) {
+        this.petActedAt = this.elapsed;
+        this.skipStone({ x: this.petX, y: this.petY }, prey, (11 + pet.level * 3.6 + pet.bonusDmg * 0.5) * (1 + stage * 0.2) * power, [2, 3, 5][stage], new Set());
+      }
+      this.petActionTimer = prey ? 2.3 : 0.6;
+    } else if (pet.species === 'goat') {
+      const prey = this.getPrey(170)[0];
+      if (prey) {
+        this.petActedAt = this.elapsed;
+        const a = Math.atan2(prey.y - this.petY, prey.x - this.petX);
+        this.petX = prey.x - Math.cos(a) * 22;
+        this.petY = prey.y - Math.sin(a) * 22;
+        const hit = stage >= 2 ? this.getPrey(260).filter((m) => m === prey || Math.hypot(m.x - prey.x, m.y - prey.y) < 90) : [prey];
+        for (const m of hit) this.applyHitToMonster(m, (13 + pet.level * 3.8) * (1 + stage * 0.28) * power, 14, 0, 0, a, 300 + stage * 70, stage >= 1 ? 'stun' : undefined, 'earth');
+        sfx.wallSlam();
+      }
+      this.petActionTimer = prey ? 2.7 : 0.6;
     } else if (pet.species === 'wisp') {
       const prey = this.getPrey(230)[0];
       if (prey) {
@@ -6171,7 +6336,7 @@ export class WildHearthEngine {
       m.vy *= knockbackDamping;
 
       // Resolve obstacle collision & keep monsters inside their home hunting ground
-      const mc1 = this.resolveWorldCollisions(preX, preY, Math.max(12, m.radius * 0.72), true);
+      const mc1 = this.resolveWorldCollisions(preX, preY, Math.max(12, m.radius * 0.72), true, m.species === 'otter');
       const isCavernMon = m.homeX >= 1560 && m.homeY < 865 || m.bossId === 'cavern';
       const isFrostMon = (m.homeX >= 1120 && m.homeY >= 865) || m.bossId === 'frost';
       const isNorthMon = m.homeY < 0;
@@ -6249,7 +6414,8 @@ export class WildHearthEngine {
       if (m.bossId && !m.phase2 && m.hp / m.maxHp <= 0.5) {
         const def = BOSSES[m.bossId];
         m.phase2 = true;
-        m.move = 'quake';
+        m.move = m.bossId === 'summit' ? 'storm' : 'quake';
+        m.jump = null;
         m.state = 'windup';
         m.stateTimer = 1.1;
         sfx.bossAlert();
@@ -6260,7 +6426,7 @@ export class WildHearthEngine {
         def.helpers.forEach((species, k) => {
           const helper = this.createMonster(species, m.x + (k ? 80 : -80), m.y + 50, Math.max(1, m.level - 2), {
             hp: 0.7,
-            variant: m.bossId === 'cavern' ? 'ember' : m.bossId === 'frost' ? 'frost' : undefined,
+            variant: m.bossId === 'cavern' ? 'ember' : m.bossId === 'frost' || m.bossId === 'summit' ? 'frost' : undefined,
           });
           helper.homeX = m.homeX;
           helper.homeY = m.homeY;
@@ -6282,6 +6448,12 @@ export class WildHearthEngine {
       if (m.state === 'attack') {
         m.stateTimer -= dt;
         if (m.rush && m.rush > 0) this.updateRush(m, dt);
+        if (m.jump) {
+          const part = Math.min(1, 1 - m.stateTimer / m.jump.total);
+          m.x = m.jump.x + (m.jump.tx - m.jump.x) * part;
+          m.y = m.jump.y + (m.jump.ty - m.jump.y) * part;
+          if (part >= 1) m.jump = null;
+        }
         if (m.state === 'attack' && m.stateTimer <= 0) {
           m.state = 'recover';
           m.stateTimer = MOVES[m.move ?? 'bite'].recover * (m.phase2 ? 0.75 : 1);
@@ -6344,7 +6516,7 @@ export class WildHearthEngine {
           m.y += Math.sin(a) * meta.speed * 0.45 * dt;
         }
       }
-      const mc2 = this.resolveWorldCollisions(m.x, m.y, Math.max(12, m.radius * 0.72), true);
+      const mc2 = this.resolveWorldCollisions(m.x, m.y, Math.max(12, m.radius * 0.72), true, m.species === 'otter');
       m.x = Math.max(minX, Math.min(maxX, mc2.x));
       m.y = Math.max(minY, Math.min(WORLD_HEIGHT - 48, mc2.y));
       if (isNorthMon) Object.assign(m, keepInValley(m.x, Math.min(-40, m.y), m.radius));
@@ -6595,7 +6767,7 @@ export class WildHearthEngine {
 
     const curZone = this.getZone();
     const curLang = this.save.language ?? 'en';
-    const zoneBoss: BossId = curZone === 'cavern' ? 'cavern' : curZone === 'frost_cavern' ? 'frost' : 'forest';
+    const zoneBoss: BossId = curZone === 'cavern' ? 'cavern' : curZone === 'frost_cavern' ? 'frost' : curZone === 'peak' ? 'summit' : 'forest';
     const boss =
       this.monsters.find((m) => m.boss && m.state !== 'idle' && Math.hypot(m.x - this.px, m.y - this.py) < 620) ??
       this.monsters.find((m) => m.bossId === zoneBoss);
@@ -6689,6 +6861,8 @@ export class WildHearthEngine {
           ? Math.max(0, Math.ceil(this.cavernBossRespawnTimer))
           : curZone === 'frost_cavern'
             ? Math.max(0, Math.ceil(this.frostBossRespawnTimer))
+            : curZone === 'peak'
+            ? Math.max(0, Math.ceil(this.hawkRespawnTimer))
             : curZone === 'forest'
               ? Math.max(0, Math.ceil(this.bossRespawnTimer))
               : 0,
@@ -7618,13 +7792,16 @@ export class WildHearthEngine {
     this.drawTelegraphs(ctx, isVisible);
     for (const m of this.monsters) {
       if (!isVisible(m.x, m.y)) continue;
-      renderList.push({ y: m.y, draw: () => this.drawMonster(ctx, m) });
+      const wet = m.y < 0 && !HOVER[m.species] && !m.jump && getRiverDepth(m.x, m.y) > 8;
+      renderList.push({ y: m.y, draw: () => (wet ? this.drawAfloat(ctx, m.x, m.y, 9, () => this.drawMonster(ctx, m)) : this.drawMonster(ctx, m)) });
     }
+    for (const s of this.stones) renderList.push({ y: s.hops[s.hops.length - 1].y, draw: () => this.drawStone(ctx, s) });
+    for (const s of this.strikes) renderList.push({ y: s.y, draw: () => this.drawStrike(ctx, s) });
     for (const f of this.fallen) renderList.push({ y: f.y - 14, draw: () => this.drawFallen(ctx, f) });
 
     const activePet = this.getActivePet();
     if (activePet && this.riding) {
-      renderList.push({ y: this.py, draw: () => this.drawRider(ctx, activePet) });
+      renderList.push({ y: this.py, draw: () => (this.ferried ? this.drawAfloat(ctx, this.px, this.py, 14, () => this.drawRider(ctx, activePet)) : this.drawRider(ctx, activePet)) });
     } else if (activePet && isVisible(this.petX, this.petY)) {
       const wet = !['bat', 'wisp'].includes(activePet.species) && (this.getWater(this.petX, this.petY)?.depth ?? 0) > 8;
       renderList.push({ y: this.petY, draw: () => (wet ? this.drawAfloat(ctx, this.petX, this.petY, 6, () => this.drawPet(ctx, activePet)) : this.drawPet(ctx, activePet)) });
@@ -8903,7 +9080,7 @@ export class WildHearthEngine {
   }
 
   private getPetHeight(pet: CaughtPet): number {
-    const base = { golem: 50, fox: 44, sheep: 42, mushroom: 38, slime: 36, bat: 36, wisp: 36 }[pet.species];
+    const base = { golem: 50, fox: 44, sheep: 42, mushroom: 38, slime: 36, bat: 36, wisp: 36, otter: 42, goat: 47 }[pet.species];
     return base * (1 + (pet.evolutionStage ?? 0) * 0.14) * SIZES[pet.size ?? 1].scale;
   }
 
@@ -9042,12 +9219,12 @@ export class WildHearthEngine {
       const dy = Math.sin(m.attackAngle);
       if (id === 'slam' || id === 'quake') disc(m.x, m.y, move.reach, full, color);
       else if (id === 'bite') disc(m.x + dx * 24, m.y + dy * 24, move.reach, full, color);
-      else if (id === 'spores' || id === 'boulders' || id === 'moonfall' || id === 'storm' || id === 'ring') disc(m.x, m.y + 6, m.radius + 8, full, color);
+      else if (id === 'spores' || id === 'boulders' || id === 'moonfall' || id === 'storm' || id === 'ring' || id === 'vault' || id === 'dive') disc(m.x, m.y + 6, m.radius + 8, full, color);
       else {
         // Rushes and shots show the line they will take
         const rush = move.reach > 60;
-        const length = rush ? move.reach : id === 'cross' || id === 'fissure' ? 240 : 150;
-        const half = rush ? m.radius + 8 : id === 'fan' || id === 'orbs' ? 26 : 10;
+        const length = rush ? move.reach : id === 'cross' || id === 'fissure' || id === 'gust' ? 240 : id === 'skim' ? 190 : 150;
+        const half = rush ? m.radius + 8 : id === 'gust' ? 64 : id === 'fan' || id === 'orbs' ? 26 : id === 'skim' ? 16 : 10;
         const lane = (to: number, alpha: number) => {
           ctx.globalAlpha = alpha;
           ctx.beginPath();
@@ -9090,6 +9267,15 @@ export class WildHearthEngine {
 
   /** Arms go up through the windup and come down with the blow; null is the standing picture. */
   private getMonsterPose(m: ActiveMonster) {
+    if (m.species === 'hawk') {
+      if (m.jump) return m.stateTimer / m.jump.total > 0.5 ? null : 'Raise' as const;
+      // Gathers its wings, then flings them open
+      if (m.state === 'windup') return 'Slam' as const;
+      if (m.state === 'attack') return null;
+      if (m.state === 'stunned' || m.hitFlash > 0) return 'Hurt' as const;
+      // Slow beats while it catches its breath: that is the moment to strike
+      return Math.floor(this.elapsed * (m.state === 'recover' ? 2.4 : 4.4)) % 2 ? 'Step1' as const : null;
+    }
     if (m.state === 'windup') {
       return 1 - m.stateTimer / MOVES[m.move ?? 'bite'].windup < 0.35 ? 'Windup' as const : 'Raise' as const;
     }
@@ -9112,7 +9298,7 @@ export class WildHearthEngine {
     const hover = HOVER[m.species] ?? 0;
     const hop = Math.abs(Math.sin(m.bobPhase));
     const rushing = m.state === 'attack' && (m.rush ?? 0) > 0;
-    const leap = rushing && m.move === 'leap' ? Math.sin(((m.rush ?? 0) / 0.3) * Math.PI) * 26 : 0;
+    const leap = rushing && m.move === 'leap' ? Math.sin(((m.rush ?? 0) / 0.3) * Math.PI) * 26 : m.jump ? Math.sin((1 - m.stateTimer / m.jump.total) * Math.PI) * m.jump.high : 0;
     const bob = (hover ? Math.sin(this.elapsed * 3 + m.id) * 3 : posed || m.state === 'windup' ? 0 : hop * 3.8) + leap;
     const targetH = this.getMonsterHeight(m);
 

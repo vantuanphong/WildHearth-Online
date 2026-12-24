@@ -1,7 +1,8 @@
 import { ReactNode, useRef, useState } from 'react';
 import { sfx } from '../game/audio';
 import { localize } from '../game/content';
-import { FISH_META, HERO_TINTS, MONSTER_META, WEAPON_META, getUnlockedSlots, getWeaponDamageBonus } from '../game/data';
+import { FISH_META, HERO_TINTS, WEAPON_META, getUnlockedSlots, getWeaponDamageBonus } from '../game/data';
+import { JOBS } from '../game/petWork';
 import { NO_STATS, STAT_META, StatId, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getResetCost, getStatBonus } from '../game/stats';
 import { getWeaponLabel, t } from '../game/i18n';
 import { AudioPrefs } from '../game/storage';
@@ -237,11 +238,11 @@ export function HeroProfileModal({
             <Section title={tr('So far', 'Đã làm được')}>
               <Line label={tr('Monsters defeated', 'Quái đã hạ')}>{save.monstersDefeated}</Line>
               <Line label={tr('Bosses defeated', 'Boss đã hạ')}>
-                {save.bossDefeats + (save.cavernBossDefeats ?? 0) + (save.frostBossDefeats ?? 0) + (save.nightMiniBossDefeats ?? 0)}
+                {save.bossDefeats + (save.cavernBossDefeats ?? 0) + (save.frostBossDefeats ?? 0) + (save.nightMiniBossDefeats ?? 0) + (save.hawkDefeats ?? 0)}
               </Line>
               <Line label={tr('Parries', 'Phản đòn')}>{save.perfectBlocks}</Line>
               <Line label={tr('Pet species', 'Loài thú cưng')}>
-                {species}/{Object.keys(MONSTER_META).length}
+                {species}/{Object.keys(JOBS).length}
               </Line>
               <Line label={tr('Fish species', 'Loài cá')}>
                 {new Set(save.caughtFishSpecies ?? []).size}/{Object.keys(FISH_META).length}

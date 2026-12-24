@@ -598,6 +598,13 @@ class SoundFX {
       } else if (species === 'golem') {
         this.tone(96 * p, 62 * p * end, 0.32 * long, 'sawtooth', 0.075 * v);
         this.noiseBurst(0.3 * long, 420, 130, 'lowpass', 0.08 * v, 1.2);
+      } else if (species === 'otter') {
+        for (let i = 0; i < 3; i += 1) this.tone((980 + i * 130) * p, (1320 + i * 90) * p * end, 0.06 * long, 'triangle', 0.034 * v, i * 0.075);
+      } else if (species === 'goat') {
+        for (let i = 0; i < 5; i += 1) this.tone((430 - i * 7) * p, (396 - i * 7) * p * end, 0.055 * long, 'sawtooth', 0.02 * v, i * 0.046);
+      } else if (species === 'hawk') {
+        this.tone(1750 * p, 860 * p * end, 0.5 * long, 'sawtooth', 0.028 * v);
+        this.tone(1790 * p, 900 * p * end, 0.5 * long, 'square', 0.012 * v, 0.02);
       } else if (species === 'bat') {
         this.tone(2500 * p, 3300 * p * end, 0.05, 'square', 0.009);
         this.tone(3100 * p, 2100 * p * end, 0.07 * long, 'square', 0.009, 0.06);
@@ -623,6 +630,9 @@ class SoundFX {
       } else if (kind === 'spore') {
         this.noiseBurst(0.3, 1300, 420, 'bandpass', 0.06, 0.8);
         this.tone(190, 110, 0.14, 'sine', 0.06);
+      } else if (kind === 'bolt') {
+        this.noiseBurst(0.07, 6200, 3000, 'highpass', 0.08, 1);
+        this.noiseBurst(0.42, 900, 90, 'lowpass', 0.12, 0.8, 0.05);
       } else if (kind === 'moon') {
         this.tone(980, 330, 0.3, 'sine', 0.05);
         this.noiseBurst(0.2, 2600, 700, 'bandpass', 0.04, 1.6);

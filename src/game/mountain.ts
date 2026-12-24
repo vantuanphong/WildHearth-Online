@@ -30,12 +30,18 @@ export const getSnowline = (y: number): number => (y > -6700 ? 0 : smooth(-6700,
 
 export const isByCliff = (y: number, above = 0, below = 0): boolean => CLIFFS.some((c) => y < c.foot + below && y > c.rim - above);
 
+/** On the face of a cliff, away from the steps. */
+export const isOnCliff = (x: number, y: number): boolean =>
+  CLIFFS.some((c) => y < c.foot + 34 && y > c.rim - 14 && !c.stairs.some((s) => Math.abs(x - s.x) < STAIR_HALF && (passable || !s.rubble)));
+
 /** Keeps a point on the terraces and the steps between them. */
-export function keepOnTerraces(x: number, y: number, radius: number): { x: number; y: number } {
+export function keepOnTerraces(x: number, y: number, radius: number, climbs = false): { x: number; y: number } {
   for (const c of CLIFFS) {
     const bottom = c.foot + 34;
     const top = c.rim - 14;
     if (y >= bottom || y <= top) continue;
+    // Not through the falls
+    if (climbs && (c !== CLIFFS[0] || Math.abs(x - 1030) > 130)) return { x, y };
     const stair = c.stairs.find((s) => Math.abs(x - s.x) < STAIR_HALF + 16 && (passable || !s.rubble));
     if (stair) {
       const room = STAIR_HALF - Math.min(16, radius * 0.7);

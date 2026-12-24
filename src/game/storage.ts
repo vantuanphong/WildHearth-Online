@@ -190,6 +190,7 @@ export function parseSave(raw: string): PlayerSave | null {
       dailyQuests: Array.isArray(parsed.dailyQuests) && parsed.dailyQuests.length > 0 ? parsed.dailyQuests : base.dailyQuests,
       bossDefeats: Number.isFinite(parsed.bossDefeats) ? Math.max(0, Math.floor(parsed.bossDefeats as number)) : 0,
       cavernBossDefeats,
+      hawkDefeats: Number.isFinite(parsed.hawkDefeats) ? Math.max(0, Math.floor(parsed.hawkDefeats as number)) : 0,
       frostBossDefeats: Number.isFinite(parsed.frostBossDefeats)
         ? Math.max(0, Math.floor(parsed.frostBossDefeats as number))
         : 0,

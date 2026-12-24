@@ -71,8 +71,8 @@ export class FarmScene {
     if (hand.strollIn > 0) return;
     hand.strollIn = 4 + Math.random() * 6;
     const between = (a: number, b: number) => a + Math.random() * (b - a);
-    if (pet.species === 'sheep') [hand.tx, hand.ty] = [between(186, 330), between(826, 852)];
-    else if (pet.species === 'fox') [hand.tx, hand.ty] = Math.random() < 0.5 ? [between(180, 330), between(818, 850)] : [between(585, 636), between(790, 850)];
+    if (pet.species === 'sheep' || pet.species === 'goat') [hand.tx, hand.ty] = [between(186, 330), between(826, 852)];
+    else if (pet.species === 'fox' || pet.species === 'otter') [hand.tx, hand.ty] = Math.random() < 0.5 ? [between(180, 330), between(818, 850)] : [between(585, 636), between(790, 850)];
     // Gardeners walk the rows
     else [hand.tx, hand.ty] = [between(262, 490), [650, 710, 770][Math.floor(Math.random() * 3)]];
   }
