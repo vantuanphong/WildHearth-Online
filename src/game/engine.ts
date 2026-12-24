@@ -119,10 +119,11 @@ import {
 import { takeItem } from './petFood';
 import { MOUNTS, whyNotRide } from './riding';
 import {
-  BRIDGE, CAMPS, CLIFF_Y, FALLS, HOP_END, HOP_START, HOP_STONES, NORTH_CHESTS, NORTH_TOP, UNDER_FALLS, getFlow, getRiverDepth, getWhirl, isOnBridge, isOnLedge, keepInValley,
+  BRIDGE, CAMPS, CLIFF_Y, FALLS, HOP_END, HOP_START, HOP_STONES, NORTH_CHESTS, NORTH_TOP, UNDER_FALLS, VALLEY_TOP, getFlow, getRiverDepth, getWhirl, isOnBridge, isOnLedge, getLyingSnow, keepInValley,
 } from './north';
 import { drawNorthCover, drawNorthGround, getNorthOverview } from './northGround';
 import { drawDragonflies, getNorthLife, updateNorthLife } from './northLife';
+import { CLIFFS, RUBBLE, getSnowline, setRubbleCleared } from './mountain';
 import { drawNorthWater, getNorthItems } from './northScene';
 import { Drill, DrillKind, drawDrill, pressDrill, startDrill, stepDrill } from './drills';
 import {
@@ -1777,7 +1778,31 @@ export class WildHearthEngine {
     return len > 0.01 ? { x: gx / len, y: gy / len } : { x: 0, y: 1 };
   }
 
+  /** Over the falls and down into the pool. */
+  private goOverFalls(dt: number): boolean {
+    if (this.plunge <= 0) {
+      if (!(this.swimming || this.surfing) || this.py > FALLS.top || this.py < FALLS.top - 34 || Math.abs(this.px - FALLS.x) > FALLS.half) return false;
+      this.plunge = 1;
+      this.dashTimer = 0;
+      this.showToast(this.tr('Over the falls!', 'Rớt thác rồi!'), 'warn');
+      sfx.dash();
+    }
+    this.plunge = Math.max(0, this.plunge - dt / 1.1);
+    this.invulnTimer = Math.max(this.invulnTimer, 0.3);
+    this.px += (FALLS.x + 30 - this.px) * dt * 2;
+    this.py = FALLS.top - 20 + (1 - this.plunge) ** 2 * (FALLS.foot + 60 - FALLS.top);
+    if (this.plunge > 0) return true;
+    sfx.splash();
+    this.triggerShake(6, 0.25);
+    this.stamina = Math.max(this.stamina, 45);
+    for (let i = 0; i < 26; i += 1) this.spawnParticle(this.px + (Math.random() - 0.5) * 40, this.py + 6, (Math.random() - 0.5) * 190, -90 - Math.random() * 130, i % 2 ? '#F2FBFF' : '#A9DDF2', 5, 0.6, 'circle');
+    return true;
+  }
+  /** Counts down from 1 while falling. */
+  private plunge = 0;
+
   private updateSwim(dt: number) {
+    if (this.plunge > 0) return;
     const water = this.drill?.kind === 'hop' || (this.dashTimer > 0 && !this.swimming && !this.surfing) ? null : this.getWater(this.px, this.py);
     const was = this.swimming;
     const wet = Boolean(water && water.depth > (was || this.surfing ? 5 : 10));
@@ -2304,8 +2329,8 @@ export class WildHearthEngine {
     } else if (zone === 'meadow') {
       this.px = 374;
       this.py = -90;
-    } else if (zone === 'pinewood' || zone === 'falls') {
-      const camp = CAMPS[zone === 'falls' ? 1 : 0];
+    } else if (zone === 'pinewood' || zone === 'falls' || zone === 'foothill' || zone === 'peak') {
+      const camp = CAMPS[['pinewood', 'falls', 'foothill', 'peak'].indexOf(zone)];
       this.px = camp.x + 34;
       this.py = camp.y + 26;
     } else if (zone === 'frost_cavern') {
@@ -2400,6 +2425,8 @@ export class WildHearthEngine {
 
   private getZone(): ZoneId {
     const { x, y } = this.getHeroPosition();
+    if (y < CLIFFS[3].foot) return 'peak';
+    if (y < CLIFFS[0].foot) return 'foothill';
     if (y < -4180) return 'falls';
     if (y < -1470) return 'pinewood';
     if (y < 0) return 'meadow';
@@ -4429,9 +4456,9 @@ export class WildHearthEngine {
           ? 'boss'
           : zone === 'cavern'
             ? 'ember'
-            : zone === 'frost_cavern'
+            : zone === 'frost_cavern' || zone === 'peak'
               ? 'frost'
-              : zone === 'forest' || zone === 'pinewood' || zone === 'falls'
+              : zone === 'forest' || zone === 'pinewood' || zone === 'falls' || zone === 'foothill'
                 ? night ? 'forestNight' : 'forest'
                 : zone === 'beach' && !night
                   ? 'beach'
@@ -5060,6 +5087,15 @@ export class WildHearthEngine {
   private ram() {
     const pet = this.getActivePet();
     if (pet?.species !== 'golem') return;
+    if (!this.save.openings?.includes('rubble') && Math.hypot(RUBBLE.x - this.px, RUBBLE.y - this.py) < 84) {
+      this.save.openings = [...(this.save.openings ?? []), 'rubble'];
+      setRubbleCleared(true);
+      sfx.wallSlam();
+      this.triggerShake(7, 0.3);
+      for (let i = 0; i < 34; i += 1) this.spawnParticle(RUBBLE.x + (Math.random() - 0.5) * 70, RUBBLE.y - 8, (Math.random() - 0.5) * 230, -60 - Math.random() * 170, ['#69747B', '#87918F', '#A7AFA8'][i % 3], 5 + (i % 3) * 2, 0.8, 'circle');
+      this.showToast(this.tr('The way is clear, and stays so', 'Mở được lối tắt rồi, từ giờ đi thẳng luôn'), 'gold');
+      this.callbacks.onSaveChange({ ...this.save });
+    }
     for (const m of [...this.monsters]) {
       if (m.hp <= 0 || m.tied || this.rammed.has(m.id) || Math.hypot(m.x - this.px, m.y - this.py) > m.radius + 30) continue;
       this.rammed.add(m.id);
@@ -5602,7 +5638,7 @@ export class WildHearthEngine {
       this.pMoveAmp = Math.max(0, this.pMoveAmp - dt * 5);
       if (this.riding) this.ram();
     } else {
-      const move = this.drill ? { x: 0, y: 0 } : this.getMoveVector();
+      const move = this.drill || this.plunge > 0 ? { x: 0, y: 0 } : this.getMoveVector();
       const baseSpeed = this.save.weapon === 'bow' ? 231 : 210;
       const windSpeedMul = activeAura === 'aura_wind' ? 1 + Math.min(0.24, 0.12 * auraScale) : 1.0;
       const mealSpeedMul = 1 + (this.save.activeMealBuff?.speedPct ?? 0) / 100;
@@ -5631,9 +5667,9 @@ export class WildHearthEngine {
                 ? cave === 'frost' ? 'snow' : 'stone'
                 : onPlaza
                   ? 'cobble'
-                  : this.snowCover > 0.4
+                  : this.snowCover > 0.4 || getSnowline(this.py) > 0.5
                     ? 'snow'
-                    : this.px < 60 ? 'sand' : 'grass'
+                    : this.py < CLIFFS[1].foot ? 'stone' : this.px < 60 ? 'sand' : 'grass'
           );
         }
         // Subtle sunlit footstep dust puffs while walking briskly
@@ -5655,6 +5691,7 @@ export class WildHearthEngine {
       }
     }
 
+    setRubbleCleared(Boolean(this.save.openings?.includes('rubble')));
     this.updateSwim(dt);
     this.waterRings = this.waterRings.filter((r) => (r.life -= dt * 1.3) > 0);
     // Resolve smooth solid collisions & clamp player within world bounds (including west Sunset Beach & pier)
@@ -5666,8 +5703,8 @@ export class WildHearthEngine {
     }
     this.px = Math.max(-276, Math.min(WORLD_WIDTH - 46, pCol.x));
     this.py = Math.min(WORLD_HEIGHT - 44, pCol.y);
-    Object.assign(this, this.toHero(keepInValley(this.px, this.py, 15)));
-    if (!this.swimming && this.drill?.kind !== 'hop') this.stayInShallows(from, dt);
+    if (!this.goOverFalls(dt)) Object.assign(this, this.toHero(keepInValley(this.px, this.py, 15)));
+    if (this.plunge <= 0 && !this.swimming && this.drill?.kind !== 'hop') this.stayInShallows(from, dt);
     this.updateLesson(dt);
 
     // Thin out any tree the hero is standing behind
@@ -6545,6 +6582,9 @@ export class WildHearthEngine {
     }
     const camp = hint || this.indoors ? null : this.getCampNear();
     if (camp) hint = this.save.camps?.includes(camp.id) ? this.tr('Rest by the fire', 'Nghỉ bên bếp lửa') : this.tr('Light the fire', 'Nhóm lửa');
+    if (!hint && !this.indoors && !this.save.openings?.includes('rubble') && Math.hypot(RUBBLE.x - this.px, RUBBLE.y + 24 - this.py) < 74) {
+      hint = this.tr('Too heavy. A golem at a run could break it.', 'Nặng quá. Cưỡi golem lướt vào may ra vỡ.');
+    }
     if (!hint && !this.indoors && this.getWildChest()) hint = this.tr('Open the chest', 'Mở rương');
     const ripe = hint || this.indoors ? null : this.getRipePlant();
     if (ripe) hint = this.tr(`Pick ${FRUIT_META[ripe.fruit].name}`, `Hái ${localize(FRUIT_META[ripe.fruit].name, 'vi')}`);
@@ -7051,7 +7091,7 @@ export class WildHearthEngine {
 
     // 4. Depth-sorted draw list with frustum culling (trees, cottage, NPCs, monsters, player, pet, lanterns)
     const evening = eveningGlow;
-    const snow = this.snowCover;
+    const snow = Math.max(this.snowCover, getLyingSnow(this.py));
     drawSunShadows(ctx, this.getShadowCasters(isVisible), getSun(this.save.timeOfDay, this.save.weather), view);
     const renderList: Array<{ y: number; draw: () => void }> = getStructures(ctx, view, this.save.language ?? 'en', snow);
     for (const prop of SCENERY) {
@@ -7771,6 +7811,8 @@ export class WildHearthEngine {
     if (this.save.weather === 'sunny' || this.save.weather === 'autumn') drawCloudShadows(ctx, air, this.weatherBlend);
     if (this.prevWeather !== this.save.weather) drawWeather(ctx, this.prevWeather, 1 - this.weatherBlend, air);
     drawWeather(ctx, this.save.weather, this.weatherBlend, air);
+    // It snows a little up there on any day
+    if (this.save.weather !== 'snow' && this.py < -6900) drawWeather(ctx, 'snow', getSnowline(this.py) * 0.7, air);
 
     ctx.restore();
 
@@ -7863,13 +7905,15 @@ export class WildHearthEngine {
   }
 
   /** Paint the whole world, scenery included, onto the map screen's canvas. */
-  public paintWorldMap(target: HTMLCanvasElement, north = false) {
+  public paintWorldMap(target: HTMLCanvasElement, region: 'home' | 'valley' | 'mountain' = 'home') {
     const ctx = target.getContext('2d');
     if (!ctx || !this.groundCanvas) return;
-    if (north) {
+    if (region !== 'home') {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(getNorthOverview(), 0, 0, target.width, target.height);
+      const all = getNorthOverview();
+      const cut = Math.round(all.height * (1 - VALLEY_TOP / NORTH_TOP));
+      ctx.drawImage(all, 0, region === 'valley' ? cut : 0, all.width, region === 'valley' ? all.height - cut : cut, 0, 0, target.width, target.height);
       return;
     }
     const scale = target.width / this.groundCanvas.width;

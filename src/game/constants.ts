@@ -149,6 +149,18 @@ export const SPAWN_POINTS: Array<{
   { x: 780, y: -3640, species: ['fox', 'mushroom'], zone: 'forest', level: [7, 12] },
   { x: 1440, y: -3880, species: ['golem', 'fox'], zone: 'forest', level: [8, 13] },
   { x: 800, y: -4360, species: ['wisp', 'slime'], zone: 'forest', level: [9, 14] },
+  // Up the mountain
+  { x: 760, y: -5290, species: ['sheep', 'golem'], zone: 'forest', level: [10, 15] },
+  { x: 1180, y: -5740, species: ['fox', 'golem'], zone: 'forest', level: [11, 16] },
+  { x: 900, y: -6280, species: ['golem', 'bat'], zone: 'forest', level: [12, 17] },
+  { x: 1240, y: -6420, species: ['sheep', 'golem'], zone: 'forest', level: [12, 18] },
+  { x: 780, y: -6640, species: ['bat', 'fox'], zone: 'forest', level: [13, 18] },
+  { x: 1000, y: -7220, species: ['golem', 'bat'], zone: 'forest', level: [14, 20] },
+  { x: 700, y: -7380, species: ['sheep', 'wisp'], zone: 'forest', level: [14, 20] },
+  { x: 1000, y: -7650, species: ['bat', 'golem'], zone: 'forest', level: [15, 21] },
+  { x: 1140, y: -8190, species: ['wisp', 'sheep'], zone: 'frost_cavern', level: [16, 23] },
+  { x: 640, y: -8420, species: ['golem', 'wisp'], zone: 'frost_cavern', level: [17, 24] },
+  { x: 1260, y: -8560, species: ['bat', 'wisp'], zone: 'frost_cavern', level: [17, 25] },
   // Ember Cavern
   { x: 1690, y: 250, species: ['bat', 'slime'], zone: 'cavern', level: [8, 14] },
   { x: 1715, y: 660, species: ['golem', 'mushroom'], zone: 'cavern', level: [9, 16] },

@@ -164,6 +164,7 @@ export function parseSave(raw: string): PlayerSave | null {
       practice: readPractice(parsed.practice),
       baitBox: parsed.baitBox === true,
       camps: Array.isArray(parsed.camps) ? parsed.camps.filter((id) => typeof id === 'string') : [],
+      openings: Array.isArray(parsed.openings) ? parsed.openings.filter((id) => typeof id === 'string') : [],
       chests: Array.isArray(parsed.chests) ? parsed.chests.filter((id) => typeof id === 'string') : [],
       activePreset,
       presets: [

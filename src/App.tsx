@@ -200,7 +200,7 @@ export default function App() {
           currentZone={hud.zone}
           hero={engineRef.current.getHeroPosition()}
           camps={save.camps ?? []}
-          paint={(canvas, north) => engineRef.current?.paintWorldMap(canvas, north)}
+          paint={(canvas, region) => engineRef.current?.paintWorldMap(canvas, region)}
           onTravel={(zone) => {
             engineRef.current?.teleportZone(zone);
             setActiveModal(null);

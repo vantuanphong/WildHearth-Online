@@ -196,6 +196,7 @@ const small = (kind: PropKind, spots: Array<[number, number]>, solid?: number): 
 
 export const SCENERY: Prop[] = [
   ...NORTH_ROCKS.map(({ x, y, r }): Prop => {
+    if (y < -5900) return r < 0.7 ? { x, y, kind: 'boulder', ground: y < -7500 ? 'frost' : 'forest', variant: r < 0.4 ? 0 : 1, solid: r < 0.4 ? 15 : 19 } : { x, y, kind: 'spire', ground: 'frost', variant: r < 0.85 ? 0 : 1, solid: 12 };
     if (r < 0.5) return { x, y, kind: 'boulder', ground: 'forest', variant: r < 0.25 ? 0 : 1, solid: r < 0.25 ? 15 : 19 };
     return r < 0.68 ? { x, y, kind: 'log', solid: 15 } : r < 0.84 ? { x, y, kind: 'stump', solid: 13 } : { x, y, kind: 'mushrooms' };
   }),

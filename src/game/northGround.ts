@@ -1,5 +1,7 @@
 import { getLoadedSprite, getLoadedTile, getTileRevision } from './assetLoader';
 import { WORLD_MIN_X, WORLD_WIDTH } from './data';
+import { CLIFFS, getRockiness, getSnowline, isByCliff } from './mountain';
+import { getHighCover, getHighTrail, getMountainDetail } from './mountainGround';
 import { hash2, noise, noiseTexture } from './noise';
 import { BRIDGE, CLIFF_Y, FALLS, FAR_TREES, NORTH_TOP, getRiverDepth, getSeaEdge, getTrailDistance, getValley } from './north';
 import { getGrassTile } from './sprites';
@@ -44,7 +46,7 @@ function getShade(x: number, y: number): number {
   const glade = smooth(0.62, 0.78, noise(x * 0.32 + 20, y * 0.4 + 90)) * 0.6 * smooth(0, 90, open);
   const wild = 1 - Math.max(fields * smooth(-70, 60, open), glade);
   const old = smooth(-110, 110, x - getForestBorderX(y));
-  return old + (wild - old) * smooth(0, 260, -y);
+  return (old + (wild - old) * smooth(0, 260, -y)) * (1 - smooth(-5100, -5950, y));
 }
 
 /** Everything lying on top of the grass at a point, or null where the grass shows. */
@@ -62,6 +64,8 @@ function getDetail(x: number, y: number): [Rgb, number] | null {
   }
 
   if (y < CLIFF_Y + 40) {
+    const high = getMountainDetail(x, y);
+    if (high) return high;
     const foot = CLIFF_Y + (noise(x * 1.3, 8) - 0.5) * 34;
     const rim = FALLS.top + (noise(x * 1.1, 60) - 0.5) * 30;
     if (y < foot && y > rim) {
@@ -79,7 +83,6 @@ function getDetail(x: number, y: number): [Rgb, number] | null {
       if (hash2(x, y) < (y - foot) / 26) return null;
       return [pick(ROCK, noise(x * 2, y * 2) * 0.7), 1];
     }
-    if (y <= rim && Math.abs(x - FALLS.x) < FALLS.half - 6 + (noise(4, y * 2) - 0.5) * 20) return [pick(WATER, 0.3 + noise(x * 2.4, y * 0.8) * 0.5), 1];
   }
 
   const depth = getRiverDepth(x, y) + (noise(x * 1.2, y * 1.2) - 0.5) * 13;
@@ -96,6 +99,7 @@ function getDetail(x: number, y: number): [Rgb, number] | null {
     return [pick(WATER, Math.min(1, depth / 60) * 0.78 + ripple * 0.24), 1];
   }
 
+  if (y < CLIFFS[0].rim) return getHighTrail(x, y) ?? getHighCover(x, y);
   const trail = getTrailDistance(x + (noise(y * 0.5, 40) - 0.5) * 40, y) / 21 + (noise(x * 1.6, y * 1.6) - 0.5) * 0.9;
   if (trail < 1 && !(trail > 0.72 && hash2(x, y) < (trail - 0.72) / 0.28)) return [pick(DIRT, noise(x * 1.4 + 20, y * 1.8) * 0.75 + (1 - trail) * 0.3), 0.92];
   return null;
@@ -122,10 +126,12 @@ function* plant(ctx: CanvasRenderingContext2D, x0: number, y0: number, h: number
         else if (depth > -16 && depth < -6 && r > 0.88) drawPlant(ctx, 'pebbles', x - x0, y - y0);
         if (depth > -16) continue;
       }
+      if (isByCliff(y, 12, 34)) continue;
+      const snowy = getSnowline(y) > 0.25;
       const trail = getTrailDistance(x, y);
       if (trail < 30) {
         if (trail < 17 ? r < 0.028 : r < 0.02) drawPlant(ctx, 'pebbles', x - x0, y - y0);
-        else if (trail > 15 && r > 0.8) drawPlant(ctx, 'tuft', x - x0, y - y0);
+        else if (!snowy && trail > 15 && r > 0.8) drawPlant(ctx, 'tuft', x - x0, y - y0);
         continue;
       }
       if (getShade(x, y) >= 0.4) continue;
@@ -142,7 +148,7 @@ function* plant(ctx: CanvasRenderingContext2D, x0: number, y0: number, h: number
     }
     if (gy % 80 === 0) yield;
   }
-  growWoods(ctx, x0, y0, WIDE, h, (x, y) => y < -4 && getShade(x, y) > 0.55 && !getDetail(x, y) && getTrailDistance(x, y) > 32 && !(y < CLIFF_Y + 60 && y > FALLS.top - 10));
+  growWoods(ctx, x0, y0, WIDE, h, (x, y) => y < -4 && getShade(x, y) > 0.55 && getRockiness(y) < 0.5 && !getDetail(x, y) && getTrailDistance(x, y) > 32 && !isByCliff(y, 10, 60));
 }
 
 interface Chunk {
@@ -395,7 +401,7 @@ function paintCover(kind: 'snow' | 'puddles', x0: number, y0: number): HTMLCanva
       const wy = y0 + y * ART;
       const n = kind === 'snow' ? noise(wx * 0.62, wy * 0.8) : noise(wx * 0.85 + 90, wy * 1.7 + 40);
       if (n < (kind === 'snow' ? 0.28 : 0.79)) continue;
-      if (getRiverDepth(wx, wy) > -4 || wx < getSeaEdge(wy) + 24 || (wy < CLIFF_Y && wy > FALLS.top)) continue;
+      if (getRiverDepth(wx, wy) > -4 || wx < getSeaEdge(wy) + 24 || isByCliff(wy)) continue;
       const i = (y * side + x) * 4;
       if (kind === 'snow') {
         const depth = n + (hash2(x, y) - 0.5) * 0.16;
@@ -433,9 +439,9 @@ export function getNorthOverview(): HTMLCanvasElement {
       const outside = wx < left - 30 || wx > right + 30;
       const hit = getDetail(wx, wy);
       const speck = hash2(x, y);
-      const color = hit && !(outside && getRiverDepth(wx, wy) < -10 && wy > FALLS.top && wy < -600)
+      const color = hit && hit[1] > 0.5 && !(outside && getRiverDepth(wx, wy) < -10 && wy > FALLS.top - 700 && wy < -600)
         ? hit[0]
-        : outside ? pick(woods, speck * 0.7) : getShade(wx, wy) > 0.5 ? pick(woods, 0.5 + speck * 0.5) : pick(grass, speck);
+        : outside && wy > -6000 ? pick(woods, speck * 0.7) : getShade(wx, wy) > 0.5 ? pick(woods, 0.5 + speck * 0.5) : pick(grass, speck);
       const i = (y * w + x) * 4;
       image.data.set(color, i);
       image.data[i + 3] = 255;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { WORLD_HEIGHT, WORLD_MIN_X, WORLD_WIDTH } from '../game/data';
-import { NORTH_TOP } from '../game/north';
+import { NORTH_TOP, VALLEY_TOP } from '../game/north';
 import { getZoneLabel, t } from '../game/i18n';
 import { LanguageCode, ZoneId } from '../game/types';
 
@@ -11,10 +11,17 @@ interface WorldMapModalProps {
   hero: { x: number; y: number };
   /** Camp fires already lit. */
   camps: string[];
-  paint: (canvas: HTMLCanvasElement, north: boolean) => void;
+  paint: (canvas: HTMLCanvasElement, region: Region) => void;
   onTravel: (zone: ZoneId) => void;
   onClose: () => void;
 }
+
+type Region = 'home' | 'valley' | 'mountain';
+const REGIONS: Array<{ id: Region; name: [string, string]; top: number; bottom: number }> = [
+  { id: 'home', name: ['Village and woods', 'Làng và rừng'], top: 0, bottom: WORLD_HEIGHT },
+  { id: 'valley', name: ['The valley', 'Thung lũng'], top: VALLEY_TOP, bottom: 0 },
+  { id: 'mountain', name: ['The mountain', 'Núi Bão'], top: NORTH_TOP, bottom: VALLEY_TOP },
+];
 
 const ZONES: Array<{ id: ZoneId; x: number; y: number }> = [
   { id: 'beach', x: -120, y: 600 },
@@ -26,33 +33,33 @@ const ZONES: Array<{ id: ZoneId; x: number; y: number }> = [
   { id: 'frost_cavern', x: 1640, y: 1270 },
 ];
 
-const NORTH: Array<{ id: ZoneId; x: number; y: number; camp?: string }> = [
+const MOUNTAIN: Array<{ id: ZoneId; x: number; y: number; camp?: string }> = [
+  { id: 'foothill', x: 1400, y: -5440, camp: 'foot' },
+  { id: 'peak', x: 800, y: -8620, camp: 'peak' },
+];
+const NORTH: typeof MOUNTAIN = [
   { id: 'meadow', x: 560, y: -760 },
   { id: 'pinewood', x: 640, y: -2560, camp: 'river' },
   { id: 'falls', x: 1420, y: -4480, camp: 'falls' },
 ];
-const isNorth = (y: number) => y < 0;
-
-const placeNorth = (x: number, y: number) => ({
-  left: `${((x - WORLD_MIN_X) / (WORLD_WIDTH - WORLD_MIN_X)) * 100}%`,
-  top: `${((y - NORTH_TOP) / -NORTH_TOP) * 100}%`,
-});
-const placeHome = (x: number, y: number) => ({
-  left: `${((x - WORLD_MIN_X) / (WORLD_WIDTH - WORLD_MIN_X)) * 100}%`,
-  top: `${(y / WORLD_HEIGHT) * 100}%`,
-});
+const regionOf = (y: number): Region => REGIONS.find((r) => y >= r.top && y < r.bottom)?.id ?? 'home';
 
 export function WorldMapModal({ language, currentZone, hero, camps, paint, onTravel, onClose }: WorldMapModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [north, setNorth] = useState(isNorth(hero.y));
-  const place = north ? placeNorth : placeHome;
-  const zones: typeof NORTH = north ? NORTH : ZONES;
+  const [region, setRegion] = useState<Region>(regionOf(hero.y));
+  const north = region !== 'home';
+  const { top, bottom } = REGIONS.find((r) => r.id === region)!;
+  const place = (x: number, y: number) => ({
+    left: `${((x - WORLD_MIN_X) / (WORLD_WIDTH - WORLD_MIN_X)) * 100}%`,
+    top: `${((y - top) / (bottom - top)) * 100}%`,
+  });
+  const zones: typeof NORTH = region === 'home' ? ZONES : region === 'valley' ? NORTH : MOUNTAIN;
 
   useEffect(() => {
-    if (canvasRef.current) paint(canvasRef.current, north);
+    if (canvasRef.current) paint(canvasRef.current, region);
     // The game is paused while the map is open, so one paint is enough
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [north]);
+  }, [region]);
 
   const zoneButton = ({ id, camp }: (typeof NORTH)[number], className: string) => (
     <button
@@ -91,22 +98,22 @@ export function WorldMapModal({ language, currentZone, hero, camps, paint, onTra
           </button>
         </div>
         <div className="mb-2 flex gap-2">
-          {[false, true].map((to) => (
-            <button key={String(to)} type="button" aria-pressed={north === to} onClick={() => setNorth(to)} className={`hud-tag min-h-9 px-3 pointer-coarse:min-h-11 ${north === to ? 'hud-tag-current' : ''}`}>
-              {to ? t(language, 'The north', 'Phía bắc') : t(language, 'Village and woods', 'Làng và rừng')}
+          {REGIONS.map(({ id, name }) => (
+            <button key={id} type="button" aria-pressed={region === id} onClick={() => setRegion(id)} className={`hud-tag min-h-9 px-3 pointer-coarse:min-h-11 ${region === id ? 'hud-tag-current' : ''}`}>
+              {t(language, ...name)}
             </button>
           ))}
         </div>
         <div className={`relative border-2 border-[#2A170C] ${north ? 'mx-auto w-[min(100%,40vh)]' : ''}`}>
           <canvas
-            key={String(north)}
+            key={region}
             ref={canvasRef}
             width={north ? 225 : 1350}
             height={north ? 427 : 950}
             className="block w-full"
             style={{ imageRendering: north ? 'pixelated' : 'auto' }}
           />
-          {isNorth(hero.y) === north && <span
+          {regionOf(hero.y) === region && <span
             className="absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 border-2 border-[#2A170C] bg-white"
             style={place(hero.x, hero.y)}
             aria-hidden="true"

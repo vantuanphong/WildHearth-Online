@@ -22,6 +22,8 @@ const SIGNS: Array<{ x: number; y: number; arrow: string; zone: ZoneId }> = [
   { x: 462, y: 62, arrow: '↑', zone: 'meadow' },
   { x: 590, y: -1530, arrow: '↑', zone: 'pinewood' },
   { x: 1180, y: -3570, arrow: '↑', zone: 'falls' },
+  { x: 1286, y: -4650, arrow: '↑', zone: 'foothill' },
+  { x: 696, y: -7690, arrow: '↑', zone: 'peak' },
   { x: 282, y: 850, arrow: '↓', zone: 'lakeside' },
   { x: 712, y: 1100, arrow: '→', zone: 'forest' },
   { x: 1424, y: 312, arrow: '→', zone: 'cavern' },

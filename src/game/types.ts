@@ -217,6 +217,8 @@ export interface PlayerSave {
   /** Carrying Finn's bait box. */
   baitBox?: boolean;
   chests?: string[];
+  /** Ways opened for good. */
+  openings?: string[];
   seeds: Record<CropId, number>;
   harvested: Record<CropId, number>;
   /** Picked from wild bushes and trees. */
@@ -268,7 +270,7 @@ export interface PlayerSave {
   stats?: { str: number; vit: number; agi: number; spi: number };
 }
 
-export type ZoneId = 'beach' | 'town' | 'farm' | 'lakeside' | 'forest' | 'cavern' | 'frost_cavern' | 'meadow' | 'pinewood' | 'falls';
+export type ZoneId = 'beach' | 'town' | 'farm' | 'lakeside' | 'forest' | 'cavern' | 'frost_cavern' | 'meadow' | 'pinewood' | 'falls' | 'foothill' | 'peak';
 
 export interface LiveHudSnapshot {
   hp: number;

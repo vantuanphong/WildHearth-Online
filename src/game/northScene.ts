@@ -1,7 +1,8 @@
 import { getLoadedSprite } from './assetLoader';
 import { drawSnowCap } from './groundCover';
+import { RUBBLE } from './mountain';
 import { hash2 } from './noise';
-import { BRIDGE, CAMPS, FALLS, HOP_STONES, NORTH_CHESTS, WALL_TREES, getFlow, getRiverDepth } from './north';
+import { BRIDGE, CAMPS, FALLS, HOP_STONES, NORTH_CHESTS, getLyingSnow, WALL_TREES, getFlow, getRiverDepth } from './north';
 import { bake, drawFlame, drawProp, getPropImage, step } from './scenery';
 import { PlayerSave } from './types';
 
@@ -71,8 +72,13 @@ export function getNorthItems(ctx: CanvasRenderingContext2D, save: PlayerSave, e
         const x = Math.round(tree.x - w / 2);
         const y = tree.y + 12 - tree.h;
         ctx.drawImage(sprite, x, y, w, tree.h);
-        drawSnowCap(ctx, sprite, x, y, w, tree.h, snow, 0.8);
+        drawSnowCap(ctx, sprite, x, y, w, tree.h, Math.max(snow, getLyingSnow(tree.y)), 0.8);
       },
+    });
+  }
+  if (!save.openings?.includes('rubble') && isVisible(RUBBLE.x, RUBBLE.y)) {
+    [[-26, 0, 1], [24, 4, 1], [0, 14, 0], [-4, -16, 1]].forEach(([dx, dy, variant]) => {
+      items.push({ y: RUBBLE.y + dy, draw: () => drawProp(ctx, getPropImage({ x: 0, y: 0, kind: 'boulder', ground: 'forest', variant }), RUBBLE.x + dx, RUBBLE.y + dy) });
     });
   }
   for (const camp of CAMPS) {
