@@ -145,7 +145,8 @@ import type { TradeId } from './types';
 import {
   CLOUD_GATES, Flight, LENT_SWORD, PartingSword, STEP_ON, TAKE_OFF_COST, drawCloudGate, drawFlyingSword, drawLentSword, drawPartingSword, getFlying, startFlight, steer, stepFlight,
 } from './flight';
-import { CLEAR, Jump, JUMP_COST, getJumpPose, startJump, stepJump, touchDown, vault } from './jump';
+import { CLEAR, Jump, JUMP_COST, getJumpPose, kickOff, startFall, startJump, stepJump, touchDown, vault } from './jump';
+import { REACH, Roof, getRoofHeight, getRoofs, isOverHouse, isOverTiles, keepOffChimney } from './roofs';
 import { BLOW, Dig, FlyingOre, IMPACT, STAND, drawFlyingOre, drawOreRock, drawPick, getDigPose, moveOre } from './mining';
 import { countFavor, getFavorLine, getFavorTalk, getOpenFavors } from './favors';
 import { SCENERY, drawFlame, drawHearthFire, drawProp, getCrystalImage, getPropImage } from './scenery';
@@ -268,6 +269,11 @@ export class WildHearthEngine {
   /** 0..1 while a sheep is over a fence. */
   private leap = 0;
   private jump: Jump | null = null;
+  /** The roof the hero stands on. */
+  private roof: Roof | null = null;
+  /** Over the edge of a house: eased past the wall instead of thrown clear of it. */
+  private slipping = false;
+  private airSteps: Array<{ x: number; y: number; t: number }> = [];
   private hintShown = false;
   private flight: Flight | null = null;
   private partingSword: PartingSword | null = null;
@@ -735,12 +741,26 @@ export class WildHearthEngine {
 
   /** Off the ground, whether high or low. */
   private isAloft(): boolean {
-    return this.jump?.phase === 'air' || Boolean(this.flight);
+    return this.jump?.phase === 'air' || Boolean(this.flight) || Boolean(this.roof);
   }
 
   /** Height of the hero's feet. */
   private getLift(): number {
-    return this.flight?.z ?? this.jump?.z ?? 0;
+    return this.flight?.z ?? this.jump?.z ?? this.getFloor();
+  }
+
+  /** The house right below the hero, once it is high enough to be above the edge of the roof. */
+  private getHouseBelow(): Roof | null {
+    if (this.roof) return this.roof;
+    const z = this.flight?.z ?? (this.jump?.phase === 'air' ? this.jump.z : 0);
+    if (!z || this.indoors) return null;
+    return getRoofs(this.save.cottageLevel).find((r) => isOverHouse(r, this.px, this.py) && z >= getRoofHeight(r, this.px, this.py) - REACH) ?? null;
+  }
+
+  /** Height of what the hero stands on or would come down on. */
+  private getFloor(): number {
+    const house = this.getHouseBelow();
+    return house && isOverTiles(house, this.px, this.py) ? getRoofHeight(house, this.px, this.py) : 0;
   }
 
   /** High enough for what runs or bursts along the ground to miss. */
@@ -760,7 +780,7 @@ export class WildHearthEngine {
       return;
     }
     if (this.standUp()) return;
-    if (this.isBusySwimming() || this.washed || this.sunk || this.plunge > 0 || (this.jump && this.jump.phase === 'air')) return;
+    if (this.isBusySwimming(false) || this.washed || this.sunk || this.plunge > 0 || (this.jump && this.jump.phase === 'air')) return;
     if (cardUid && (this.cardCooldowns.get(cardUid) ?? 0) > 0) return;
     if (this.isUnderRoof(this.px, this.py)) {
       this.showToast(this.tr('No room to fly in here', 'Trong này thấp quá, không bay được'), 'warn');
@@ -773,12 +793,15 @@ export class WildHearthEngine {
     this.stamina -= TAKE_OFF_COST;
     this.dismount();
     this.dig = null;
+    const from = this.getFloor();
     this.jump = null;
+    this.roof = null;
     this.fishingState = 'idle';
     this.mouseDownLeft = false;
     this.bufferedAction = null;
     if (this.blocking) this.setBlockingState(false);
     this.flight = startFlight(Math.cos(this.pFacing) < 0);
+    this.flight.z = from;
     this.gatesPassed = 0;
     if (cardUid) {
       this.cardCooldowns.set(cardUid, getCardSlotCooldown('sword_flight'));
@@ -806,6 +829,7 @@ export class WildHearthEngine {
     if (!f || f.phase === 'drop') return;
     f.phase = 'drop';
     f.goal = { x: this.px, y: this.py };
+    if (getRoofs(this.save.cottageLevel).some((r) => isOverTiles(r, this.px, this.py))) return;
     for (let r = 0; r < 1500; r += r < 200 ? 12 : 30) {
       for (let i = 0; i < (r ? 16 : 1); i += 1) {
         const a = (i / 16) * Math.PI * 2;
@@ -862,7 +886,9 @@ export class WildHearthEngine {
     this.heroIdleTime = 0;
     this.deepWarning = Math.max(0, this.deepWarning - dt);
     const far = f.goal ? Math.hypot(f.goal.x - this.px, f.goal.y - this.py) : 0;
-    const down = stepFlight(f, dt, far);
+    const goal = f.goal;
+    const house = goal ? getRoofs(this.save.cottageLevel).find((r) => isOverTiles(r, goal.x, goal.y)) : undefined;
+    const down = stepFlight(f, dt, far, house && goal ? getRoofHeight(house, goal.x, goal.y) : 0);
     const pace = Math.hypot(f.vx, f.vy);
     if (f.phase !== 'drop') {
       this.stamina = Math.max(0, this.stamina - getFlying(getWaterLevel(this.save, 'fly')).drain * (pace > 40 ? 1 : 0.5) * dt);
@@ -879,14 +905,18 @@ export class WildHearthEngine {
     }
     if (!down) return;
     this.flight = null;
-    this.partingSword = { x: this.px, y: this.py + 10, left: f.left, t: 0 };
+    this.roof = house ?? null;
+    if (this.roof) this.py = keepOffChimney(this.roof, this.px, this.py);
+    const floor = this.getFloor();
+    this.partingSword = { x: this.px, y: this.py + 10 - floor, left: f.left, t: 0 };
     this.pFacing = f.left ? Math.PI : 0;
     this.jump = startJump(this.px, this.py, false);
+    this.jump.z = floor;
     touchDown(this.jump);
     this.petX = this.px + (f.left ? 28 : -28);
-    this.petY = this.py + 6;
+    this.petY = house ? house.front + 26 : this.py + 6;
     sfx.land();
-    for (let i = 0; i < 8; i += 1) this.spawnParticle(this.px + (i - 3.5) * 5, this.py + 12, (i - 3.5) * 24, -14 - Math.random() * 18, i % 2 ? '#F2ECE1' : '#D4C7B2', 3.6, 0.32, 'circle', { drag: 0.88 });
+    for (let i = 0; i < 8; i += 1) this.spawnParticle(this.px + (i - 3.5) * 5, this.py + 12 - floor, (i - 3.5) * 24, -14 - Math.random() * 18, i % 2 ? '#F2ECE1' : '#D4C7B2', 3.6, 0.32, 'circle', { drag: 0.88 });
     if (this.gatesPassed && getLessonStep(this.save, 'fly') === 3) this.showToast(this.tr('You touched the ground. From the first cloud again.', 'Chạm đất rồi. Bay lại từ vòng đầu nhé.'), 'info');
     this.gatesPassed = 0;
     this.pushHud();
@@ -918,6 +948,16 @@ export class WildHearthEngine {
       this.showToast(this.tr('Get off your pet to jump (H)', 'Xuống thú rồi mới nhảy được (H)'), 'info');
       return;
     }
+    if (this.jump?.phase === 'air' && !this.jump.twice && this.dashTimer <= 0 && this.stamina >= JUMP_COST) {
+      // Kicks off the air itself
+      this.stamina -= JUMP_COST;
+      const { x, y } = this.getMoveVector();
+      if (x || y) this.pFacing = Math.atan2(y, x);
+      kickOff(this.jump, Boolean(x || y));
+      sfx.kickOff();
+      this.airSteps.push({ x: this.px, y: this.py + 13 - this.jump.z, t: 0 });
+      return;
+    }
     if (this.dashTimer > 0 || (this.jump && this.jump.phase !== 'land')) {
       this.bufferedAction = { type: 'jump', timer: 0.14 };
       return;
@@ -934,32 +974,48 @@ export class WildHearthEngine {
     const move = this.getMoveVector();
     if (move.x || move.y) this.pFacing = Math.atan2(move.y, move.x);
     this.jump = startJump(this.px, this.py, Boolean(move.x || move.y));
+    this.jump.z = this.getFloor();
     this.heroIdleTime = 0;
   }
 
   /** Runs once the frame's walking and bumping into things is done. */
   private updateJump(dt: number) {
-    const j = this.jump;
-    if (!j) return;
+    this.airSteps = this.airSteps.filter((s) => (s.t += dt * 3.2) < 1);
     if (this.indoors || this.drill || this.riding || this.plunge > 0 || this.vista || this.save.hp <= 0) {
       this.jump = null;
+      this.roof = null;
       return;
     }
+    if (this.roof && this.jump?.phase !== 'air') this.walkRoof(this.roof);
+    const j = this.jump;
+    if (!j) return;
     const move = this.getMoveVector();
-    const event = stepJump(j, dt, Boolean(move.x || move.y));
+    const house = this.getHouseBelow();
+    const floor = this.getFloor();
+    const event = stepJump(j, dt, Boolean(move.x || move.y), floor);
     const puff = (n: number, speed: number, back: number) => {
-      const wet = this.getWater(this.px, this.py);
+      const wet = floor ? null : this.getWater(this.px, this.py);
       for (let i = 0; i < n; i += 1) {
         const side = (i / (n - 1)) * 2 - 1;
         const color = wet && wet.depth > 0 ? (i % 2 ? '#F2FBFF' : '#A9DDF2') : i % 2 ? '#F2ECE1' : '#D4C7B2';
-        this.spawnParticle(this.px + side * 9, this.py + 12, side * speed - Math.cos(this.pFacing) * back, -12 - Math.random() * 22, color, 3 + Math.random() * 2.4, 0.26 + Math.random() * 0.12, 'circle', { drag: 0.88 });
+        this.spawnParticle(this.px + side * 9, this.py + 12 - floor, side * speed - Math.cos(this.pFacing) * back, -12 - Math.random() * 22, color, 3 + Math.random() * 2.4, 0.26 + Math.random() * 0.12, 'circle', { drag: 0.88 });
       }
     };
     if (event === 'off') {
+      this.roof = null;
       sfx.jump();
       puff(6, 46, 60);
     } else if (event === 'done') this.jump = null;
     if (event !== 'down') return;
+    if (house && floor) {
+      this.roof = house;
+      this.walkRoof(house);
+      touchDown(j);
+      sfx.footstep('stone');
+      sfx.land();
+      puff(6, 60, 0);
+      return;
+    }
 
     // Coming down on a rail or a rock: push off it and carry on
     const free = this.resolveWorldCollisions(this.px, this.py, 15, false);
@@ -985,6 +1041,18 @@ export class WildHearthEngine {
       this.waterRings.push({ x: this.px, y: this.py + 12, life: 0.9 });
     } else sfx.land();
     puff(8, 85, 0);
+  }
+
+  /** Keeps the feet on the tiles, and lets go of them past the edge. */
+  private walkRoof(roof: Roof) {
+    if (isOverTiles(roof, this.px, this.py)) {
+      this.py = keepOffChimney(roof, this.px, this.py);
+      if (this.jump) this.jump.z = getRoofHeight(roof, this.px, this.py);
+      return;
+    }
+    this.roof = null;
+    // Taken away to somewhere else rather than fallen
+    this.jump = isOverHouse(roof, this.px, this.py) ? startFall(this.px, this.py, getRoofHeight(roof, this.px, this.py)) : null;
   }
 
   /** A burst of speed on the sword. */
@@ -1421,6 +1489,7 @@ export class WildHearthEngine {
   private enterHouse(door: Door) {
     this.drill = null;
     this.jump = null;
+    this.roof = null;
     this.flight = null;
     this.settleNpcs();
     const room = getRoom(door.id, this.save.cottageLevel);
@@ -2854,7 +2923,11 @@ export class WildHearthEngine {
   private swimStroke = 0;
 
   /** Not while in the water. Says so, but not every time. */
-  private isBusySwimming(): boolean {
+  private isBusySwimming(roofToo = true): boolean {
+    if (roofToo && this.getFloor() > 0) {
+      this.showToast(this.tr('Not up here on the roof', 'Đang ở trên mái nhà, xuống đất đã'), 'info');
+      return true;
+    }
     if (this.flight) {
       this.showToast(this.tr('Your hands are full flying', 'Đang bay, không rảnh tay'), 'info');
       return true;
@@ -5907,6 +5980,22 @@ export class WildHearthEngine {
       ry += (dy / d) * push;
     };
 
+    // High up the hero passes over a house; sinking past its edge it is eased out
+    const below = over && !this.flight ? this.getHouseBelow() : null;
+    if (below) this.slipping = true;
+    let slid = false;
+    const ease = (push: () => void) => {
+      if (below) return;
+      const [ox, oy] = [rx, ry];
+      push();
+      const far = Math.hypot(rx - ox, ry - oy);
+      if (!over || !this.slipping || far < 7) return;
+      slid = true;
+      rx = ox + ((rx - ox) / far) * 7;
+      ry = oy + ((ry - oy) / far) * 7;
+    };
+    const pushHouse = (x1: number, y1: number, x2: number, y2: number) => ease(() => pushRect(x1, y1, x2, y2));
+
     // Circle colliders: fountain, well, tree trunks
     pushCircle(372, 366, 36);
     pushCircle(558, 752, 24);
@@ -5914,7 +6003,10 @@ export class WildHearthEngine {
     for (const rock of ORE_ROCKS) pushCircle(rock.x, rock.y, 17);
     for (const [fx, fy, fr] of FARM_SOLIDS) pushCircle(fx, fy, fr);
     for (const t of TREES) {
-      pushCircle(t.x, t.y + 4, 13);
+      // Trunks beside a wall end below the roof
+      if (below) break;
+      if (over && this.slipping) ease(() => pushCircle(t.x, t.y + 4, 13));
+      else pushCircle(t.x, t.y + 4, 13);
     }
     for (const c of CAVERN_CRYSTALS) {
       pushCircle(c.x, c.y + 4, 14);
@@ -5930,7 +6022,7 @@ export class WildHearthEngine {
     // Building AABBs (cottage scales with level, stalls, greenhouse)
     const cottageScale = 1 + (this.save.cottageLevel - 1) * 0.065;
     const cottageHalfW = 142 * cottageScale * 0.39;
-    pushRect(136 - cottageHalfW, 674, 136 + cottageHalfW, 716);
+    pushHouse(136 - cottageHalfW, 674, 136 + cottageHalfW, 716);
     pushRect(198, 182, 298, 214);
     pushRect(442, 180, 542, 212);
     pushRect(514, 608, 630, 666);
@@ -5941,7 +6033,8 @@ export class WildHearthEngine {
       for (const [x1, x2, y] of FENCES_H) pushRect(x1, y - 6, x2, y + 6);
       for (const [x, y1, y2] of FENCES_V) pushRect(x - 6, y1, x + 6, y2);
     }
-    for (const h of HOUSES) pushRect(h.x - h.w * 0.44, h.y - 62, h.x + h.w * 0.44, h.y - 4);
+    for (const h of HOUSES) pushHouse(h.x - h.w * 0.44, h.y - 62, h.x + h.w * 0.44, h.y - 4);
+    if (!below && over) this.slipping = slid;
     for (const stall of VILLAGE_STALLS) pushRect(stall.x - 50, stall.y - 24, stall.x + 50, stall.y + 4);
 
     // Ponds: solid water, except where a dock crosses the bank
@@ -6142,6 +6235,7 @@ export class WildHearthEngine {
       this.save.hp = this.getEffectiveMaxHp();
       this.knockoutFade = 1.0;
       this.jump = null;
+      this.roof = null;
       this.flight = null;
       this.hazards = [];
       this.projectiles = [];
@@ -6622,7 +6716,9 @@ export class WildHearthEngine {
           const onPlaza = this.px >= 150 && this.px <= 590 && this.py >= 200 && this.py <= 480;
           const cave = getCave(this.px, this.py);
           sfx.footstep(
-            onBridge || this.isOnLakeDock() || this.isNearBeachPier()
+            this.roof
+              ? 'stone'
+              : onBridge || this.isOnLakeDock() || this.isNearBeachPier()
               ? 'wood'
               : this.wading ? 'water'
               : cave
@@ -6638,7 +6734,7 @@ export class WildHearthEngine {
         if (this.pMoveAmp > 0.65 && !this.swimming && !this.wading && !this.surfing && !this.jump && Math.random() < dt * 7.5) {
           this.spawnParticle(
             this.px + (Math.random() - 0.5) * 10,
-            this.py + 12,
+            this.py + 12 - this.getFloor(),
             -move.x * 16 + (Math.random() - 0.5) * 12,
             -8 - Math.random() * 8,
             Math.random() < 0.5 ? '#F5E7C1' : '#E2D0A4',
@@ -6892,7 +6988,8 @@ export class WildHearthEngine {
 
     const cuddleOffset = this.heroIdleTime > 2.2 ? 28 : 42;
     const targetX = this.px - Math.cos(this.pFacing) * cuddleOffset;
-    const targetY = this.py - Math.sin(this.pFacing) * (cuddleOffset * 0.72) + 12;
+    // Waits by the door while the hero is on the roof
+    const targetY = this.roof ? this.roof.front + 26 : this.py - Math.sin(this.pFacing) * (cuddleOffset * 0.72) + 12;
     const d = Math.hypot(targetX - this.petX, targetY - this.petY);
     if (d > 10) {
       const speed = d > 180 ? 290 : 175;
@@ -6910,7 +7007,7 @@ export class WildHearthEngine {
       if (this.petStuck > 1 || d > 700) {
         this.petStuck = 0;
         this.petX = this.px;
-        this.petY = this.py + 6;
+        this.petY = this.roof ? targetY : this.py + 6;
       }
       this.petBob += dt * 9;
     }
@@ -7624,6 +7721,8 @@ export class WildHearthEngine {
       windAuraCard?.actionId === 'aura_wind'
         ? 0.85 * Math.max(0.68, 1 - 0.13 * this.getPassiveScale(windAuraCard))
         : 0.85;
+    // Out of reach of everything below
+    if (this.roof) hint = null;
     this.hintShown = Boolean(hint);
     this.callbacks.onHudUpdate({
       hp: Math.round(this.save.hp),
@@ -8607,12 +8706,15 @@ export class WildHearthEngine {
             : () => drawCrateOrBarrel(p.x, p.y, p.kind as 'apples' | 'greens' | 'barrel');
       props.push({ x: p.x, y: p.y, draw });
     }
+    const houseBelow = this.getHouseBelow();
+    /** On a roof the hero is in front of the house. */
+    const heroDepth = houseBelow ? Math.max(this.py, houseBelow.front + 1) : this.py;
     renderList.push(
       ...getVillageItems(ctx, {
         elapsed: this.elapsed,
         evening,
         snow,
-        hero: { x: this.px, y: this.py },
+        hero: { x: this.px, y: heroDepth },
         isVisible,
       })
     );
@@ -8662,6 +8764,7 @@ export class WildHearthEngine {
       });
     }
 
+    for (const s of this.airSteps) renderList.push({ y: heroDepth - 0.5, draw: () => this.drawAirStep(ctx, s) });
     if (this.swimming) {
       // A dive leaves only bubbles
       if (this.dashTimer <= 0) renderList.push({ y: this.py, draw: () => this.drawAfloat(ctx, this.px, this.py, 15, () => this.drawPlayer(ctx)) });
@@ -8690,10 +8793,14 @@ export class WildHearthEngine {
       });
     } else if (!this.riding) {
       renderList.push({
-        y: this.py,
+        y: heroDepth,
         draw: () => {
+          // Everything about the hero is drawn from the surface under its feet
+          ctx.save();
+          ctx.translate(0, -Math.round(this.getFloor()));
           this.drawPlayer(ctx);
           if (evening > 0.45) this.drawHandLantern(ctx);
+          ctx.restore();
         },
       });
     }
@@ -9239,6 +9346,7 @@ export class WildHearthEngine {
 
   /** In the air it leaves the feet and slides off to the side away from the sun. */
   private addHeroShadow(casters: Array<Caster | BarCaster>) {
+    if (this.getFloor() > 0) return;
     const pose = this.flight ? { sprite: 'heroFly' as const } : this.jump && getJumpPose(this.jump);
     const sprite = getLoadedSprite(pose?.sprite ?? 'hero');
     if (!sprite) return;
@@ -9608,7 +9716,7 @@ export class WildHearthEngine {
   private drawHandLantern(ctx: CanvasRenderingContext2D) {
     const side = Math.cos(this.pFacing) < 0 ? 1 : -1;
     const x = Math.round(this.px + side * 13 + Math.sin(this.pBob) * 2 * this.pMoveAmp);
-    const y = Math.round(this.py - 19 - (this.jump?.z ?? 0));
+    const y = Math.round(this.py - 19 - (this.getLift() - this.getFloor()));
     const box = (dx: number, dy: number, w: number, h: number, color: string) => {
       ctx.fillStyle = color;
       ctx.fillRect(x + dx, y + dy, w, h);
@@ -9618,6 +9726,19 @@ export class WildHearthEngine {
     box(-3, 2, 6, 8, '#FFB84A');
     box(-1, 3, 2, 5, '#FFF3C0');
     box(-3, 0, 6, 2, '#8A5A2E');
+  }
+
+  /** What the kick leaves in the air: a flat ring that opens and thins out. */
+  private drawAirStep(ctx: CanvasRenderingContext2D, s: { x: number; y: number; t: number }) {
+    const r = 9 + (1 - (1 - s.t) ** 2) * 19;
+    ctx.fillStyle = s.t < 0.45 ? '#FFFFFF' : '#CFE6EA';
+    for (let i = 0; i < 18; i += 1) {
+      const a = (i / 18) * Math.PI * 2;
+      // Breaks up as it goes
+      if (s.t > 0.4 && i % 3 === 0) continue;
+      const size = s.t < 0.3 ? 4 : s.t < 0.7 ? 3 : 2;
+      ctx.fillRect(Math.round(s.x + Math.cos(a) * r), Math.round(s.y + Math.sin(a) * r * 0.36), size, 2);
+    }
   }
 
   private drawFlyer(ctx: CanvasRenderingContext2D, f: Flight) {
@@ -9687,9 +9808,9 @@ export class WildHearthEngine {
       ctx.restore();
     }
 
-    const z = this.jump?.z ?? 0;
+    const z = this.getLift() - this.getFloor();
     const bob = this.jump ? 0 : Math.abs(Math.sin(this.pBob)) * 4.0 * this.pMoveAmp;
-    const shadowScale = 1 - bob * 0.04 - z * 0.011;
+    const shadowScale = Math.max(0.3, 1 - bob * 0.04 - z * 0.009);
     // Grounded dynamic shadow that shrinks subtly when hopping
     ctx.fillStyle = 'rgba(20, 26, 20, 0.24)';
     ctx.beginPath();

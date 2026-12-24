@@ -15,6 +15,8 @@ export interface Jump {
   push: { x: number; y: number } | null;
   /** Wedged between two of them, it gives up after a few. */
   vaults: number;
+  /** Has already kicked off the air once. */
+  twice: boolean;
   /** The ground it started from. */
   from: { x: number; y: number };
 }
@@ -22,15 +24,24 @@ export interface Jump {
 export const JUMP_COST = 12;
 const CROUCH = 0.05;
 const GRAVITY = 1500;
-const RISE = 355;
+const RISE = 420;
+const KICK = 400;
 const VAULT = 215;
 /** High enough for blows along the ground to pass underneath. */
 export const CLEAR = 10;
 
-export const startJump = (x: number, y: number, flip: boolean): Jump => ({ phase: 'crouch', t: 0, z: 0, vz: 0, rise: RISE, flip, push: null, vaults: 0, from: { x, y } });
+export const startJump = (x: number, y: number, flip: boolean): Jump => ({ phase: 'crouch', t: 0, z: 0, vz: 0, rise: RISE, flip, push: null, vaults: 0, twice: false, from: { x, y } });
 
-/** Moves it on by a frame and says what just happened. */
-export function stepJump(j: Jump, dt: number, moving: boolean): 'off' | 'down' | 'done' | null {
+/** Off the edge of a roof without jumping. */
+export const startFall = (x: number, y: number, z: number): Jump => ({ ...startJump(x, y, false), phase: 'air', z });
+
+/** A second push, off nothing but air. */
+export function kickOff(j: Jump, flip: boolean) {
+  Object.assign(j, { t: 0, vz: KICK, rise: KICK, flip, push: null, twice: true });
+}
+
+/** Moves it on by a frame and says what just happened. The floor is what lies below: the ground or a roof. */
+export function stepJump(j: Jump, dt: number, moving: boolean, floor = 0): 'off' | 'down' | 'done' | null {
   j.t += dt;
   if (j.phase === 'crouch') {
     if (j.t < CROUCH) return null;
@@ -41,8 +52,8 @@ export function stepJump(j: Jump, dt: number, moving: boolean): 'off' | 'down' |
   if (j.phase === 'land') return j.t > (moving ? 0.09 : 0.2) ? 'done' : null;
   j.z += j.vz * dt - (GRAVITY * dt * dt) / 2;
   j.vz -= GRAVITY * dt;
-  if (j.z > 0 || j.vz > 0) return null;
-  j.z = 0;
+  if (j.z > floor || j.vz > 0) return null;
+  j.z = floor;
   return 'down';
 }
 

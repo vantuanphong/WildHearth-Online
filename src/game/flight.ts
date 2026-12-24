@@ -42,16 +42,16 @@ export function steer(f: Flight, move: { x: number; y: number }, speed: number, 
   if (Math.abs(f.vx) > 24) f.left = f.vx < 0;
 }
 
-/** Height and lean. True once it has touched the ground. */
-export function stepFlight(f: Flight, dt: number, far: number): boolean {
+/** Height and lean. True once it has touched the ground, or the roof it is coming down on. */
+export function stepFlight(f: Flight, dt: number, far: number, floor = 0): boolean {
   f.t += dt;
   const lean = Math.max(-0.2, Math.min(0.2, (f.vy / 330) * 0.17));
   f.tilt += (lean - f.tilt) * Math.min(1, dt * 7);
   if (f.phase === 'drop') {
     // Stays up until it is nearly over the spot
-    const want = far > 70 ? FLY_HIGH : 0;
+    const want = far > 70 ? FLY_HIGH : floor;
     f.z += Math.sign(want - f.z) * Math.min(Math.abs(want - f.z), dt * 190);
-    return want === 0 && f.z <= 0;
+    return want === floor && f.z === want;
   }
   f.z += (FLY_HIGH - f.z) * Math.min(1, dt * 5);
   if (f.phase === 'rise' && f.t > 0.5) f.phase = 'fly';

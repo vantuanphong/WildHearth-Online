@@ -125,7 +125,7 @@ export function HeroProfileModal({
     [tr('Left mouse', 'Chuột trái'), tr('Attack, hold for a combo', 'Đánh, giữ để ra combo')],
     [tr('Right mouse', 'Chuột phải'), tr('Block, time it to parry', 'Đỡ, đúng lúc sẽ phản đòn')],
     ['Space', tr('Dash', 'Lướt né')],
-    ['V', tr('Jump over fences, rocks and ground attacks', 'Nhảy qua rào, đá và đòn dậm đất')],
+    ['V', tr('Jump; again in the air to go higher, up onto roofs', 'Nhảy; bấm lần nữa trên không để lên cao hơn, lên được mái nhà')],
     ['1 - 0', tr('Use a card', 'Dùng thẻ')],
     ['Q', tr('Next weapon', 'Đổi vũ khí')],
     ['E', tr('Talk, farm, fish', 'Nói chuyện, làm vườn, câu cá')],

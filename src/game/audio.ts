@@ -741,6 +741,11 @@ class SoundFX {
     this.noiseBurst(0.34, 500, 2600, 'bandpass', 0.05, 0.8);
   }
 
+  kickOff() {
+    this.noiseBurst(0.16, 1100, 3200, 'bandpass', 0.055, 0.8);
+    this.tone(330, 620, 0.11, 'sine', 0.035);
+  }
+
   jump() {
     this.noiseBurst(0.13, 700, 2400, 'bandpass', 0.05, 0.9);
     this.tone(210, 390, 0.1, 'sine', 0.035);
