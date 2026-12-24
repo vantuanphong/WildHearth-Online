@@ -33,6 +33,10 @@ export type LoadedSpriteKey =
   | 'weaponBow'
   | 'weaponStaff';
 
+/** Drawn poses of a monster, cut by tools/cut_poses.py. Same scale as its standing picture. */
+export type MonsterPose = 'Step1' | 'Step2' | 'Step3' | 'Step4' | 'Windup' | 'Raise' | 'Slam' | 'Hurt';
+export type LoadedPoseKey = `golem${MonsterPose}`;
+
 export type LoadedTileKey =
   | 'meadowTile'
   | 'cobbleTile'
@@ -44,7 +48,7 @@ export type LoadedTileKey =
 const spriteUrls = import.meta.glob<string>('../assets/sprites/*.png', { eager: true, query: '?url', import: 'default' });
 const tileUrls = import.meta.glob<string>('../assets/tiles/*.png', { eager: true, query: '?url', import: 'default' });
 
-const cache = new Map<LoadedSpriteKey, HTMLCanvasElement>();
+const cache = new Map<LoadedSpriteKey | LoadedPoseKey, HTMLCanvasElement>();
 const tileCache = new Map<LoadedTileKey, HTMLCanvasElement>();
 const listeners = new Set<() => void>();
 let tileRevision = 0;
@@ -68,14 +72,14 @@ function loadAll(urls: Record<string, string>, done: (key: string, canvas: HTMLC
 export function ensureSpritesLoaded(): void {
   if (started || typeof window === 'undefined') return;
   started = true;
-  loadAll(spriteUrls, (key, canvas) => cache.set(key as LoadedSpriteKey, canvas));
+  loadAll(spriteUrls, (key, canvas) => cache.set(key as LoadedSpriteKey | LoadedPoseKey, canvas));
   loadAll(tileUrls, (key, canvas) => {
     tileCache.set(key as LoadedTileKey, canvas);
     tileRevision += 1;
   });
 }
 
-export function getLoadedSprite(key: LoadedSpriteKey): HTMLCanvasElement | null {
+export function getLoadedSprite(key: LoadedSpriteKey | LoadedPoseKey): HTMLCanvasElement | null {
   return cache.get(key) ?? null;
 }
 

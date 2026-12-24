@@ -3,7 +3,8 @@
 // then move sprites into src/assets/sprites and *Tile files into src/assets/tiles.
 import type { LoadedSpriteKey, LoadedTileKey } from '../src/game/assetLoader';
 
-const ASSET_CONFIG: Record<LoadedSpriteKey, { url: string; maxDim: number }> = {
+// The golem has drawn poses: tools/cut_poses.py makes its pictures.
+const ASSET_CONFIG: Record<Exclude<LoadedSpriteKey, 'golem'>, { url: string; maxDim: number }> = {
   hero: { url: '/src/assets/images/sprite_hero_rpg_1797710119280.jpg', maxDim: 84 },
   heroWalk: { url: '/src/assets/images/sprite_hero_walk_1797780070104.jpg', maxDim: 84 },
   heroAttack: { url: '/src/assets/images/sprite_hero_attack_1797780067991.jpg', maxDim: 88 },
@@ -23,7 +24,6 @@ const ASSET_CONFIG: Record<LoadedSpriteKey, { url: string; maxDim: number }> = {
   blacksmith: { url: '/src/assets/images/sprite_npc_blacksmith_1797777569752.jpg', maxDim: 70 },
   farmer: { url: '/src/assets/images/sprite_npc_farmer_1797777572157.jpg', maxDim: 70 },
   mushroom: { url: '/src/assets/images/sprite_mushroom_pet_1797710664247.jpg', maxDim: 60 },
-  golem: { url: '/src/assets/images/sprite_golem_pet_1797710663810.jpg', maxDim: 82 },
   sheep: { url: '/src/assets/images/sprite_sheep_pet_1797777571896.jpg', maxDim: 68 },
   bush: { url: '/src/assets/images/sprite_bush_rpg_1797777576486.jpg', maxDim: 62 },
   well: { url: '/src/assets/images/sprite_well_rpg_1797777576260.jpg', maxDim: 92 },

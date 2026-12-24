@@ -1,4 +1,4 @@
-import { LoadedSpriteKey, getLoadedSprite } from './assetLoader';
+import { LoadedPoseKey, LoadedSpriteKey, MonsterPose, getLoadedSprite } from './assetLoader';
 import { BossId, Variant } from './bestiary';
 import { noise } from './noise';
 import { bake, step } from './scenery';
@@ -75,21 +75,31 @@ function getWisp(variant: Variant, frame: number): HTMLCanvasElement {
 }
 
 /** The monster's picture, or null while the drawings are still loading. */
-export function getMonsterImage(species: MonsterSpecies, look?: { variant?: Variant; bossId?: BossId; time?: number }): HTMLCanvasElement | null {
+export function getMonsterImage(species: MonsterSpecies, look?: { variant?: Variant; bossId?: BossId; time?: number; pose?: MonsterPose | null }): HTMLCanvasElement | null {
   const time = look?.time ?? 0;
   if (species === 'bat') return getBat(look?.variant ?? 'ember', [0, 1, 2, 1][Math.floor(time * 11) % 4]);
   if (species === 'wisp') return getWisp(look?.variant ?? 'frost', Math.floor(time * 7) % 3);
-  const sprite = getLoadedSprite(species as LoadedSpriteKey);
+  const posed = look?.pose && species === 'golem' ? getLoadedSprite(`golem${look.pose}` as LoadedPoseKey) : null;
+  const sprite = posed ?? getLoadedSprite(species as LoadedSpriteKey);
   const id = look?.bossId ? `boss-${look.bossId}` : `${look?.variant}-${species}`;
   if (!sprite || !TINTS[id]) return sprite;
-  const known = tinted.get(id);
+  const key = posed ? `${id}-${look?.pose}` : id;
+  const known = tinted.get(key);
   if (known) return known;
   const result = tintSprite(sprite, TINTS[id]);
-  tinted.set(id, result);
+  tinted.set(key, result);
   return result;
 }
 
-/** Height on screen, in world units. */
+const STEPS: MonsterPose[] = ['Step1', 'Step2', 'Step3', 'Step4'];
+
+/** Species with drawn poses; the others squash and tilt their single picture. */
+export const hasPoses = (species: MonsterSpecies): boolean => species === 'golem';
+
+/** Which leg is forward after walking this far. */
+export const getStep = (walked: number): MonsterPose => STEPS[Math.floor(walked / 9) % 4];
+
+/** Height on screen of the standing picture, in world units. */
 export const MONSTER_HEIGHT: Record<MonsterSpecies, number> = {
   slime: 44, mushroom: 45, fox: 50, sheep: 48, golem: 62, bat: 46, wisp: 52,
 };

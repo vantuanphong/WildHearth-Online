@@ -93,7 +93,7 @@ import { BOSSES, BossId, HazardKind, MOVES, MoveId, SPECIES_MOVES, Variant, getV
 import { CAVE_X, LAVA_POOLS, eachCaveBlock, escapeRock, getCave, getShelter, isRock } from './caves';
 import { Caster, drawGroundCover, drawSnowCap, drawSunShadows } from './groundCover';
 import { Light, drawLighting, getDarkness, getSkyColor, getSun } from './lighting';
-import { HOVER, MONSTER_HEIGHT, getMonsterImage, whiten } from './monsterArt';
+import { HOVER, MONSTER_HEIGHT, getMonsterImage, getStep, hasPoses, whiten } from './monsterArt';
 import { hash2 } from './noise';
 import { POINTS_PER_LEVEL, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getStatBonus } from './stats';
 import { SCENERY, drawFlame, drawProp, getCrystalImage, getPropImage } from './scenery';
@@ -203,6 +203,8 @@ export class WildHearthEngine {
   private petX = 336;
   private petY = 432;
   private petBob = 0;
+  private petWalked = 0;
+  private petWalkedAt = -1;
   private petActionTimer = 0;
 
   // Camera (Stardew / Dimraeth style crisp close-up follow camera)
@@ -2555,9 +2557,10 @@ export class WildHearthEngine {
   }
 
   private addFallen(m: ActiveMonster) {
-    const image = getMonsterImage(m.species, { variant: m.variant, bossId: m.bossId, time: 0 });
-    if (image) {
-      const h = this.getMonsterHeight(m);
+    const image = getMonsterImage(m.species, { variant: m.variant, bossId: m.bossId, time: 0, pose: 'Hurt' });
+    const standing = getMonsterImage(m.species, { variant: m.variant, bossId: m.bossId, time: 0 });
+    if (image && standing) {
+      const h = Math.round((image.height / standing.height) * this.getMonsterHeight(m));
       const push = Math.min(260, Math.hypot(m.vx, m.vy)) / Math.max(1, Math.hypot(m.vx, m.vy));
       this.fallen.push({
         image, x: m.x, y: m.y + 14 - (HOVER[m.species] ?? 0), vx: m.vx * push, vy: m.vy * push, h, w: (image.width / image.height) * h, flip: this.px < m.x, life: m.boss ? 2.2 : 1,
@@ -4548,6 +4551,9 @@ export class WildHearthEngine {
       const nx = this.petX + ((targetX - this.petX) / d) * speed * dt;
       const ny = this.petY + ((targetY - this.petY) / d) * speed * dt;
       const resolved = this.resolveWorldCollisions(nx, ny, 13, true);
+      // Keeps a lively pace without its feet turning into a blur
+      this.petWalked += Math.min(speed * dt, 90 * dt);
+      this.petWalkedAt = this.elapsed;
       this.petX = resolved.x;
       this.petY = resolved.y;
       this.petBob += dt * 9;
@@ -4716,6 +4722,11 @@ export class WildHearthEngine {
   private updateMonsters(dt: number) {
     for (const m of this.monsters) {
       m.bobPhase += dt * 4.5;
+      const covered = Math.hypot(m.x - (m.lastX ?? m.x), m.y - (m.lastY ?? m.y));
+      m.walking = covered > 8 * dt;
+      if (m.walking) m.walked = (m.walked ?? 0) + Math.min(covered, 6);
+      m.lastX = m.x;
+      m.lastY = m.y;
       if (m.hitFlash > 0) m.hitFlash -= dt;
       if (m.wallSlamCd && m.wallSlamCd > 0) m.wallSlamCd -= dt;
       if (m.bowlingCd && m.bowlingCd > 0) m.bowlingCd -= dt;
@@ -7286,7 +7297,8 @@ export class WildHearthEngine {
   }
 
   private drawPet(ctx: CanvasRenderingContext2D, pet: CaughtPet) {
-    const hop = Math.abs(Math.sin(this.petBob + this.elapsed * 3.2));
+    const posed = hasPoses(pet.species);
+    const hop = Math.abs(Math.sin(this.petBob + this.elapsed * 3.2)) * (posed ? 0.3 : 1);
     const bob = hop * 3.5;
     ctx.fillStyle = 'rgba(20, 26, 20, 0.22)';
     ctx.beginPath();
@@ -7307,9 +7319,12 @@ export class WildHearthEngine {
       ctx.restore();
     }
 
-    const custom = getMonsterImage(pet.species, { variant: pet.variant, time: this.elapsed });
+    const standing = getMonsterImage(pet.species, { variant: pet.variant, time: this.elapsed });
+    const custom = posed && this.elapsed - this.petWalkedAt < 0.12
+      ? getMonsterImage(pet.species, { variant: pet.variant, pose: getStep(this.petWalked) })
+      : standing;
     let crownY = this.petY - 30;
-    if (custom) {
+    if (custom && standing) {
       const baseH =
         pet.species === 'golem'
           ? 50
@@ -7320,7 +7335,7 @@ export class WildHearthEngine {
           : pet.species === 'mushroom'
           ? 38
           : 36;
-      const targetH = Math.round(baseH * scaleBoost);
+      const targetH = Math.round((custom.height / standing.height) * baseH * scaleBoost);
       const dw = Math.round((custom.width / custom.height) * targetH);
       crownY = Math.round(this.petY + 12 - bob - targetH - 4);
       const sqY = 0.94 + hop * 0.12;
@@ -7328,7 +7343,7 @@ export class WildHearthEngine {
       ctx.save();
       ctx.translate(Math.round(this.petX), Math.round(this.petY + 12 - bob));
       if (this.px < this.petX - 18) ctx.scale(-1, 1);
-      ctx.rotate(Math.sin(this.petBob + this.elapsed * 3.2) * 0.06);
+      ctx.rotate(Math.sin(this.petBob + this.elapsed * 3.2) * (posed ? 0.015 : 0.06));
       ctx.scale(sqX, sqY);
       ctx.drawImage(custom, Math.round(-dw / 2), Math.round(-targetH), dw, targetH);
       ctx.restore();
@@ -7442,13 +7457,30 @@ export class WildHearthEngine {
     ctx.restore();
   }
 
+  /** Arms go up through the windup and come down with the blow; null is the standing picture. */
+  private getMonsterPose(m: ActiveMonster) {
+    if (m.state === 'windup') {
+      return 1 - m.stateTimer / MOVES[m.move ?? 'bite'].windup < 0.35 ? 'Windup' as const : 'Raise' as const;
+    }
+    if (m.state === 'attack') return (m.rush ?? 0) > 0 ? getStep(m.walked ?? 0) : 'Slam' as const;
+    if (m.state === 'recover') {
+      const left = m.stateTimer / MOVES[m.move ?? 'bite'].recover;
+      return m.move === 'charge' || left < 0.3 ? null : left > 0.5 ? 'Slam' as const : 'Windup' as const;
+    }
+    if (m.state === 'stunned' || m.hitFlash > 0) return 'Hurt' as const;
+    return m.walking ? getStep(m.walked ?? 0) : null;
+  }
+
   private drawMonster(ctx: CanvasRenderingContext2D, m: ActiveMonster) {
-    const image = getMonsterImage(m.species, { variant: m.variant, bossId: m.bossId, time: this.elapsed + m.id * 0.13 });
+    const look = { variant: m.variant, bossId: m.bossId, time: this.elapsed + m.id * 0.13 };
+    const posed = hasPoses(m.species);
+    const standing = getMonsterImage(m.species, look);
+    const image = posed ? getMonsterImage(m.species, { ...look, pose: this.getMonsterPose(m) }) : standing;
     const hover = HOVER[m.species] ?? 0;
     const hop = Math.abs(Math.sin(m.bobPhase));
     const rushing = m.state === 'attack' && (m.rush ?? 0) > 0;
     const leap = rushing && m.move === 'leap' ? Math.sin(((m.rush ?? 0) / 0.3) * Math.PI) * 26 : 0;
-    const bob = (hover ? Math.sin(this.elapsed * 3 + m.id) * 3 : m.state === 'windup' ? 0 : hop * 3.8) + leap;
+    const bob = (hover ? Math.sin(this.elapsed * 3 + m.id) * 3 : posed || m.state === 'windup' ? 0 : hop * 3.8) + leap;
     const targetH = this.getMonsterHeight(m);
 
     ctx.fillStyle = 'rgba(20, 26, 20, 0.26)';
@@ -7457,26 +7489,29 @@ export class WildHearthEngine {
     ctx.fill();
 
     const topY = Math.round(m.y + 14 - hover - targetH - bob);
-    if (image) {
-      const dw = Math.round((image.width / image.height) * targetH);
+    if (image && standing) {
+      // Every pose at the scale of the standing one
+      const scale = targetH / standing.height;
+      const dw = Math.round(image.width * scale);
+      const dh = Math.round(image.height * scale);
       // Look at the hero while fighting, along the path while wandering
       const faceLeft = m.state === 'idle' ? m.homeX < m.x - 6 : rushing ? Math.cos(m.attackAngle) < 0 : this.px < m.x - 4;
       const windup = m.state === 'windup' ? 1 - m.stateTimer / MOVES[m.move ?? 'bite'].windup : 0;
-      const sqY = m.state === 'windup' ? 1 - 0.18 * Math.min(1, windup * 1.6) : m.state === 'attack' ? 1.1 : hover ? 1 : 0.94 + hop * 0.1;
-      const lean = m.state === 'attack' ? 0.2 : m.state === 'windup' ? -0.1 : 0;
+      const sqY = posed ? 1 + Math.sin(m.bobPhase * 0.6) * 0.012 : m.state === 'windup' ? 1 - 0.18 * Math.min(1, windup * 1.6) : m.state === 'attack' ? 1.1 : hover ? 1 : 0.94 + hop * 0.1;
+      const lean = posed ? 0 : m.state === 'attack' ? 0.2 : m.state === 'windup' ? -0.1 : 0;
       // Trembles right before the blow lands
       const shiver = windup > 0.6 ? Math.round(Math.sin(this.elapsed * 70)) * (m.boss ? 2 : 1) : 0;
 
       ctx.save();
       ctx.translate(Math.round(m.x) + shiver, Math.round(m.y + 14 - hover - bob));
       if (faceLeft) ctx.scale(-1, 1);
-      ctx.rotate((hover ? 0 : Math.sin(m.bobPhase) * 0.055) + lean);
+      ctx.rotate((hover || posed ? 0 : Math.sin(m.bobPhase) * 0.055) + lean);
       ctx.scale(2 - sqY, sqY);
-      ctx.drawImage(image, Math.round(-dw / 2), -targetH, dw, targetH);
+      ctx.drawImage(image, Math.round(-dw / 2), -dh, dw, dh);
       const flash = m.hitFlash > 0 ? 0.65 : m.state === 'windup' && m.stateTimer < 0.14 ? 0.45 : 0;
       if (flash > 0) {
         ctx.globalAlpha = flash;
-        ctx.drawImage(whiten(image), Math.round(-dw / 2), -targetH, dw, targetH);
+        ctx.drawImage(whiten(image), Math.round(-dw / 2), -dh, dw, dh);
         ctx.globalAlpha = 1;
       }
       ctx.restore();

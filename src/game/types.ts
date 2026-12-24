@@ -262,6 +262,11 @@ export interface ActiveMonster {
   hitFlash: number;
   attackAngle: number;
   bobPhase: number;
+  /** Distance covered on foot, and whether it is on the move right now. */
+  walked?: number;
+  walking?: boolean;
+  lastX?: number;
+  lastY?: number;
   elite: boolean;
   boss?: boolean;
   bossId?: BossId;
