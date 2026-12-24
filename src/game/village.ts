@@ -15,6 +15,9 @@ export interface WorldNpc {
   sprite: Extract<LoadedSpriteKey, 'merchant' | 'blacksmith' | 'farmer' | 'hero'>;
   tint?: SpriteTint[];
   height?: number;
+  /** Where they sleep: an id from HOUSE_IDS, and a corner to walk round on the way. The rest keep night hours outside. */
+  home?: string;
+  homeVia?: [number, number];
   /** Stops on a walk around the village, visited in order. */
   route?: Array<[number, number]>;
   speed?: number;
@@ -54,7 +57,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
   {
-    id: 'maple', name: 'Maple', role: ['village elder', 'trưởng làng'], service: 'quests', x: 92, y: 1000, sprite: 'merchant',
+    id: 'maple', home: 'maple', name: 'Maple', role: ['village elder', 'trưởng làng'], service: 'quests', x: 92, y: 1000, sprite: 'merchant',
     tint: [hair('#D9D3C7'), dress('#75518C')],
     lines: [
       ['There is work, if you want it.', 'Có việc cho cháu đây.'],
@@ -71,7 +74,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
   {
-    id: 'hana', name: 'Hana', role: ['cook', 'đầu bếp'], service: 'kitchen', x: 482, y: 1084, sprite: 'merchant',
+    id: 'hana', home: 'hana', homeVia: [556, 1092], name: 'Hana', role: ['cook', 'đầu bếp'], service: 'kitchen', x: 482, y: 1084, sprite: 'merchant',
     tint: [hair('#33302F'), dress('#3F7F88')],
     lines: [
       ['Never fight hungry.', 'Đói bụng thì đừng đi đánh quái.'],
@@ -89,7 +92,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
   {
-    id: 'otto', name: 'Otto', role: ['carpenter', 'thợ mộc'], service: 'home', x: 222, y: 1474, sprite: 'blacksmith',
+    id: 'otto', home: 'otto', name: 'Otto', role: ['carpenter', 'thợ mộc'], service: 'home', x: 222, y: 1474, sprite: 'blacksmith',
     tint: [
       { hue: [185, 260], sat: 0, light: [0.12, 0.6], y: [0, 0.3], to: '#A5512B' },
       { hue: [185, 240], sat: 0.05, light: [0.15, 0.7], y: [0.4, 0.68], to: '#8A9A4B' },
@@ -100,7 +103,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
   {
-    id: 'iris', name: 'Iris', role: ['card mage', 'pháp sư thẻ'], service: 'deck', x: 522, y: 1474, sprite: 'hero',
+    id: 'iris', home: 'iris', name: 'Iris', role: ['card mage', 'pháp sư thẻ'], service: 'deck', x: 522, y: 1474, sprite: 'hero',
     tint: [hood('#4B4A86'), tunic('#B48AC9')],
     lines: [
       ['Three of a kind make one better.', 'Ba thẻ giống nhau ghép ra thẻ xịn.'],
@@ -108,7 +111,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
   {
-    id: 'finn', name: 'Finn', role: ['fisher', 'ngư dân'], service: 'shop', x: 286, y: 1562, sprite: 'farmer',
+    id: 'finn', home: 'finn', homeVia: [500, 1584], name: 'Finn', role: ['fisher', 'ngư dân'], service: 'shop', x: 286, y: 1562, sprite: 'farmer',
     tint: [overalls('#47739C')],
     lines: [
       ['Quiet. You will scare the fish.', 'Khẽ thôi, cá chạy hết.'],
@@ -117,7 +120,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
   {
-    id: 'lila', name: 'Lila', role: ['pet keeper', 'nuôi thú'], service: 'pets', x: 218, y: 1690, sprite: 'merchant',
+    id: 'lila', home: 'lila', name: 'Lila', role: ['pet keeper', 'nuôi thú'], service: 'pets', x: 218, y: 1690, sprite: 'merchant',
     tint: [hair('#E0BC62'), dress('#6E9A4C')],
     lines: [
       ['They all have names.', 'Đứa nào cũng có tên hết đó.'],
@@ -125,7 +128,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
   {
-    id: 'timo', name: 'Timo', role: ['village kid', 'nhóc trong xóm'], x: 250, y: 1130, sprite: 'farmer', height: 38, speed: 58,
+    id: 'timo', home: 'maple', homeVia: [196, 1100], name: 'Timo', role: ['village kid', 'nhóc trong xóm'], x: 250, y: 1130, sprite: 'farmer', height: 38, speed: 58,
     tint: [overalls('#B5503C')],
     route: [[250, 1130], [262, 1240], [372, 1250], [488, 1240], [500, 1130], [488, 1240], [372, 1250], [262, 1240]],
     lines: [
@@ -134,7 +137,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
   {
-    id: 'bee', name: 'Bee', role: ['village kid', 'nhóc trong xóm'], x: 270, y: 1230, sprite: 'merchant', height: 38, speed: 54,
+    id: 'bee', home: 'maple', homeVia: [196, 1100], name: 'Bee', role: ['village kid', 'nhóc trong xóm'], x: 270, y: 1230, sprite: 'merchant', height: 38, speed: 54,
     tint: [hair('#D2743A'), dress('#E0A33E')],
     route: [[262, 1232], [366, 1240], [478, 1232], [488, 1140], [478, 1232], [366, 1240], [262, 1232], [244, 1144]],
     lines: [
@@ -160,6 +163,9 @@ export interface House {
   w: number;
   roof?: string;
 }
+
+/** Who lives where, in the order of HOUSES. */
+export const HOUSE_IDS = ['maple', 'hana', 'otto', 'iris', 'lila', 'finn'];
 
 export const HOUSES: House[] = [
   { x: 156, y: 962, w: 142, roof: '#5B7F95' },

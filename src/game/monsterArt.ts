@@ -79,11 +79,13 @@ export function getMonsterImage(species: MonsterSpecies, look?: { variant?: Vari
   const time = look?.time ?? 0;
   if (species === 'bat') return getBat(look?.variant ?? 'ember', [0, 1, 2, 1][Math.floor(time * 11) % 4]);
   if (species === 'wisp') return getWisp(look?.variant ?? 'frost', Math.floor(time * 7) % 3);
-  const posed = look?.pose && species === 'golem' ? getLoadedSprite(`golem${look.pose}` as LoadedPoseKey) : null;
+  const pose = look?.pose === 'Raise' && species !== 'golem' ? 'Windup' : look?.pose;
+  // Without a drawing of its own, a pose falls back to the standing picture
+  const posed = pose ? getLoadedSprite(`${species}${pose}` as LoadedPoseKey) : null;
   const sprite = posed ?? getLoadedSprite(species as LoadedSpriteKey);
   const id = look?.bossId ? `boss-${look.bossId}` : `${look?.variant}-${species}`;
   if (!sprite || !TINTS[id]) return sprite;
-  const key = posed ? `${id}-${look?.pose}` : id;
+  const key = posed ? `${id}-${pose}` : id;
   const known = tinted.get(key);
   if (known) return known;
   const result = tintSprite(sprite, TINTS[id]);
@@ -93,8 +95,8 @@ export function getMonsterImage(species: MonsterSpecies, look?: { variant?: Vari
 
 const STEPS: MonsterPose[] = ['Step1', 'Step2', 'Step3', 'Step4'];
 
-/** Species with drawn poses; the others squash and tilt their single picture. */
-export const hasPoses = (species: MonsterSpecies): boolean => species === 'golem';
+/** Species drawn walking; the others hop along on their single picture. */
+export const hasPoses = (species: MonsterSpecies): boolean => species === 'golem' || species === 'fox' || species === 'mushroom' || species === 'sheep';
 
 /** Which leg is forward after walking this far. */
 export const getStep = (walked: number): MonsterPose => STEPS[Math.floor(walked / 9) % 4];

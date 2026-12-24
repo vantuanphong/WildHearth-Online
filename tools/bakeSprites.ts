@@ -3,8 +3,8 @@
 // then move sprites into src/assets/sprites and *Tile files into src/assets/tiles.
 import type { DrawnPlantKey, FurnitureSpriteKey, LoadedSpriteKey, LoadedTileKey } from '../src/game/assetLoader';
 
-// tools/cut_poses.py makes the golem's poses and the plants that bear fruit.
-const ASSET_CONFIG: Record<Exclude<LoadedSpriteKey, 'golem' | DrawnPlantKey | FurnitureSpriteKey>, { url: string; maxDim: number }> = {
+// tools/cut_poses.py makes the monsters' poses (and their standing pictures, now cut at the same scale), and cut_plants.py the plants that bear fruit.
+const ASSET_CONFIG: Record<Exclude<LoadedSpriteKey, 'golem' | 'slime' | 'fox' | 'mushroom' | 'sheep' | DrawnPlantKey | FurnitureSpriteKey>, { url: string; maxDim: number }> = {
   hero: { url: '/src/assets/images/sprite_hero_rpg_1797710119280.jpg', maxDim: 84 },
   heroWalk: { url: '/src/assets/images/sprite_hero_walk_1797780070104.jpg', maxDim: 84 },
   heroAttack: { url: '/src/assets/images/sprite_hero_attack_1797780067991.jpg', maxDim: 88 },
@@ -15,16 +15,12 @@ const ASSET_CONFIG: Record<Exclude<LoadedSpriteKey, 'golem' | DrawnPlantKey | Fu
   autumnTree: { url: '/src/assets/images/sprite_autumn_tree_1797777899083.jpg', maxDim: 164 },
   palmTree: { url: '/src/assets/images/sprite_palm_tree_1798018399894.jpg', maxDim: 172 },
   lanternPost: { url: '/src/assets/images/sprite_lantern_post_1797777898138.jpg', maxDim: 92 },
-  slime: { url: '/src/assets/images/sprite_slime_pet_1797710122113.jpg', maxDim: 60 },
-  fox: { url: '/src/assets/images/sprite_fox_pet_1797710121373.jpg', maxDim: 72 },
   fountain: { url: '/src/assets/images/sprite_fountain_rpg_1797710661755.jpg', maxDim: 132 },
   stall: { url: '/src/assets/images/stall_front_rpg_1797964300910.jpg', maxDim: 152 },
   greenhouse: { url: '/src/assets/images/greenhouse_front_rpg_1797964304082.jpg', maxDim: 172 },
   merchant: { url: '/src/assets/images/sprite_npc_merchant_1797710663194.jpg', maxDim: 70 },
   blacksmith: { url: '/src/assets/images/sprite_npc_blacksmith_1797777569752.jpg', maxDim: 70 },
   farmer: { url: '/src/assets/images/sprite_npc_farmer_1797777572157.jpg', maxDim: 70 },
-  mushroom: { url: '/src/assets/images/sprite_mushroom_pet_1797710664247.jpg', maxDim: 60 },
-  sheep: { url: '/src/assets/images/sprite_sheep_pet_1797777571896.jpg', maxDim: 68 },
   bush: { url: '/src/assets/images/sprite_bush_rpg_1797777576486.jpg', maxDim: 62 },
   well: { url: '/src/assets/images/sprite_well_rpg_1797777576260.jpg', maxDim: 92 },
   bench: { url: '/src/assets/images/bench_front_rpg_1797964301318.jpg', maxDim: 78 },

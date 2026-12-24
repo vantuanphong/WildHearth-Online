@@ -42,7 +42,7 @@ import { getHouseImage, getNpcImage, getStallImage, getVillageItems } from './vi
 import { getQuestTitle, getWeaponLabel, getWeatherLabel, t } from './i18n';
 import { SLAM_IMPACT_DELAY, drawVfx, isVfxKind, prewarmVfx, vfxDuration } from './vfx';
 import {
-  DOORS, Door, Furniture, Room, drawRoom, getDoorAt, getFurnitureAt, getFurnitureNear, getRoom, getRoomLights, getRoomView, isNearExit, moveInRoom, roomLabel,
+  DOORS, Door, Furniture, Room, drawRoom, getDoorAt, getFurnitureAt, getFurnitureNear, getHomeSpots, getRoom, getRoomLights, getRoomView, isNearExit, moveInRoom, roomLabel,
 } from './interior';
 import { getMinimapRect, isTouchLayout } from './layout';
 import { drawWorldMinimap } from './minimap';
@@ -109,6 +109,11 @@ const GROUND_SQUASH = 0.75;
 /** Open cobbles beside the fountain, clear of the benches and lamps. */
 /** A villager as they are right now: where they stand and where their walk is taking them. */
 interface Villager extends WorldNpc {
+  /** Where they spend the day. */
+  post: { x: number; y: number };
+  /** In bed, or on the way there or back: how many corners of the way are behind them. */
+  asleep: boolean;
+  wayHome: number;
   stop: number;
   rest: number;
   walking: boolean;
@@ -218,7 +223,7 @@ export class WildHearthEngine {
   private camX = 0;
   private camY = 0;
   /** The house the hero is in, and where to put them when they step out. */
-  private indoors: { room: Room; door: Door } | null = null;
+  private indoors: { room: Room; door: Door; people: Villager[] } | null = null;
   /** Fades in from black after going through a door. */
   private doorFade = 0;
   private camZoom = 1.65;
@@ -256,7 +261,7 @@ export class WildHearthEngine {
   private heroIdleTime = 0;
   private petEmote: null | { glyph: string; color: string; life: number; maxLife: number } = null;
   private petEmoteCooldown = 2.0;
-  private npcs: Villager[] = TOWN_NPCS.map((npc, i) => ({ ...npc, stop: 0, rest: 1 + (i % 4), walking: false, facingLeft: false }));
+  private npcs: Villager[] = TOWN_NPCS.map((npc, i) => ({ ...npc, post: { x: npc.x, y: npc.y }, asleep: false, wayHome: 0, stop: 0, rest: 1 + (i % 4), walking: false, facingLeft: false }));
   private npcSpeech: Record<string, { text: string; timer: number }> = {};
   private npcSpeechCooldown = 2.6;
   private lastBobSign = 0;
@@ -1008,8 +1013,13 @@ export class WildHearthEngine {
   }
 
   private enterHouse(door: Door) {
-    this.indoors = { room: getRoom(door.id, this.save.cottageLevel), door };
-    const { room } = this.indoors;
+    this.settleNpcs();
+    const room = getRoom(door.id, this.save.cottageLevel);
+    const spots = getHomeSpots(room);
+    const people = this.npcs.filter((n) => n.asleep && n.home === door.id).map((n, i) => ({ ...n, ...spots[i], walking: false }));
+    this.indoors = { room, door, people };
+    this.npcSpeech = {};
+    if (people[0]) this.npcSpeech[people[0].id] = { text: this.tr('Come in, come in.', 'Vào chơi đi.'), timer: 3.8 };
     this.px = room.w / 2;
     this.py = room.h - 34;
     this.pFacing = -Math.PI / 2;
@@ -1021,6 +1031,8 @@ export class WildHearthEngine {
     if (!this.indoors) return;
     const { door } = this.indoors;
     this.indoors = null;
+    this.npcSpeech = {};
+    this.settleNpcs();
     this.px = door.x;
     this.py = door.y + 18;
     this.pFacing = Math.PI / 2;
@@ -1054,6 +1066,7 @@ export class WildHearthEngine {
     const { use } = piece;
     if (!use) return;
     if ('sleep' in use) this.sleepUntilMorning();
+    else if ('seeds' in use) this.gatherSeeds();
     else if ('open' in use) this.callbacks.onOpenModal(use.open);
     else {
       sfx.pickup();
@@ -1061,11 +1074,34 @@ export class WildHearthEngine {
     }
   }
 
+  /** The greenhouse gives a few seeds, once a day. */
+  private gatherSeeds() {
+    if (this.save.greenhouseDay === this.save.dayCount) {
+      this.showToast(this.tr('Nothing has gone to seed yet. Come back tomorrow.', 'Chưa có hạt mới. Mai ghé lại nhé.'), 'info');
+      return;
+    }
+    const crops = Object.keys(CROP_META) as CropId[];
+    const crop = crops[this.save.dayCount % crops.length];
+    this.save.greenhouseDay = this.save.dayCount;
+    this.save.seeds = { ...this.save.seeds, [crop]: (this.save.seeds[crop] ?? 0) + 2 };
+    sfx.pickup();
+    this.showToast(this.tr(`2 ${CROP_META[crop].name} seeds`, `Được 2 hạt ${localize(CROP_META[crop].name, 'vi')}`), 'good');
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  /** Whoever of the household is within reach. */
+  private getHostNear(): Villager | null {
+    const near = (this.indoors?.people ?? []).filter((n) => Math.hypot(n.x - this.px, n.y - this.py) < 44);
+    return near.sort((a, b) => Math.hypot(a.x - this.px, a.y - this.py) - Math.hypot(b.x - this.px, b.y - this.py))[0] ?? null;
+  }
+
   /** Life indoors: walk about, use the furniture. Outside, only the clock and the crops go on. */
   private updateIndoors(dt: number, { room }: { room: Room }) {
     this.save.timeOfDay += dt / 180;
     if (this.save.timeOfDay >= 1) this.advanceToNextDay(false);
     this.growCrops(dt);
+    this.fadeSpeech(dt);
     if (this.sleepFade > 0) this.sleepFade = Math.max(0, this.sleepFade - dt * 0.62);
     if (this.doorFade > 0) this.doorFade = Math.max(0, this.doorFade - dt * 3.2);
     if (this.hitFlash > 0) this.hitFlash -= dt;
@@ -1111,7 +1147,7 @@ export class WildHearthEngine {
     this.tickSaveAndHud(dt);
   }
 
-  private renderIndoors({ room }: { room: Room }) {
+  private renderIndoors({ room, people }: { room: Room; people: Villager[] }) {
     const { ctx } = this;
     const vw = this.canvas.width;
     const vh = this.canvas.height;
@@ -1124,7 +1160,8 @@ export class WildHearthEngine {
     ctx.scale(this.camZoom, this.camZoom);
     ctx.translate(-this.camX, -this.camY);
     const near = getFurnitureNear(room, this.px, this.py);
-    const items = drawRoom(ctx, room, 1 - night, this.elapsed, near);
+    const items = drawRoom(ctx, room, 1 - night, this.elapsed, this.getHostNear() ? null : near);
+    for (const person of people) items.push({ y: person.y + 13, draw: () => this.drawVillager(ctx, person) });
     items.push({ y: this.py + 13, draw: () => this.drawPlayer(ctx) });
     const pet = this.getActivePet();
     if (pet) items.push({ y: this.petY + 11, draw: () => this.drawPet(ctx, pet) });
@@ -1134,7 +1171,9 @@ export class WildHearthEngine {
     ctx.restore();
 
     // Walls keep out most of the day's colour as well as most of the night
-    const inside = [255, 246, 232].map((c, i) => c + ([128, 104, 116][i] - c) * night) as [number, number, number];
+    const inside = room.glass
+      ? (sky.map((c) => c + (255 - c) * 0.35) as [number, number, number])
+      : ([255, 246, 232].map((c, i) => c + ([128, 104, 116][i] - c) * night) as [number, number, number]);
     drawLighting(ctx, { vw, vh, camX: this.camX, camY: this.camY, zoom: this.camZoom, sky: inside, lights: getRoomLights(room, this.elapsed) });
     ctx.save();
     ctx.scale(this.camZoom, this.camZoom);
@@ -1147,8 +1186,10 @@ export class WildHearthEngine {
   public triggerInteract() {
     if (this.indoors) {
       const { room } = this.indoors;
+      const host = this.getHostNear();
       const piece = getFurnitureNear(room, this.px, this.py);
-      if (piece) this.useFurniture(piece);
+      if (host) this.talkTo(host);
+      else if (piece) this.useFurniture(piece);
       else if (isNearExit(room, this.px, this.py)) this.leaveHouse();
       return;
     }
@@ -1326,13 +1367,13 @@ export class WildHearthEngine {
     const door = getDoorAt(this.px, this.py);
     if (!door) return null;
     const away = Math.hypot(door.x - this.px, door.y + 16 - this.py);
-    return this.npcs.some((n) => Math.hypot(n.x - this.px, n.y - this.py) < away) ? null : door;
+    return this.npcsOutside.some((n) => Math.hypot(n.x - this.px, n.y - this.py) < away) ? null : door;
   }
 
   private getNearestNpc(): Villager | null {
     let nearest: Villager | null = null;
     let best = NPC_REACH;
-    for (const npc of this.npcs) {
+    for (const npc of this.npcsOutside) {
       const distance = Math.hypot(npc.x - this.px, npc.y - this.py);
       if (distance >= NPC_REACH) continue;
       // A child running past should not get between the hero and a shopkeeper
@@ -1361,9 +1402,69 @@ export class WildHearthEngine {
     sfx.pickup();
   }
 
+  private get npcsOutside(): Villager[] {
+    return this.npcs.filter((npc) => !npc.asleep);
+  }
+
+  private isBedtime(): boolean {
+    return this.save.timeOfDay >= 0.8 || this.save.timeOfDay < 0.08;
+  }
+
+  /** From their post to their front door. */
+  private getWayHome(npc: Villager): Array<[number, number]> | null {
+    const door = npc.home && DOORS.find((d) => d.id === npc.home);
+    return door ? [[npc.post.x, npc.post.y], ...(npc.homeVia ? [npc.homeVia] : []), [door.x, door.y + 6]] : null;
+  }
+
+  /** Puts everybody where they belong at this hour, for when nobody was watching. */
+  private settleNpcs() {
+    const bedtime = this.isBedtime();
+    for (const npc of this.npcs) {
+      const way = this.getWayHome(npc);
+      if (!way || (npc.asleep === bedtime && (bedtime || npc.wayHome === 0))) continue;
+      npc.asleep = bedtime;
+      npc.wayHome = bedtime ? way.length - 1 : 0;
+      [npc.x, npc.y] = way[npc.wayHome];
+      npc.walking = false;
+      npc.stop = 0;
+    }
+  }
+
+  /** Walks home at night and back in the morning. Returns whether that is what they are doing. */
+  private commute(npc: Villager, dt: number): boolean {
+    const way = this.getWayHome(npc);
+    if (!way) return false;
+    const bedtime = this.isBedtime();
+    if (npc.asleep && bedtime) return true;
+    if (!bedtime && !npc.asleep && npc.wayHome === 0) return false;
+    npc.asleep = false;
+    const next = bedtime ? Math.min(way.length - 1, npc.wayHome + 1) : Math.max(0, npc.wayHome - 1);
+    const [tx, ty] = way[next];
+    const dx = tx - npc.x;
+    const dy = ty - npc.y;
+    const left = Math.hypot(dx, dy);
+    const step = 46 * dt;
+    npc.walking = true;
+    if (Math.abs(dx) > 2) npc.facingLeft = dx < 0;
+    if (left > step) {
+      npc.x += (dx / left) * step;
+      npc.y += (dy / left) * step;
+      return true;
+    }
+    npc.x = tx;
+    npc.y = ty;
+    npc.wayHome = next;
+    if (bedtime && next === way.length - 1) npc.asleep = true;
+    if (!bedtime && next === 0) {
+      npc.walking = false;
+      npc.stop = 0;
+    }
+    return true;
+  }
+
   private updateNpcs(dt: number) {
     for (const npc of this.npcs) {
-      if (!npc.route) continue;
+      if (this.commute(npc, dt) || !npc.route) continue;
       const nearHero = Math.hypot(npc.x - this.px, npc.y - this.py) < 58;
       npc.walking = false;
       if (nearHero) continue;
@@ -1784,7 +1885,7 @@ export class WildHearthEngine {
       return;
     }
     let nextHover: typeof this.hoveredTarget = null;
-    for (const npc of this.npcs) {
+    for (const npc of this.npcsOutside) {
       if (Math.hypot(npc.x - worldX, npc.y - worldY) < 34 && Math.hypot(npc.x - this.px, npc.y - this.py) < 140) {
         nextHover = { kind: 'npc', x: npc.x, y: npc.y + 13, rx: 19, ry: 8 };
         break;
@@ -1828,7 +1929,7 @@ export class WildHearthEngine {
         if (piece && Math.hypot(piece.x - this.px, piece.y - this.py) < 110) this.useFurniture(piece);
         return;
       }
-      for (const npc of this.npcs) {
+      for (const npc of this.npcsOutside) {
         if (Math.hypot(npc.x - worldX, npc.y - worldY) < 34 && Math.hypot(npc.x - this.px, npc.y - this.py) < 140) {
           this.talkTo(npc);
           return;
@@ -5466,7 +5567,9 @@ export class WildHearthEngine {
     } else if (this.indoors) {
       const { room } = this.indoors;
       const piece = getFurnitureNear(room, this.px, this.py);
-      if (piece?.label) hint = roomLabel(piece.label, this.save.language);
+      const host = this.getHostNear();
+      if (host) hint = `${host.name}, ${this.tr(host.role[0], host.role[1])}`;
+      else if (piece?.label) hint = roomLabel(piece.label, this.save.language);
       else if (isNearExit(room, this.px, this.py)) hint = this.tr('Go outside', 'Ra ngoài');
     } else {
       const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
@@ -6491,58 +6594,9 @@ export class WildHearthEngine {
       renderList.push({ y: cr.y, draw: () => drawProp(ctx, getCrystalImage(cr.color, cr.glow, cr.h), cr.x, cr.y + 4) });
     }
 
-    for (const npc of this.npcs) {
+    for (const npc of this.npcsOutside) {
       if (!isVisible(npc.x, npc.y)) continue;
-      const x = Math.round(npc.x);
-      const y = Math.round(npc.y);
-      const height = npc.height ?? 50;
-      renderList.push({
-        y,
-        draw: () => {
-          const near = Math.hypot(this.px - npc.x, this.py - npc.y) < 145;
-          const lookLeft = npc.walking ? npc.facingLeft : near ? this.px < npc.x - 6 : npc.facingLeft;
-          ctx.fillStyle = 'rgba(20, 16, 10, 0.32)';
-          ctx.beginPath();
-          ctx.ellipse(x, y + 13, height * 0.23, 4.5, 0, 0, Math.PI * 2);
-          ctx.fill();
-          const sprite = getNpcImage(npc);
-          if (sprite) {
-            const width = Math.round((sprite.width / sprite.height) * height);
-            const stride = this.elapsed * (npc.speed ?? 30) * 0.24;
-            const breath = npc.walking ? 1 : 1 + Math.sin(this.elapsed * 2.8 + npc.y) * 0.015;
-            ctx.save();
-            ctx.translate(x, y + 14 - (npc.walking ? Math.round(Math.abs(Math.sin(stride)) * 3) : 0));
-            if (npc.walking) ctx.rotate(Math.sin(stride) * 0.05);
-            if (lookLeft) ctx.scale(-1, 1);
-            ctx.scale(1, breath);
-            ctx.drawImage(sprite, Math.round(-width / 2), -height, width, height);
-            ctx.restore();
-          }
-
-          const speech = this.npcSpeech[npc.id];
-          if (!speech && !near) return;
-          const text = speech ? speech.text : npc.name;
-          ctx.save();
-          ctx.globalAlpha = speech ? Math.min(1, speech.timer / 0.3) : 1;
-          ctx.font = '14px "VT323", monospace';
-          ctx.textAlign = 'center';
-          const w = Math.ceil(ctx.measureText(text).width) + 14;
-          const top = y + 14 - height - 22;
-          ctx.fillStyle = '#2A170C';
-          ctx.fillRect(x - Math.round(w / 2) - 2, top - 2, w + 4, 20);
-          ctx.fillStyle = speech ? '#FFF6E0' : '#6B4123';
-          ctx.fillRect(x - Math.round(w / 2), top, w, 16);
-          if (speech) {
-            ctx.fillStyle = '#2A170C';
-            ctx.fillRect(x - 4, top + 18, 8, 3);
-            ctx.fillStyle = '#FFF6E0';
-            ctx.fillRect(x - 2, top + 15, 4, 4);
-          }
-          ctx.fillStyle = speech ? '#2A170C' : '#FFF1D0';
-          ctx.fillText(text, x, top + 11.5);
-          ctx.restore();
-        },
-      });
+      renderList.push({ y: Math.round(npc.y), draw: () => this.drawVillager(ctx, npc) });
     }
 
     this.drawTelegraphs(ctx, isVisible);
@@ -6753,7 +6807,7 @@ export class WildHearthEngine {
     drawWorldMinimap(ctx, {
       rect: getMinimapRect(vw, this.touchLayout),
       ground: this.minimapGround,
-      npcs: this.npcs,
+      npcs: this.npcsOutside,
       px: this.px,
       py: this.py,
       camX: this.camX,
@@ -6896,16 +6950,20 @@ export class WildHearthEngine {
 
     this.updateNpcs(dt);
     // Someone within earshot says something now and then
-    for (const key of Object.keys(this.npcSpeech)) {
-      this.npcSpeech[key].timer -= dt;
-      if (this.npcSpeech[key].timer <= 0) delete this.npcSpeech[key];
-    }
+    this.fadeSpeech(dt);
     this.npcSpeechCooldown -= dt;
     if (this.npcSpeechCooldown <= 0) {
-      const audience = this.npcs.filter((n) => Math.hypot(n.x - this.px, n.y - this.py) < 220);
+      const audience = this.npcsOutside.filter((n) => Math.hypot(n.x - this.px, n.y - this.py) < 220);
       const speaker = audience[Math.floor(Math.random() * audience.length)];
       if (speaker) this.say(speaker);
       this.npcSpeechCooldown = 5 + Math.random() * 3;
+    }
+  }
+
+  private fadeSpeech(dt: number) {
+    for (const key of Object.keys(this.npcSpeech)) {
+      this.npcSpeech[key].timer -= dt;
+      if (this.npcSpeech[key].timer <= 0) delete this.npcSpeech[key];
     }
   }
 
@@ -6998,7 +7056,7 @@ export class WildHearthEngine {
 
     // Everyone on their feet; caves have no sun
     const outside = (x: number, y: number) => !getCave(x, y);
-    for (const npc of this.npcs) add(getNpcImage(npc), npc.x, npc.y + 13, { h: npc.height ?? 50 });
+    for (const npc of this.npcsOutside) add(getNpcImage(npc), npc.x, npc.y + 13, { h: npc.height ?? 50 });
     if (outside(this.px, this.py)) add(getLoadedSprite('hero'), this.px, this.py + 13, { h: 56 });
     const pet = this.getActivePet();
     if (pet && outside(this.petX, this.petY)) add(getMonsterImage(pet.species, { variant: pet.variant, time: this.elapsed }), this.petX, this.petY + 11, { h: 34 });
@@ -7670,6 +7728,55 @@ export class WildHearthEngine {
     }
   }
 
+  /** Someone from the village, with their name or what they are saying. */
+  private drawVillager(ctx: CanvasRenderingContext2D, npc: Villager) {
+    const x = Math.round(npc.x);
+    const y = Math.round(npc.y);
+    const height = npc.height ?? 50;
+    const near = Math.hypot(this.px - npc.x, this.py - npc.y) < 145;
+    const lookLeft = npc.walking ? npc.facingLeft : near ? this.px < npc.x - 6 : npc.facingLeft;
+    ctx.fillStyle = 'rgba(20, 16, 10, 0.32)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 13, height * 0.23, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const sprite = getNpcImage(npc);
+    if (sprite) {
+      const width = Math.round((sprite.width / sprite.height) * height);
+      const stride = this.elapsed * (npc.speed ?? 30) * 0.24;
+      const breath = npc.walking ? 1 : 1 + Math.sin(this.elapsed * 2.8 + npc.y) * 0.015;
+      ctx.save();
+      ctx.translate(x, y + 14 - (npc.walking ? Math.round(Math.abs(Math.sin(stride)) * 3) : 0));
+      if (npc.walking) ctx.rotate(Math.sin(stride) * 0.05);
+      if (lookLeft) ctx.scale(-1, 1);
+      ctx.scale(1, breath);
+      ctx.drawImage(sprite, Math.round(-width / 2), -height, width, height);
+      ctx.restore();
+    }
+
+    const speech = this.npcSpeech[npc.id];
+    if (!speech && !near) return;
+    const text = speech ? speech.text : npc.name;
+    ctx.save();
+    ctx.globalAlpha = speech ? Math.min(1, speech.timer / 0.3) : 1;
+    ctx.font = '14px "VT323", monospace';
+    ctx.textAlign = 'center';
+    const w = Math.ceil(ctx.measureText(text).width) + 14;
+    const top = y + 14 - height - 22;
+    ctx.fillStyle = '#2A170C';
+    ctx.fillRect(x - Math.round(w / 2) - 2, top - 2, w + 4, 20);
+    ctx.fillStyle = speech ? '#FFF6E0' : '#6B4123';
+    ctx.fillRect(x - Math.round(w / 2), top, w, 16);
+    if (speech) {
+      ctx.fillStyle = '#2A170C';
+      ctx.fillRect(x - 4, top + 18, 8, 3);
+      ctx.fillStyle = '#FFF6E0';
+      ctx.fillRect(x - 2, top + 15, 4, 4);
+    }
+    ctx.fillStyle = speech ? '#2A170C' : '#FFF1D0';
+    ctx.fillText(text, x, top + 11.5);
+    ctx.restore();
+  }
+
   private drawPet(ctx: CanvasRenderingContext2D, pet: CaughtPet) {
     const posed = hasPoses(pet.species);
     const hop = Math.abs(Math.sin(this.petBob + this.elapsed * 3.2)) * (posed ? 0.3 : 1);
@@ -7836,7 +7943,7 @@ export class WildHearthEngine {
     if (m.state === 'windup') {
       return 1 - m.stateTimer / MOVES[m.move ?? 'bite'].windup < 0.35 ? 'Windup' as const : 'Raise' as const;
     }
-    if (m.state === 'attack') return (m.rush ?? 0) > 0 ? getStep(m.walked ?? 0) : 'Slam' as const;
+    if (m.state === 'attack') return m.species === 'golem' && (m.rush ?? 0) > 0 ? getStep(m.walked ?? 0) : 'Slam' as const;
     if (m.state === 'recover') {
       const left = m.stateTimer / MOVES[m.move ?? 'bite'].recover;
       return m.move === 'charge' || left < 0.3 ? null : left > 0.5 ? 'Slam' as const : 'Windup' as const;
@@ -7849,7 +7956,9 @@ export class WildHearthEngine {
     const look = { variant: m.variant, bossId: m.bossId, time: this.elapsed + m.id * 0.13 };
     const posed = hasPoses(m.species);
     const standing = getMonsterImage(m.species, look);
-    const image = posed ? getMonsterImage(m.species, { ...look, pose: this.getMonsterPose(m) }) : standing;
+    const image = getMonsterImage(m.species, { ...look, pose: this.getMonsterPose(m) });
+    // A drawn windup or bite needs no squashing on top
+    const drawn = posed || image !== standing;
     const hover = HOVER[m.species] ?? 0;
     const hop = Math.abs(Math.sin(m.bobPhase));
     const rushing = m.state === 'attack' && (m.rush ?? 0) > 0;
@@ -7871,15 +7980,15 @@ export class WildHearthEngine {
       // Look at the hero while fighting, along the path while wandering
       const faceLeft = m.state === 'idle' ? m.homeX < m.x - 6 : rushing ? Math.cos(m.attackAngle) < 0 : this.px < m.x - 4;
       const windup = m.state === 'windup' ? 1 - m.stateTimer / MOVES[m.move ?? 'bite'].windup : 0;
-      const sqY = posed ? 1 + Math.sin(m.bobPhase * 0.6) * 0.012 : m.state === 'windup' ? 1 - 0.18 * Math.min(1, windup * 1.6) : m.state === 'attack' ? 1.1 : hover ? 1 : 0.94 + hop * 0.1;
-      const lean = posed ? 0 : m.state === 'attack' ? 0.2 : m.state === 'windup' ? -0.1 : 0;
+      const sqY = drawn ? 1 + Math.sin(m.bobPhase * 0.6) * 0.012 : m.state === 'windup' ? 1 - 0.18 * Math.min(1, windup * 1.6) : m.state === 'attack' ? 1.1 : hover ? 1 : 0.94 + hop * 0.1;
+      const lean = drawn ? 0 : m.state === 'attack' ? 0.2 : m.state === 'windup' ? -0.1 : 0;
       // Trembles right before the blow lands
       const shiver = windup > 0.6 ? Math.round(Math.sin(this.elapsed * 70)) * (m.boss ? 2 : 1) : 0;
 
       ctx.save();
       ctx.translate(Math.round(m.x) + shiver, Math.round(m.y + 14 - hover - bob));
       if (faceLeft) ctx.scale(-1, 1);
-      ctx.rotate((hover || posed ? 0 : Math.sin(m.bobPhase) * 0.055) + lean);
+      ctx.rotate((hover || drawn ? 0 : Math.sin(m.bobPhase) * 0.055) + lean);
       ctx.scale(2 - sqY, sqY);
       ctx.drawImage(image, Math.round(-dw / 2), -dh, dw, dh);
       const flash = m.hitFlash > 0 ? 0.65 : m.state === 'windup' && m.stateTimer < 0.14 ? 0.45 : 0;

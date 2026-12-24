@@ -150,6 +150,8 @@ export interface PlayerSave {
   picked?: Record<string, number>;
   /** Step of the first-minutes guide; past the end when finished or skipped. */
   tutorial?: number;
+  /** The day seeds were last gathered in the greenhouse. */
+  greenhouseDay?: number;
   plots: FarmPlot[];
   monstersDefeated: number;
   petsCaught: number;

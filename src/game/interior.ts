@@ -1,13 +1,13 @@
 import { FurnitureSpriteKey, LoadedSpriteKey, getLoadedSprite } from './assetLoader';
 import { Light } from './lighting';
 import { LanguageCode } from './types';
-import { HOUSES, NpcService } from './village';
+import { HOUSES, HOUSE_IDS, NpcService } from './village';
 
-/** What a piece of furniture does: opens a screen, puts the hero to bed, or says something. */
-export type FurnitureUse = { open: NpcService } | { sleep: true } | { say: [string, string] };
+/** What a piece of furniture does: opens a screen, puts the hero to bed, gives seeds, or says something. */
+export type FurnitureUse = { open: NpcService } | { sleep: true } | { seeds: true } | { say: [string, string] };
 
 export interface Furniture {
-  sprite: Extract<LoadedSpriteKey, FurnitureSpriteKey | 'slime' | 'sheep' | 'fox'>;
+  sprite: Extract<LoadedSpriteKey, FurnitureSpriteKey | 'slime' | 'sheep' | 'fox' | 'flowerPot' | 'berryBush' | 'blueberryBush' | 'barrel'>;
   /** Middle of the foot. Things on the wall hang with their foot above the floor line, y < 0. */
   x: number;
   y: number;
@@ -25,6 +25,8 @@ export interface Room {
   /** English, then Vietnamese. */
   name: [string, string];
   wall: string;
+  /** Panes for walls, stone underfoot and beds of soil. */
+  glass?: { beds: Array<{ x: number; y: number; w: number; h: number }> };
   rug?: { x: number; y: number; w: number; h: number; color: string; trim: string };
   furniture: Furniture[];
 }
@@ -36,12 +38,11 @@ export interface Door {
 }
 
 const HOME = { x: 136, y: 720 };
-/** Same order as HOUSES. */
-const OWNERS = ['maple', 'hana', 'otto', 'iris', 'lila', 'finn'];
 
 export const DOORS: Door[] = [
   { id: 'home', ...HOME },
-  ...HOUSES.map((h, i) => ({ id: OWNERS[i], x: h.x, y: h.y })),
+  ...HOUSES.map((h, i) => ({ id: HOUSE_IDS[i], x: h.x, y: h.y })),
+  { id: 'greenhouse', x: 572, y: 666 },
 ];
 
 /** The front door within reach, if any. */
@@ -59,6 +60,17 @@ const GREEN = { color: '#55794A', trim: '#E0C987' };
 const PURPLE = { color: '#6A4E8A', trim: '#D8B65C' };
 
 const VILLAGE: Record<string, Omit<Room, 'id'>> = {
+  greenhouse: {
+    w: 330, h: 190, name: ['Greenhouse', 'Nhà kính'], wall: '#A9D6DC',
+    glass: { beds: [{ x: 76, y: 38, w: 124, h: 30 }, { x: 254, y: 38, w: 124, h: 30 }, { x: 165, y: 116, w: 150, h: 34 }] },
+    furniture: [
+      at('berryBush', 46, 40, 40), at('berryBush', 106, 40, 40), at('blueberryBush', 224, 40, 40), at('blueberryBush', 284, 40, 40),
+      at('flowerPot', 118, 120, 32), at('inPlant', 150, 120, 44), at('flowerPot', 182, 120, 32), at('inPlant', 212, 120, 44),
+      at('inWorkbench', 46, 126, 50, ['Gather seeds', 'Lấy hạt giống'], { seeds: true }),
+      at('barrel', 300, 130, 38, ['Water barrel', 'Thùng nước'], say('Rainwater, a little warm.', 'Nước mưa, hơi âm ấm.')),
+      at('flowerPot', 22, 178, 30), at('flowerPot', 308, 178, 30),
+    ],
+  },
   maple: {
     w: 320, h: 190, name: ["Maple's house", 'Nhà bà Maple'], wall: '#C9A98A', rug: { x: 160, y: 116, w: 120, h: 62, ...PURPLE },
     furniture: [
@@ -125,6 +137,11 @@ const VILLAGE: Record<string, Omit<Room, 'id'>> = {
     ],
   },
 };
+
+/** Where people stand when they are at home: the owner first, then the children. */
+export function getHomeSpots(room: Room): Array<{ x: number; y: number }> {
+  return [{ x: room.w * 0.74, y: room.h - 50 }, { x: room.w * 0.3, y: room.h - 34 }, { x: room.w * 0.2, y: room.h - 62 }];
+}
 
 /** The hero's own house fills up as it is improved. */
 function getHome(level: number): Omit<Room, 'id'> {
@@ -262,6 +279,13 @@ function getShell(room: Room): HTMLCanvasElement {
     return seed / 2147483647;
   };
 
+  if (room.glass) {
+    paintGlasshouse(rect, rand, room.glass.beds, { ox, oy, fw, fh, wall, side });
+    paintDoorway(rect, ox, oy, fw, fh, side);
+    shells.set(room.id, canvas);
+    return canvas;
+  }
+
   // Beams all round
   rect(ox - side, oy - wall - 5, fw + side * 2, wall + fh + side + 5, '#2A170C');
   rect(ox - side + 1, oy - wall - 4, fw + side * 2 - 2, wall + fh + side + 3, '#7A4A26');
@@ -340,7 +364,70 @@ function getShell(room: Room): HTMLCanvasElement {
     }
   }
 
-  // Doorway in the front wall, with a mat
+  paintDoorway(rect, ox, oy, fw, fh, side);
+  shells.set(room.id, canvas);
+  return canvas;
+}
+
+type Rect = (x: number, y: number, w: number, h: number, color: string) => void;
+
+function paintGlasshouse(
+  rect: Rect, rand: () => number, beds: Array<{ x: number; y: number; w: number; h: number }>,
+  { ox, oy, fw, fh, wall, side }: { ox: number; oy: number; fw: number; fh: number; wall: number; side: number }
+) {
+  rect(ox - side, oy - wall - 5, fw + side * 2, wall + fh + side + 5, '#2A170C');
+  rect(ox - side + 1, oy - wall - 4, fw + side * 2 - 2, wall + fh + side + 3, '#8A5730');
+  rect(ox - side + 1, oy - wall - 4, fw + side * 2 - 2, 1, '#C08A54');
+  // The garden outside, seen through the panes
+  rect(ox, oy - wall, fw, wall, '#A6DCE6');
+  for (let x = 0; x < fw; x += 1) {
+    const tall = 9 + Math.round(Math.sin(x * 0.16) * 3 + Math.sin(x * 0.43) * 2);
+    rect(ox + x, oy - 6 - tall, 1, tall, '#6FAE72');
+    rect(ox + x, oy - 6 - Math.round(tall * 0.55), 1, Math.round(tall * 0.55), '#4F9158');
+  }
+  for (let x = 0; x < fw; x += 22) {
+    for (let i = 0; i < 9; i += 1) {
+      rect(ox + Math.min(fw - 4, x + 14 - i), oy - wall + 5 + i, 3, 1, '#D8F3F5');
+      if (i < 5) rect(ox + Math.min(fw - 2, x + 19 - i), oy - wall + 5 + i, 1, 1, '#D8F3F5');
+    }
+    rect(ox + x - 1, oy - wall, 3, wall, '#5E3519');
+    rect(ox + x, oy - wall, 1, wall, '#A9713D');
+  }
+  rect(ox, oy - wall + 20, fw, 3, '#5E3519');
+  rect(ox, oy - wall + 20, fw, 1, '#A9713D');
+  rect(ox, oy - 6, fw, 6, '#7D7468');
+  rect(ox, oy - 6, fw, 1, '#A89E8E');
+  for (let x = 5; x < fw; x += 13) rect(ox + x, oy - 5, 1, 5, '#5C554C');
+
+  // Flagstones
+  rect(ox, oy, fw, fh, '#7C735F');
+  for (let row = 0; row * 11 < fh; row += 1) {
+    for (let x = row % 2 ? -8 : 0; x < fw; x += 17) {
+      const from = Math.max(0, x);
+      const w = Math.min(fw, x + 16) - from;
+      const h = Math.min(10, fh - row * 11);
+      if (w <= 0 || h <= 0) continue;
+      const tone = 0.93 + rand() * 0.14;
+      rect(ox + from, oy + row * 11, w, h, shade('#A89D86', tone));
+      rect(ox + from, oy + row * 11, w, 1, shade('#C2B79E', tone));
+      if (rand() < 0.3) rect(ox + from + Math.floor(rand() * Math.max(1, w - 4)), oy + row * 11 + Math.min(h - 1, 8), 4, 2, '#7F9A5E');
+    }
+  }
+  for (const bed of beds) {
+    const w = bed.w / PX;
+    const h = bed.h / PX;
+    const x = Math.round(ox + bed.x / PX - w / 2);
+    const y = Math.round(oy + bed.y / PX - h / 2);
+    rect(x - 2, y - 2, w + 4, h + 5, '#2A170C');
+    rect(x - 1, y - 1, w + 2, h + 3, '#8A5730');
+    rect(x - 1, y - 1, w + 2, 1, '#C08A54');
+    rect(x, y, w, h, '#4E2F1C');
+    for (let i = 0; i < w * 0.8; i += 1) rect(x + Math.floor(rand() * (w - 2)), y + Math.floor(rand() * h), 2, 1, rand() < 0.5 ? '#3C2314' : '#65402A');
+  }
+}
+
+/** The gap in the front wall, with a mat. */
+function paintDoorway(rect: Rect, ox: number, oy: number, fw: number, fh: number, side: number) {
   const dw = (DOOR_HALF * 2) / PX;
   const dx = Math.round(ox + fw / 2 - dw / 2);
   rect(dx - 2, oy + fh, dw + 4, side + 1, '#2A170C');
@@ -349,9 +436,6 @@ function getShell(room: Room): HTMLCanvasElement {
   rect(dx + 2, oy + fh - 9, dw - 4, 8, '#5C6B3C');
   rect(dx + 3, oy + fh - 8, dw - 6, 6, '#7C8D50');
   for (let x = dx + 5; x < dx + dw - 5; x += 3) rect(x, oy + fh - 6, 1, 2, '#5C6B3C');
-
-  shells.set(room.id, canvas);
-  return canvas;
 }
 
 export interface RoomItem { y: number; draw: () => void }

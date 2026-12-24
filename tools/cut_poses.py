@@ -14,6 +14,7 @@ from PIL import Image
 from scipy import ndimage
 
 GRID = 128  # the drawings are made of blocks about 1/128 of the canvas wide
+WHITE_INSIDE = {'sheep'}  # pale wool is not a gap
 ROOT = Path(__file__).resolve().parent
 
 
@@ -44,7 +45,7 @@ def cut(path: Path, grid: int = GRID, gaps: bool = True) -> np.ndarray:
 
 def main(name: str) -> None:
     out = ROOT.parent / 'src' / 'assets' / 'sprites'
-    poses = {p.stem: cut(p) for p in sorted((ROOT / 'art' / name).glob('*.webp'))}
+    poses = {p.stem: cut(p, gaps=name not in WHITE_INSIDE) for p in sorted((ROOT / 'art' / name).glob('*.webp'))}
     xs = np.where(poses['stand'][..., 3].any(0))[0]
     twice_mid = int(xs[0] + xs[-1] + 1)
     for pose, a in poses.items():
