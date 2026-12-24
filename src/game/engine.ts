@@ -148,6 +148,8 @@ import {
   CLOUD_GATES, Flight, LENT_SWORD, PartingSword, STEP_ON, TAKE_OFF_COST, drawCloudGate, drawFlyingSword, drawLentSword, drawPartingSword, getFlying, startFlight, steer, stepFlight,
 } from './flight';
 import { getDressedHero } from './heroLook';
+import { GROW_DAYS, TreeStage, WOODS, WOOD_TREES, WoodTree, countSeeds, fell, getTreeStage, plantTree, readWoods, tidyTrees } from './wood';
+import { BITE, CHOP, CHOP_STAND, Chop, PUNCH, DOWN_AT, FALL_TIME, Falling, FlyingWood, drawAxe, drawFalling, drawFlyingWood, drawNotch, drawYoung, getChopPose, moveWood } from './woodScene';
 import { FEATHER_REACH, Flyover, LANDINGS, drawFeather, drawFlyover, hasLanded, isFlyoverDue, startFlyover } from './flyover';
 import { CLEAR, Jump, JUMP_COST, getJumpPose, kickOff, startFall, startJump, stepJump, touchDown, vault } from './jump';
 import { REACH, Roof, getRoofHeight, getRoofs, isOverHouse, isOverTiles, keepOffChimney } from './roofs';
@@ -535,6 +537,7 @@ export class WildHearthEngine {
     this.bakeGround();
     this.bindEvents();
     this.resize();
+    this.checkTrees(true);
     this.snapCamera();
     this.pushHud();
   }
@@ -636,11 +639,17 @@ export class WildHearthEngine {
     this.cardMaxCooldowns.clear();
     this.bufferedAction = null;
     this.waterRipples = [];
-    this.dig = null;
+    this.stopWork();
     this.rockHp.clear();
     this.flyingOre = [];
     this.news = [];
     this.treeShake = TREES.map(() => 0);
+    this.treeStage = TREES.map(() => 0);
+    this.treePop = TREES.map(() => 0);
+    this.treeHp.clear();
+    this.falling = [];
+    this.flyingWood = [];
+    this.checkTrees(true);
     this.bushBurn = BUSHES.map(() => 0);
     this.lanternShake = LANTERNS.map(() => 0);
     this.keys.clear();
@@ -805,7 +814,7 @@ export class WildHearthEngine {
     }
     this.stamina -= TAKE_OFF_COST;
     this.dismount();
-    this.dig = null;
+    this.stopWork();
     const from = this.getFloor();
     this.jump = null;
     this.roof = null;
@@ -981,7 +990,7 @@ export class WildHearthEngine {
       return;
     }
     this.stamina -= JUMP_COST;
-    this.dig = null;
+    this.stopWork();
     this.fishingState = 'idle';
     if (this.blocking) this.setBlockingState(false);
     const move = this.getMoveVector();
@@ -1575,7 +1584,7 @@ export class WildHearthEngine {
     this.mouseDownLeft = false;
     this.bufferedAction = null;
     this.dashTimer = 0;
-    this.dig = null;
+    this.stopWork();
     this.flyingOre = [];
     this.dashGhosts = [];
     this.swingTimer = 0;
@@ -1824,7 +1833,7 @@ export class WildHearthEngine {
       if (this.feast.t % FEAST_LINE > 0.5) this.updateFeast(FEAST_LINE - (this.feast.t % FEAST_LINE) + 0.01);
       return;
     }
-    if (this.standUp() || this.dig) return;
+    if (this.standUp() || this.dig || this.chop || this.planting) return;
     if (this.getStoryNow()?.kind === 'hearth' && this.isByHearth()) {
       this.callbacks.onOpenModal('story');
       return;
@@ -1940,6 +1949,12 @@ export class WildHearthEngine {
     const plant = this.getRipePlant();
     if (plant) {
       this.pick(plant);
+      return;
+    }
+    const wild = this.getWoodNear();
+    if (wild) {
+      if (this.treeStage[wild.index] === 1) this.planting = { tree: wild, t: 0 };
+      else this.startChop(wild);
       return;
     }
     const dear = this.getPetToStroke();
@@ -2601,6 +2616,245 @@ export class WildHearthEngine {
     this.learn('mine', xp);
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
+  }
+
+  private stopWork() {
+    this.dig = null;
+    this.chop = null;
+    this.planting = null;
+  }
+
+  private chop: Chop | null = null;
+  private planting: { tree: WoodTree; t: number } | null = null;
+  /** What each tree of TREES looks like now, and how much it still bounces after a change. */
+  private treeStage: TreeStage[] = TREES.map(() => 0);
+  private treePop: number[] = TREES.map(() => 0);
+  /** Blows each tree can still take. */
+  private treeHp = new Map<string, number>();
+  private falling: Falling[] = [];
+  private flyingWood: FlyingWood[] = [];
+  private treeCheck = 0;
+
+  private getChops(tree: WoodTree): number {
+    return WOODS[tree.wood].blows - (hasKnack(this.save, 'wood', 'five', 0) ? 1 : 0);
+  }
+
+  /** A tree to cut, or a stump there is a seed for. */
+  private getWoodNear(): WoodTree | null {
+    // By the water the rod goes first; the tree has another side
+    if (this.indoors || this.isAloft() || this.swimming || this.canFish()) return null;
+    let near: WoodTree | null = null;
+    let best = 62;
+    for (const tree of WOOD_TREES.values()) {
+      const d = Math.hypot(tree.x - this.px, tree.y + 4 - this.py);
+      if (d >= best || this.falling.some((f) => f.tree === tree)) continue;
+      const stage = this.treeStage[tree.index];
+      if (stage === 0 || (stage === 1 && !this.save.felled?.[tree.id]?.planted && countSeeds(this.save, tree.wood) > 0)) [near, best] = [tree, d];
+    }
+    return near;
+  }
+
+  private getWoodHint(tree: WoodTree): string {
+    const { tree: name, level } = WOODS[tree.wood];
+    if (this.treeStage[tree.index] === 1) return this.tr(`Plant a ${name[0].toLowerCase()} again`, `Trồng lại ${name[1].toLowerCase()}`);
+    if (this.save.axe && getTradeLevel(this.save, 'wood') < level) return this.tr(`${name[0]}, needs Woodcutting ${level}`, `${name[1]}, cần Đốn củi cấp ${level}`);
+    return this.tr(`Cut the ${name[0].toLowerCase()}`, `Chặt ${name[1].toLowerCase()}`);
+  }
+
+  private startChop(tree: WoodTree) {
+    const { level, tree: name } = WOODS[tree.wood];
+    if (!this.save.axe) {
+      this.showToast(this.tr('You need an axe. Otto the carpenter lends his.', 'Cần có rìu. Thợ mộc Otto ở Xóm Hồ cho mượn đó.'), 'warn');
+      return;
+    }
+    if (getTradeLevel(this.save, 'wood') < level) {
+      this.showToast(this.tr(`${name[0]} needs Woodcutting level ${level}`, `${name[1]} cần Đốn củi cấp ${level}`), 'warn');
+      return;
+    }
+    this.dismount();
+    this.chop = { tree, side: this.px <= tree.x ? 1 : -1, walk: 0, t: -1, struck: false, helped: false, hp: Math.min(this.getChops(tree), this.treeHp.get(tree.id) ?? 99) };
+  }
+
+  /** Lets the trees look their age. Nothing solid grows into the hero. */
+  private checkTrees(first = false) {
+    for (const tree of WOOD_TREES.values()) {
+      const stage = getTreeStage(this.save, tree);
+      const was = this.treeStage[tree.index];
+      if (stage === was) continue;
+      if (!first && (stage === 0 || stage === 3) && Math.hypot(tree.x - this.px, tree.y - this.py) < 46) continue;
+      this.treeStage[tree.index] = stage;
+      if (!first) this.treePop[tree.index] = 1;
+      if (stage === 0) tidyTrees(this.save, tree);
+    }
+  }
+
+  private updateWood(dt: number) {
+    if ((this.treeCheck -= dt) <= 0) {
+      this.treeCheck = 0.4;
+      this.checkTrees();
+    }
+    for (const { index } of WOOD_TREES.values()) if (this.treePop[index] > 0) this.treePop[index] = Math.max(0, this.treePop[index] - dt * 1.8);
+    for (const f of this.falling) {
+      f.t += dt;
+      if (f.landed || f.t < DOWN_AT) continue;
+      f.landed = true;
+      this.landTree(f);
+    }
+    if (this.falling.length) this.falling = this.falling.filter((f) => f.t < FALL_TIME);
+    if (this.flyingWood.length) {
+      this.flyingWood = this.flyingWood.filter((o) => {
+        if (Math.hypot(o.x - this.px, o.y - this.py) > 460) return false;
+        if (!moveWood(o, dt)) return true;
+        sfx.pickup();
+        return false;
+      });
+    }
+    this.updatePlanting(dt);
+    const { chop } = this;
+    if (!chop) return;
+    const move = this.getMoveVector();
+    if (move.x || move.y || this.blocking || this.dashTimer > 0 || this.swingTimer > 0 || this.indoors || this.plunge > 0 || this.isAloft()
+      || Math.hypot(chop.tree.x - this.px, chop.tree.y - this.py) > 90) {
+      this.chop = null;
+      return;
+    }
+    this.heroIdleTime = 0;
+    if (chop.t < 0) {
+      const dx = chop.tree.x - chop.side * CHOP_STAND - this.px;
+      const dy = chop.tree.y + 9 - this.py;
+      const far = Math.hypot(dx, dy);
+      chop.walk += dt;
+      if (far > 2 && chop.walk < 0.9) {
+        const step = Math.min(far, 150 * dt);
+        this.px += (dx / far) * step;
+        this.py += (dy / far) * step;
+        this.pFacing = Math.atan2(dy, dx);
+        this.pBob += dt * 12;
+        this.pMoveAmp = Math.min(1, this.pMoveAmp + dt * 17);
+        return;
+      }
+      chop.t = 0;
+    }
+    this.pMoveAmp = Math.max(0, this.pMoveAmp - dt * 8);
+    this.pFacing = chop.side > 0 ? 0 : Math.PI;
+    chop.t += dt;
+    if (!chop.struck && chop.t >= BITE) {
+      chop.struck = true;
+      this.strikeTree(chop);
+    }
+    if (!chop.helped && chop.t >= PUNCH) {
+      chop.helped = true;
+      this.punchTree(chop);
+    }
+    if (chop.t < CHOP) return;
+    if (chop.hp <= 0) this.chop = null;
+    else Object.assign(chop, { t: 0, struck: false, helped: false });
+  }
+
+  /** Where a golem walking along stands to help: across the trunk, until the tree is about to come down that way. */
+  private getPunchSpot(): { x: number; y: number } | null {
+    const { chop } = this;
+    if (!chop || chop.hp <= 0 || this.riding || this.getActivePet()?.species !== 'golem') return null;
+    return { x: chop.tree.x + chop.side * 38, y: chop.tree.y + 14 };
+  }
+
+  /** The last blow is always the hero's. */
+  private punchTree(chop: Chop) {
+    const spot = this.getPunchSpot();
+    if (!spot || chop.hp < 2 || Math.hypot(spot.x - this.petX, spot.y - this.petY) > 20) return;
+    const { tree, side } = chop;
+    chop.hp -= 1;
+    this.treeHp.set(tree.id, chop.hp);
+    this.petActedAt = this.elapsed;
+    this.treeShake[tree.index] = 0.7;
+    sfx.land();
+    for (let i = 0; i < 6; i += 1) this.spawnParticle(tree.x + side * 10, tree.y - 4, side * (20 + Math.random() * 60), -30 - Math.random() * 60, i % 2 ? '#E9C58A' : '#8A5A34', 4, 0.45, 'square', { gravity: 320 });
+  }
+
+  /** The axe bites. */
+  private strikeTree(chop: Chop) {
+    const { tree, side } = chop;
+    const { leaf } = WOODS[tree.wood];
+    chop.hp -= 1;
+    this.treeHp.set(tree.id, chop.hp);
+    this.treeShake[tree.index] = 0.55;
+    sfx.chop();
+    this.triggerShake(1.6, 0.09);
+    const hitX = tree.x - side * 9;
+    for (let i = 0; i < 8; i += 1) this.spawnParticle(hitX, tree.y - 4, -side * (30 + Math.random() * 90), -40 - Math.random() * 90, i % 3 ? '#E9C58A' : '#8A5A34', 3 + (i % 3), 0.5, 'square', { gravity: 320 });
+    for (let i = 0; i < 5; i += 1) this.spawnParticle(tree.x + (Math.random() - 0.5) * 70, tree.y - 66 - Math.random() * 40, (Math.random() - 0.5) * 30, 20 + Math.random() * 26, leaf, 4, 1.1);
+    if (chop.hp > 0) return;
+    this.treeHp.delete(tree.id);
+    fell(this.save, tree);
+    this.treeStage[tree.index] = 1;
+    this.falling.push({ tree, dir: side, t: 0, landed: false });
+    sfx.treeCreak();
+    const level = getTradeLevel(this.save, 'wood');
+    // A goat walking along takes one more on its back
+    const goat = !this.riding && this.getActivePet()?.species === 'goat' ? 1 : 0;
+    const count = 3 + goat + (Math.random() < (level - 1) * 0.05 ? 1 : 0) + (hasKnack(this.save, 'wood', 'ten', 0) ? 1 : 0);
+    const seeds = 1 + (Math.random() < 0.4 ? 1 : 0);
+    this.save.wood = { ...readWoods(this.save.wood), [tree.wood]: (this.save.wood?.[tree.wood] ?? 0) + count };
+    this.save.treeSeeds = { ...readWoods(this.save.treeSeeds), [tree.wood]: countSeeds(this.save, tree.wood) + seeds };
+    // They come out of the crown once it is down
+    const wait = DOWN_AT + 0.25;
+    for (let i = 0; i < count + seeds; i += 1) {
+      const seed = i >= count;
+      this.flyingWood.push({ kind: tree.wood, seed, goat: goat > 0 && i === 0, x: tree.x + side * (34 + i * 20), y: tree.y + 4, vx: (Math.random() - 0.5) * 16, wait: 0.15 + i * 0.09, t: -wait });
+    }
+    if (hasKnack(this.save, 'wood', 'five', 1) && Math.random() < 1 / 3) {
+      this.save = { ...this.save, ...addRopes(this.save, 'heart', 1) };
+      this.tell(this.tr('The bark gave a Hemp Rope', 'Tước vỏ cây được 1 Dây Gai'));
+    }
+    this.gainXp(6);
+    this.learn('wood', WOODS[tree.wood].xp);
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  /** The crown hits the ground, and whoever stands under it. */
+  private landTree(f: Falling) {
+    const { tree, dir } = f;
+    const long = treeHeight(TREES[tree.index].kind) * 0.95;
+    sfx.treeFall();
+    this.triggerShake(5, 0.28);
+    for (let i = 0; i < 26; i += 1) {
+      const at = Math.random();
+      this.spawnParticle(tree.x + dir * at * long, tree.y + 6 + (Math.random() - 0.5) * 22, (Math.random() - 0.5) * 90, -30 - Math.random() * 90, i % 3 ? WOODS[tree.wood].leaf : '#D9C6A0', 4 + (i % 3), 0.75, i % 3 ? 'square' : 'circle', { gravity: 120, drag: 0.94 });
+    }
+    for (const m of [...this.monsters]) {
+      const along = (m.x - tree.x) * dir;
+      if (along < 8 || along > long + m.radius || Math.abs(m.y - tree.y - 6) > 26 + m.radius) continue;
+      this.applyHitToMonster(m, 30 + this.save.level * 8, 0, 0, 0, m.y < tree.y + 6 ? -Math.PI / 2 : Math.PI / 2, 150, 'stun');
+    }
+    const { wood } = WOODS[tree.wood];
+    this.spawnText(tree.x + dir * long * 0.5, tree.y - 34, this.tr(...wood), '#FFE3A8', true);
+  }
+
+  /** Down on one knee, the seed goes in, up again. */
+  private updatePlanting(dt: number) {
+    const p = this.planting;
+    if (!p) return;
+    const move = this.getMoveVector();
+    if (move.x || move.y || this.blocking || this.dashTimer > 0 || this.swingTimer > 0 || this.indoors || this.isAloft()) {
+      this.planting = null;
+      return;
+    }
+    const before = p.t;
+    p.t += dt;
+    this.heroIdleTime = 0;
+    this.pMoveAmp = 0;
+    this.pFacing = p.tree.x >= this.px ? 0 : Math.PI;
+    if (before < 0.42 && p.t >= 0.42 && plantTree(this.save, p.tree, hasKnack(this.save, 'wood', 'ten', 1) ? 2 : GROW_DAYS)) {
+      this.treeStage[p.tree.index] = 2;
+      this.treePop[p.tree.index] = 1;
+      sfx.farmPop();
+      for (let i = 0; i < 9; i += 1) this.spawnParticle(p.tree.x + (i - 4) * 4, p.tree.y + 8, (i - 4) * 16, -40 - Math.random() * 40, i % 2 ? '#7A5230' : '#9CCB5E', 4, 0.45, 'square', { gravity: 260 });
+      this.learn('wood', 4);
+      this.callbacks.onSaveChange({ ...this.save });
+      this.pushHud();
+    }
+    if (p.t >= 0.72) this.planting = null;
   }
 
   /** Things friends asked for that have just come true. */
@@ -3780,7 +4034,7 @@ export class WildHearthEngine {
   private performAttack() {
     if (this.standUp()) return;
     if (this.blocking || this.indoors || this.drill || this.isBusySwimming()) return;
-    this.dig = null;
+    this.stopWork();
     this.dismount();
     if (this.attackCooldown > 0) {
       if (this.attackCooldown <= 0.18) {
@@ -5802,6 +6056,7 @@ export class WildHearthEngine {
     // 4. Shake nearby trees (dropping leaves/blossoms!)
     for (let i = 0; i < TREES.length; i += 1) {
       const t = TREES[i];
+      if (this.treeStage[i]) continue;
       if (Math.hypot(t.x - x, t.y - y) < radius + 68) {
         this.treeShake[i] = Math.max(this.treeShake[i], kind === 'crack' ? 1.0 : 0.65);
         const leafColor =
@@ -6083,12 +6338,13 @@ export class WildHearthEngine {
     for (const rock of ORE_ROCKS) pushCircle(rock.x, rock.y, 17);
     for (const [fx, fy, fr] of FARM_SOLIDS) pushCircle(fx, fy, fr);
     if (this.save.press) pushCircle(...PRESS_SOLID);
-    for (const t of TREES) {
-      // Trunks beside a wall end below the roof
-      if (below) break;
-      if (over && this.slipping) ease(() => pushCircle(t.x, t.y + 4, 13));
-      else pushCircle(t.x, t.y + 4, 13);
-    }
+    TREES.forEach((t, i) => {
+      // Trunks beside a wall end below the roof; saplings bend
+      if (below || this.treeStage[i] === 2) return;
+      const r = this.treeStage[i] ? 9 : 13;
+      if (over && this.slipping) ease(() => pushCircle(t.x, t.y + 4, r));
+      else pushCircle(t.x, t.y + 4, r);
+    });
     for (const c of CAVERN_CRYSTALS) {
       pushCircle(c.x, c.y + 4, 14);
     }
@@ -6233,7 +6489,7 @@ export class WildHearthEngine {
 
   private damagePlayer(rawDmg: number, attacker: ActiveMonster | null, fromAngle: number) {
     if (this.invulnTimer > 0) return;
-    this.dig = null;
+    this.stopWork();
 
     const activePet = this.getActivePet();
     const sheepDef = activePet?.species === 'sheep' ? 0.82 : activePet?.species === 'golem' && (activePet.evolutionStage ?? 0) >= 2 ? 0.85 : 1.0;
@@ -6854,6 +7110,7 @@ export class WildHearthEngine {
     this.updateJump(dt);
     this.updateLesson(dt);
     this.updateFlyover(dt);
+    this.updateWood(dt);
 
     // Thin out any tree the hero is standing behind
     const fadeStep = Math.min(1, dt * 9);
@@ -6862,7 +7119,7 @@ export class WildHearthEngine {
       return alpha + ((hidden ? 0.38 : 1) - alpha) * fadeStep;
     };
     TREES.forEach((tree, i) => {
-      this.treeAlpha[i] = fadeBehind(this.treeAlpha[i], tree.x, tree.y, treeHeight(tree.kind));
+      this.treeAlpha[i] = fadeBehind(this.treeAlpha[i], tree.x, tree.y, this.treeStage[i] ? 0 : treeHeight(tree.kind));
     });
     PALM_TREES.forEach((palm, i) => {
       this.palmAlpha[i] = fadeBehind(this.palmAlpha[i], palm.x, palm.y, 142 * palm.scale);
@@ -6874,8 +7131,8 @@ export class WildHearthEngine {
     this.updateLivingWorld(dt);
 
     // Update facing toward mouse in zoomed world space
-    if (this.dig) {
-      // Eyes on the rock
+    if (this.dig || this.chop || this.planting) {
+      // Eyes on the work
     } else if (this.pointerAim) {
       const { x: wx, y: wy } = this.screenToWorld(this.mouseX, this.mouseY);
       this.pFacing = Math.atan2(wy - this.py, wx - this.px);
@@ -7075,9 +7332,10 @@ export class WildHearthEngine {
     }
 
     const cuddleOffset = this.heroIdleTime > 2.2 ? 28 : 42;
-    const targetX = this.px - Math.cos(this.pFacing) * cuddleOffset;
+    const work = this.getPunchSpot();
+    const targetX = work ? work.x : this.px - Math.cos(this.pFacing) * cuddleOffset;
     // Waits by the door while the hero is on the roof
-    const targetY = this.roof ? this.roof.front + 26 : this.py - Math.sin(this.pFacing) * (cuddleOffset * 0.72) + 12;
+    const targetY = work ? work.y : this.roof ? this.roof.front + 26 : this.py - Math.sin(this.pFacing) * (cuddleOffset * 0.72) + 12;
     const d = Math.hypot(targetX - this.petX, targetY - this.petY);
     if (d > 10) {
       const speed = d > 180 ? 290 : 175;
@@ -7786,6 +8044,8 @@ export class WildHearthEngine {
     if (this.dig) return null;
     const ripe = hint || this.indoors ? null : this.getRipePlant();
     if (ripe) hint = this.tr(`Pick ${FRUIT_META[ripe.fruit].name}`, `Hái ${localize(FRUIT_META[ripe.fruit].name, 'vi')}`);
+    const wild = hint || this.dig || this.chop || this.planting || this.fishingState !== 'idle' ? null : this.getWoodNear();
+    if (wild) hint = this.getWoodHint(wild);
     const dear = hint ? null : this.getPetToStroke();
     if (dear) hint = this.tr(`Stroke ${dear.pet.nickname}`, `Vuốt ve ${dear.pet.nickname}`);
     if (!hint && this.fishingState !== 'idle') hint = this.fishingState === 'bite' ? this.tr('Reel in!', 'Kéo cần!') : this.tr('Waiting for a bite...', 'Đang chờ cá cắn câu...');
@@ -8514,6 +8774,17 @@ export class WildHearthEngine {
       const t = TREES[ti];
       if (!isVisible(t.x, t.y)) continue;
       const shakePower = this.treeShake[ti] ?? 0;
+      const stage = this.treeStage[ti];
+      const cut = WOOD_TREES.get(ti);
+      if (stage && cut) {
+        renderList.push({
+          y: stage === 1 ? t.y - 6 : t.y,
+          draw: () => drawYoung(ctx, cut, stage, getLoadedSprite(`${t.kind}Tree`), treeHeight(t.kind), Math.sin(this.elapsed * 1.9 + t.x) * 0.035, this.treePop[ti]),
+        });
+        continue;
+      }
+      const chopped = this.treeHp.get(cut?.id ?? '');
+      const pop = this.treePop[ti];
       const fruitTree = TREE_PLANT.get(ti);
       const fruitSprite = fruitTree && getLoadedSprite(`${t.kind as 'apple' | 'orange'}Tree${getFruitLook(this.save, fruitTree)}`);
       renderList.push({
@@ -8543,17 +8814,25 @@ export class WildHearthEngine {
               (shakePower > 0 ? Math.sin(this.elapsed * 42) * shakePower * 0.095 : 0);
             ctx.save();
             ctx.translate(Math.round(t.x), Math.round(t.y + 12));
-            ctx.transform(1, 0, sway, 1, 0, 0);
+            ctx.transform(1, 0, sway, 1 - Math.sin(pop * Math.PI * 2) * pop * 0.12, 0, 0);
             ctx.globalAlpha = this.treeAlpha[ti];
             ctx.drawImage(sp, Math.round(-dw / 2), Math.round(-targetH), dw, targetH);
             drawSnowCap(ctx, sp, Math.round(-dw / 2), Math.round(-targetH), dw, targetH, snow, 0.8);
             ctx.restore();
+            if (cut && chopped !== undefined) drawNotch(ctx, t.x, t.y, this.chop?.tree === cut ? this.chop.side : 1, 1 - chopped / this.getChops(cut));
           } else {
             drawTreePixel(ctx, t.x, t.y, t.kind === 'cherry' || t.kind === 'pine' ? t.kind : 'oak');
           }
         },
       });
     }
+
+    for (const f of this.falling) {
+      const kind = TREES[f.tree.index].kind;
+      const sprite = getLoadedSprite(`${kind}Tree`);
+      if (sprite) renderList.push({ y: f.tree.y + 1, draw: () => drawFalling(ctx, f, sprite, treeHeight(kind)) });
+    }
+    for (const o of this.flyingWood) if (o.t > 0) renderList.push({ y: o.y + 30, draw: () => drawFlyingWood(ctx, o, o.goat ? this.petX : this.px, o.goat ? this.petY : this.py) });
 
     const palmSprite = getLoadedSprite('palmTree');
     for (let pi = 0; pi < PALM_TREES.length; pi += 1) {
@@ -9213,7 +9492,7 @@ export class WildHearthEngine {
     ctx.setTransform(scale, 0, 0, scale, -WORLD_MIN_X * scale, 0);
 
     const props: Array<{ key?: Parameters<typeof getLoadedSprite>[0]; image?: HTMLCanvasElement | null; x: number; y: number; h: number }> = [
-      ...TREES.map((tree) => ({ key: `${tree.kind}Tree` as const, x: tree.x, y: tree.y, h: treeHeight(tree.kind) })),
+      ...TREES.filter((_, i) => !this.treeStage[i]).map((tree) => ({ key: `${tree.kind}Tree` as const, x: tree.x, y: tree.y, h: treeHeight(tree.kind) })),
       ...PALM_TREES.map((palm) => ({ key: 'palmTree' as const, x: palm.x, y: palm.y, h: 142 * palm.scale })),
       { key: 'fountain', x: 372, y: 380, h: 100 },
       { key: 'cottage', x: 136, y: 706, h: 190 },
@@ -9397,7 +9676,10 @@ export class WildHearthEngine {
       const w = size.w ?? h * ratio;
       casters.push({ sprite, x, y, w, h, shade: shade && w * shade, leafy });
     };
-    for (const tree of TREES) add(getLoadedSprite(`${tree.kind}Tree`), tree.x, tree.y + 10, { h: treeHeight(tree.kind) }, 0.5, true);
+    TREES.forEach((tree, i) => {
+      const stage = this.treeStage[i];
+      if (stage === 0 || stage === 3) add(getLoadedSprite(`${tree.kind}Tree`), tree.x, tree.y + 10, { h: treeHeight(tree.kind) * (stage ? 0.56 : 1) }, 0.5, true);
+    });
     for (const tree of WALL_TREES) add(getLoadedSprite(`${tree.kind}Tree`), tree.x, tree.y + 10, { h: tree.h }, 0.5, true);
     for (const palm of PALM_TREES) add(getLoadedSprite('palmTree'), palm.x, palm.y + 8, { h: 142 * palm.scale }, 0.4, true);
     for (const lantern of LANTERNS) add(getLoadedSprite('lanternPost'), lantern.x, lantern.y + 7, { h: 64 });
@@ -10005,9 +10287,12 @@ export class WildHearthEngine {
       ctx.restore();
     }
 
-    const dig = this.dig && this.dig.t >= 0 ? getDigPose(this.dig.t) : null;
+    const dig = this.dig && this.dig.t >= 0 ? getDigPose(this.dig.t) : this.chop && this.chop.t >= 0 ? getChopPose(this.chop.t) : null;
     const isAttacking = this.swingTimer > 0 || this.dashTimer > 0 || poseActive || Boolean(dig?.lunge);
-    const leap = this.jump && !isAttacking && !this.blocking ? getJumpPose(this.jump) : null;
+    const kneel = this.planting ? Math.sin(Math.min(1, this.planting.t / 0.72) * Math.PI) : 0;
+    const leap = this.planting
+      ? { sprite: 'heroLand' as const, turn: 0, wide: 1 + kneel * 0.04, tall: 1 - kneel * 0.08, lift: 0, hand: [-13, -18, 3.5] as [number, number, number] }
+      : this.jump && !isAttacking && !this.blocking ? getJumpPose(this.jump) : null;
     const isWalkingFrame = this.pMoveAmp > 0.25 && Math.sin(this.pBob) > 0;
     const activeHeroKey = leap ? leap.sprite : isAttacking ? 'heroAttack' : isWalkingFrame ? 'heroWalk' : 'hero';
     const heroSprite = this.getHero(activeHeroKey) ?? this.getHero('hero');
@@ -10072,12 +10357,13 @@ export class WildHearthEngine {
     ctx.restore();
 
     if (this.swimming || leap) return;
-    if (this.dig && dig) {
-      // The weapon hangs away while both hands are on the pick
+    if (dig) {
+      // The weapon hangs away while both hands are on the pick or the axe
       ctx.save();
       ctx.translate(Math.round(this.px), Math.round(this.py + 13));
       if (facingLeft) ctx.scale(-1, 1);
-      drawPick(ctx, this.dig.t);
+      if (this.dig) drawPick(ctx, this.dig.t);
+      else if (this.chop) drawAxe(ctx, this.chop.t);
       ctx.restore();
       return;
     }

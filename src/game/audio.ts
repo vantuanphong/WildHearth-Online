@@ -842,6 +842,25 @@ class SoundFX {
     this.tone(240, 82, 0.12, 'square', 0.038, 0.03);
   }
 
+  /** Steel into wood: a dull knock with a bright edge. */
+  chop() {
+    const lift = 0.92 + Math.random() * 0.16;
+    this.noiseBurst(0.06, 1500, 420, 'bandpass', 0.1, 1.1);
+    this.tone(260 * lift, 120 * lift, 0.09, 'triangle', 0.1);
+    this.tone(620 * lift, 380 * lift, 0.04, 'square', 0.02);
+  }
+
+  treeCreak() {
+    for (let i = 0; i < 5; i += 1) this.tone(150 + i * 22, 96 + i * 10, 0.07, 'sawtooth', 0.026, i * 0.09);
+    this.noiseBurst(0.7, 260, 900, 'bandpass', 0.03, 0.8);
+  }
+
+  treeFall() {
+    this.noiseBurst(0.42, 1400, 180, 'lowpass', 0.13, 0.7);
+    this.tone(96, 38, 0.32, 'sine', 0.16);
+    this.noiseBurst(0.6, 3200, 1400, 'bandpass', 0.03, 0.6);
+  }
+
   /** Steel on rock; the last blow is `crack` on top of it. */
   pick() {
     const lift = 0.94 + Math.random() * 0.12;

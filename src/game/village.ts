@@ -105,6 +105,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     lines: [
       ['I can make your house bigger.', 'Mình sửa nhà cho rộng hơn nhé.'],
       ['Measure twice, cut once.', 'Đo hai lần, cưa một lần.'],
+      ['Need wood? Borrow my axe. The trees in the village stay where they are.', 'Cần gỗ hả? Mượn rìu tôi nè. Mà cây trong làng thì để yên đó.'],
     ],
   },
   {

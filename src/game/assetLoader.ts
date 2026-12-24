@@ -1,4 +1,5 @@
 import { rememberOriginal } from './tileAverage';
+import type { WoodId } from './types';
 
 // Sprites and terrain tiles, already cut out and sized by tools/bakeSprites.ts.
 // To add one: put the picture in src/assets/images, list it in that tool, and run it.
@@ -27,7 +28,13 @@ export type FurnitureSpriteKey =
 /** Things the pets use on the farm, cut by tools/cut_farm.py. */
 export type FarmSpriteKey = 'farmChest' | 'farmTrough' | 'farmTroughFull' | 'farmNest' | 'farmRock' | 'farmPress';
 
+/** Cut by tools/cut_wood.py. */
+export type WoodSpriteKey =
+  | 'axe' | 'stumpWood' | 'stumpBirch' | 'saplingPine' | 'saplingLeaf' | 'saplingMaple'
+  | `${'woodBit' | 'seedBit'}_${WoodId}`;
+
 export type LoadedSpriteKey =
+  | WoodSpriteKey
   | FurnitureSpriteKey
   | FarmSpriteKey
   | 'hero'

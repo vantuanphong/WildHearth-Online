@@ -163,7 +163,8 @@ export type DailyQuestKind =
   | 'harvest_crops' | 'plant_seeds' | 'pick_fruit' | 'cook_meal'
   | 'catch_fish' | 'clean_catch' | 'give_gift' | 'stroke_pet';
 
-export type TradeId = 'fish' | 'farm' | 'cook' | 'care' | 'mine';
+export type TradeId = 'fish' | 'farm' | 'cook' | 'care' | 'mine' | 'wood';
+export type WoodId = 'pine' | 'maple' | 'birch' | 'oak';
 export type OreId = 'copper' | 'iron' | 'crystal';
 export interface TradeState {
   xp: number;
@@ -259,6 +260,12 @@ export interface PlayerSave {
   favors?: Record<string, FavorState>;
   trades?: Partial<Record<TradeId, TradeState>>;
   ores?: Record<OreId, number>;
+  /** Lent by Otto. */
+  axe?: boolean;
+  wood?: Record<WoodId, number>;
+  treeSeeds?: Record<WoodId, number>;
+  /** Trees that were cut: when, or when they were planted again, as day + time of day. */
+  felled?: Record<string, { at: number; planted: boolean; days?: number }>;
   /** The day each rock was last mined out. */
   mined?: Record<string, number>;
   practice?: Partial<Record<WaterSkill, number>>;

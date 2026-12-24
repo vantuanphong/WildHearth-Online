@@ -6,9 +6,9 @@ import {
 import { PlayerSave, TradeId } from '../game/types';
 import { PixelItemIcon, PixelItemKind } from './CardArt';
 
-const ICON: Record<TradeId, PixelItemKind> = { fish: 'rod_1', farm: 'moon_berry', cook: 'shroom_stew', care: 'rope_hemp', mine: 'pickaxe' };
+const ICON: Record<TradeId, PixelItemKind> = { fish: 'rod_1', farm: 'moon_berry', cook: 'shroom_stew', care: 'rope_hemp', mine: 'pickaxe', wood: 'axe' };
 
-/** The five trades: how far along each is, and the knack picked at levels 5 and 10. */
+/** The trades: how far along each is, and the knack picked at levels 5 and 10. */
 export function TradesTab({ save, onUpdate }: { save: PlayerSave; onUpdate: (next: PlayerSave) => void }) {
   const lang = save.language ?? 'en';
   return (

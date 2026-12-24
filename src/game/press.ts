@@ -15,7 +15,7 @@ export const JUICES: Record<JuiceId, Juice> = {
 };
 export const JUICE_IDS = Object.keys(JUICES) as JuiceId[];
 
-export const PRESS_COST = { gold: 250, copper: 3 };
+export const PRESS_COST = { gold: 250, pine: 6 };
 export const FRUIT_PER_BOTTLE = 3;
 /** Bottles in one load. */
 export const LOAD = 5;

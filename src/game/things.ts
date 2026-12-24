@@ -2,14 +2,17 @@ import { localize } from './content';
 import { BOSS_MATERIAL_META, CROP_META, FISH_META } from './data';
 import { FRUIT_META } from './fruit';
 import { t } from './i18n';
+import { WOODS } from './wood';
 import { JUICES } from './press';
-import { BossMaterialId, CropId, FishId, FruitId, JuiceId, LanguageCode } from './types';
+import { BossMaterialId, CropId, FishId, FruitId, JuiceId, LanguageCode, WoodId } from './types';
 
 /** The name of anything that can end up in the farm chest or a pet's bowl. */
 export function getThingName(id: string, lang: LanguageCode): string {
   if (id === 'dust') return t(lang, 'dust', 'bụi');
   if (id === 'rope_hemp') return t(lang, 'Hemp Rope', 'Dây Gai');
   if (id === 'wool') return t(lang, 'wool', 'cuộn len');
+  if (id.startsWith('wood_')) return t(lang, ...WOODS[id.slice(5) as WoodId].wood);
+  if (id.startsWith('cone_')) return t(lang, ...WOODS[id.slice(5) as WoodId].seed);
   const juice = JUICES[id as JuiceId];
   if (juice) return t(lang, ...juice.name);
   if (id.startsWith('seed_')) {

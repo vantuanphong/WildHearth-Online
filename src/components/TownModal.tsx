@@ -20,6 +20,7 @@ import { FAVORS, getDoneFavors, getFavorLine, getOpenFavors } from '../game/favo
 import { CHAPTERS, getStoryLine, getStoryStep } from '../game/story';
 import { BossMaterialId, CookingRecipeId, CropId, DailyQuestKind, FishId, PlayerSave, RelicWeaponId, WeaponType } from '../game/types';
 import { JUICE_IDS, PRESS_COST, countJuice, getJuicePrice } from '../game/press';
+import { WOODS, WOOD_IDS, countWood, hasWood, payWood } from '../game/wood';
 import { SADDLE } from '../game/riding';
 import { TOWN_NPCS, WorldNpc } from '../game/village';
 import { PixelItemIcon, PixelItemKind, WeaponGlyph } from './CardArt';
@@ -115,6 +116,7 @@ export function TownModal({
     ...FRUITS.map((id) => ({ food: { kind: 'fruit' as const, id }, meta: FRUIT_META[id], qty: save.fruits?.[id] ?? 0 })),
     ...FISHES.map((id) => ({ food: { kind: 'fish' as const, id }, meta: FISH_META[id], qty: save.fishCaught[id] ?? 0 })),
     ...JUICE_IDS.map((id) => ({ food: { kind: 'juice' as const, id }, meta: { name: getThingName(id, lang), sellPrice: getJuicePrice(id) }, qty: countJuice(save, id) })),
+    ...WOOD_IDS.map((id) => ({ food: { kind: 'wood' as const, id: `wood_${id}` as const }, meta: { name: tr(...WOODS[id].wood), sellPrice: WOODS[id].price }, qty: countWood(save, id) })),
     { food: { kind: 'wool' as const, id: 'wool' as const }, meta: { name: 'Wool', sellPrice: WOOL_PRICE }, qty: save.wool ?? 0 },
   ].filter((g) => g.qty > 0);
   const good = goods.find((g) => g.food.id === picked) ?? goods[0] ?? null;
@@ -508,6 +510,28 @@ export function TownModal({
             )}
           </div>
           <div className="note good">
+            <span className="good-art"><PixelItemIcon kind="axe" /></span>
+            <b>{tr('Axe', 'Rìu')}</b>
+            <p className="text-soft mb-3 text-[13px]">
+              {tr('For trees out in the woods. Not one in the village, those are ours. Put a seed in the stump and it is back in 3 days.', 'Để chặt cây ngoài rừng. Cây trong làng thì đừng đụng, của chung đó. Gieo hạt vào gốc, 3 ngày sau là có lại.')}
+            </p>
+            {save.axe ? (
+              <b className="mt-auto">{tr('You have it', 'Bạn đang giữ')}</b>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-main"
+                onClick={() => {
+                  sfx.levelUp();
+                  onUpdate({ ...save, axe: true });
+                  flash(tr('Stand by a tree and use it', 'Tới gần cây rồi bấm E để chặt'));
+                }}
+              >
+                {tr('Borrow it', 'Mượn rìu')}
+              </button>
+            )}
+          </div>
+          <div className="note good">
             <span className="good-art"><PixelItemIcon kind="juice_apple" /></span>
             <b>{tr('Fruit press', 'Máy ép')}</b>
             <p className="text-soft mb-3 text-[13px]">{tr('Stands below your field. Three of a fruit make a bottle that sells for half as much again.', 'Đặt phía dưới ruộng. Ba trái cùng loại ép ra một chai, bán được gấp rưỡi.')}</p>
@@ -516,15 +540,15 @@ export function TownModal({
             ) : (
               <>
                 <div className="mb-2 text-left">
-                  <Needs lang={lang} items={[{ id: 'copper', icon: 'copper', name: tr(...ORES.copper.name), have: save.ores?.copper ?? 0, need: PRESS_COST.copper }]} />
+                  <Needs lang={lang} items={[{ id: 'pine', icon: 'wood_pine', name: tr(...WOODS.pine.wood), have: countWood(save, 'pine'), need: PRESS_COST.pine }]} />
                 </div>
                 <button
                   type="button"
                   className="btn btn-main"
-                  disabled={save.gold < PRESS_COST.gold || (save.ores?.copper ?? 0) < PRESS_COST.copper}
+                  disabled={save.gold < PRESS_COST.gold || countWood(save, 'pine') < PRESS_COST.pine}
                   onClick={() => {
                     sfx.levelUp();
-                    onUpdate({ ...save, gold: save.gold - PRESS_COST.gold, ores: { ...save.ores!, copper: save.ores!.copper - PRESS_COST.copper }, press: { juice: null, left: 0, done: 0, ready: 0 } });
+                    onUpdate({ ...save, gold: save.gold - PRESS_COST.gold, wood: payWood(save, { pine: PRESS_COST.pine }), press: { juice: null, left: 0, done: 0, ready: 0 } });
                     flash(tr('Otto put it by the path below your field', 'Otto dựng xong rồi, ở cạnh lối đi phía dưới ruộng'));
                   }}
                 >
@@ -540,15 +564,18 @@ export function TownModal({
                 <div className="min-w-0 flex-1">
                   <b>{loc(home.name)}</b>
                   <p className="text-soft text-[13px]">{loc(home.bonus)}</p>
+                  {home === nextHome && home.wood && (
+                    <Needs lang={lang} items={WOOD_IDS.filter((id) => home.wood?.[id]).map((id) => ({ id, icon: `wood_${id}` as const, name: tr(...WOODS[id].wood), have: countWood(save, id), need: home.wood![id]! }))} />
+                  )}
                   {home === nextHome && (
                     <button
                       type="button"
                       className="btn btn-main mt-1.5"
-                      disabled={save.gold < home.cost}
+                      disabled={save.gold < home.cost || !hasWood(save, home.wood)}
                       aria-label={`${tr('Build', 'Xây')} ${loc(home.name)}`}
                       onClick={() => {
                         sfx.levelUp();
-                        onUpdate({ ...save, gold: save.gold - home.cost, cottageLevel: home.level });
+                        onUpdate({ ...save, gold: save.gold - home.cost, wood: payWood(save, home.wood), cottageLevel: home.level });
                       }}
                     >
                       {tr('Build', 'Xây')} <Price gold={home.cost} have={purse} />

@@ -9,15 +9,16 @@ import { ROPES, ROPE_NOTES, ROPE_KINDS, countRopes, getRopeInHand } from '../gam
 import { ORES, ORE_IDS } from '../game/trades';
 import { WOOL_PRICE } from '../game/petWork';
 import { JUICES, JUICE_IDS, countJuice, getJuicePrice } from '../game/press';
+import { WOODS, WOOD_IDS, countSeeds, countWood } from '../game/wood';
 import { feedPet, getMealsLeft } from '../game/pets';
 import { BossMaterialId, CropId, FishId, JuiceId, PlayerSave, RelicWeaponId } from '../game/types';
 import { PixelItemIcon, PixelItemKind } from './CardArt';
 import { Shelf } from './Counter';
 import { Detail, Panel, Price, useNotice } from './Panel';
 
-type Group = 'gear' | 'crops' | 'fruit' | 'fish' | 'juice' | 'wool' | 'seeds' | 'cores' | 'ore';
+type Group = 'gear' | 'crops' | 'fruit' | 'fish' | 'juice' | 'wool' | 'seeds' | 'cores' | 'ore' | 'wood' | 'cones';
 type Pocket = 'all' | 'use' | 'food' | 'farm';
-const POCKET: Record<Group, Pocket> = { gear: 'use', cores: 'use', ore: 'use', crops: 'food', fruit: 'food', fish: 'food', juice: 'food', wool: 'farm', seeds: 'farm' };
+const POCKET: Record<Group, Pocket> = { gear: 'use', cores: 'use', ore: 'use', wood: 'use', cones: 'farm', crops: 'food', fruit: 'food', fish: 'food', juice: 'food', wool: 'farm', seeds: 'farm' };
 
 interface Item {
   id: string;
@@ -95,6 +96,14 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onOp
       id, group: 'ore', name: tr(...ORES[id].name), qty: save.ores?.[id] ?? 0, icon: id,
       notes: [tr('Bram takes a weapon past level 2 with ore', 'Bram dùng quặng để nâng vũ khí từ cấp 2 trở lên')],
     })),
+    ...WOOD_IDS.map((id): Item => ({
+      ...goods({ kind: 'wood', id: `wood_${id}` }, 'wood', '', countWood(save, id), WOODS[id].price), name: tr(...WOODS[id].wood),
+      notes: [tr('Otto builds with it', 'Otto dùng để dựng nhà, đóng đồ')],
+    })),
+    ...WOOD_IDS.map((id): Item => ({
+      id: `cone_${id}`, group: 'cones', name: tr(...WOODS[id].seed), qty: countSeeds(save, id), icon: `cone_${id}`,
+      notes: [tr(`Plant it in the stump of a ${WOODS[id].tree[0].toLowerCase()}, 3 days and the tree is back`, `Gieo vào gốc ${WOODS[id].tree[1].toLowerCase()} đã chặt, 3 ngày là có cây lại`)],
+    })),
     ...(Object.keys(BOSS_MATERIAL_META) as BossMaterialId[]).map((id): Item => {
       const m = BOSS_MATERIAL_META[id];
       const relics = (Object.keys(RELIC_WEAPONS) as RelicWeaponId[]).filter((r) => RELIC_WEAPONS[r].materials[id]).map((r) => tr(RELIC_WEAPONS[r].name, RELIC_WEAPONS[r].nameVi));
@@ -120,7 +129,7 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onOp
     flash(tr(`+${i.price * qty} gold`, `+${i.price * qty} vàng`));
   };
   const feed = (i: Item) => {
-    if (!i.goods || i.goods.kind === 'wool' || i.goods.kind === 'juice' || !pet) return;
+    if (!i.goods || i.goods.kind === 'wool' || i.goods.kind === 'juice' || i.goods.kind === 'wood' || !pet) return;
     const fed = feedPet(save, pet, i.goods);
     if (!fed.gain) return;
     sfx.catchSuccess();
@@ -186,7 +195,7 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onOp
                 {item.goods?.kind === 'juice' && (
                   <button type="button" className="btn btn-main" onClick={() => item.goods?.kind === 'juice' && onDrink(item.goods.id)}>{tr('Drink', 'Uống')}</button>
                 )}
-                {item.goods && item.goods.kind !== 'wool' && item.goods.kind !== 'juice' && pet && (
+                {item.goods && item.goods.kind !== 'wool' && item.goods.kind !== 'juice' && item.goods.kind !== 'wood' && pet && (
                   <button type="button" className="btn btn-main" disabled={getMealsLeft(pet, save.dayCount) <= 0} onClick={() => feed(item)}>
                     {getMealsLeft(pet, save.dayCount) > 0 ? tr(`Feed ${pet.nickname}`, `Cho ${pet.nickname} ăn`) : tr(`${pet.nickname} is full for today`, `${pet.nickname} no rồi`)}
                   </button>

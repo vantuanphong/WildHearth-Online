@@ -12,7 +12,7 @@ interface Trade {
   ten: [Knack, Knack];
 }
 
-export const TRADE_IDS: TradeId[] = ['fish', 'farm', 'cook', 'care', 'mine'];
+export const TRADE_IDS: TradeId[] = ['fish', 'farm', 'cook', 'care', 'mine', 'wood'];
 export const MAX_TRADE = 10;
 export const RELEARN_COST = 200;
 
@@ -75,6 +75,18 @@ export const TRADES: Record<TradeId, Trade> = {
     ten: [
       { name: ['Rich vein', 'Mạch lớn'], does: ['Always one more ore', 'Lúc nào cũng thêm 1 quặng'] },
       { name: ['Deep vein', 'Mạch sâu'], does: ['1 rock in 3 can be mined again the same day', 'Cứ 3 mỏ có 1 mỏ đào lại được trong ngày'] },
+    ],
+  },
+  wood: {
+    name: ['Woodcutting', 'Đốn củi'], how: ['Cut trees out in the woods, and plant them again.', 'Chặt cây ngoài rừng, rồi trồng lại.'],
+    each: (l) => [`${(l - 1) * 5}% chance of one more log`, `${(l - 1) * 5}% được thêm 1 khúc gỗ`],
+    five: [
+      { name: ['Clean cut', 'Nhát ngọt'], does: ['One blow less for every tree', 'Mỗi cây chặt ít hơn 1 nhát'] },
+      { name: ['Bark fibre', 'Sợi vỏ cây'], does: ['1 tree in 3 gives a Hemp Rope', 'Cứ 3 cây có 1 cây cho Dây Gai'] },
+    ],
+    ten: [
+      { name: ['Thick trunks', 'Thân đầy'], does: ['Always one more log', 'Lúc nào cũng thêm 1 khúc gỗ'] },
+      { name: ['Green hand', 'Mát tay'], does: ['What you plant is grown in 2 days, not 3', 'Cây bạn trồng 2 ngày là lớn, khỏi đợi 3'] },
     ],
   },
 };

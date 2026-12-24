@@ -1,10 +1,10 @@
 // Dev tool. Cuts the white background off the pictures in src/assets/images, sizes them for the game
 // and downloads the results. With `npm run dev` running, open /tools/bake.html, press the button,
 // then move sprites into src/assets/sprites and *Tile files into src/assets/tiles.
-import type { DrawnPlantKey, FarmSpriteKey, FurnitureSpriteKey, LoadedSpriteKey, LoadedTileKey } from '../src/game/assetLoader';
+import type { DrawnPlantKey, FarmSpriteKey, FurnitureSpriteKey, LoadedSpriteKey, LoadedTileKey, WoodSpriteKey } from '../src/game/assetLoader';
 
 // tools/cut_poses.py makes the monsters' poses (and their standing pictures, now cut at the same scale), and cut_plants.py the plants that bear fruit.
-const ASSET_CONFIG: Record<Exclude<LoadedSpriteKey, 'golem' | 'slime' | 'fox' | 'mushroom' | 'sheep' | 'otter' | 'goat' | 'hawk' | 'hearth' | 'pickaxe' | `hero${'Up' | 'Tuck' | 'Fall' | 'Land' | 'Fly'}` | 'flySword' | 'sage' | `ore${string}` | DrawnPlantKey | FurnitureSpriteKey | FarmSpriteKey>, { url: string; maxDim: number }> = {
+const ASSET_CONFIG: Record<Exclude<LoadedSpriteKey, 'golem' | 'slime' | 'fox' | 'mushroom' | 'sheep' | 'otter' | 'goat' | 'hawk' | 'hearth' | 'pickaxe' | `hero${'Up' | 'Tuck' | 'Fall' | 'Land' | 'Fly'}` | 'flySword' | 'sage' | `ore${string}` | DrawnPlantKey | FurnitureSpriteKey | FarmSpriteKey | WoodSpriteKey>, { url: string; maxDim: number }> = {
   hero: { url: '/src/assets/images/sprite_hero_rpg_1797710119280.jpg', maxDim: 84 },
   heroWalk: { url: '/src/assets/images/sprite_hero_walk_1797780070104.jpg', maxDim: 84 },
   heroAttack: { url: '/src/assets/images/sprite_hero_attack_1797780067991.jpg', maxDim: 88 },

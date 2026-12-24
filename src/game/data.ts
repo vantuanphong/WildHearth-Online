@@ -21,6 +21,7 @@ import {
   RelicWeaponId,
   WeatherType,
   WeaponType,
+  WoodId,
 } from './types';
 import { FISHES } from './fish';
 
@@ -850,11 +851,11 @@ export const COOKING_RECIPES: CookingRecipe[] = [
   },
 ];
 
-export const COTTAGE_UPGRADES = [
+export const COTTAGE_UPGRADES: Array<{ level: number; name: string; cost: number; plots: number; bonus: string; wood?: Partial<Record<WoodId, number>> }> = [
   { level: 1, name: 'Cozy Cottage', cost: 0, plots: 6, bonus: 'Humble hearth & garden' },
   { level: 2, name: 'Timber Lodge', cost: 160, plots: 8, bonus: '+28 Max HP · +2 farm plots' },
-  { level: 3, name: 'Blossom Manor', cost: 340, plots: 10, bonus: '+56 Max HP · +4 farm plots' },
-  { level: 4, name: 'Hearth Keep', cost: 620, plots: 12, bonus: '+84 Max HP · +6 farm plots' },
+  { level: 3, name: 'Blossom Manor', cost: 340, wood: { pine: 9 }, plots: 10, bonus: '+56 Max HP · +4 farm plots' },
+  { level: 4, name: 'Hearth Keep', cost: 620, wood: { pine: 9, maple: 8 }, plots: 12, bonus: '+84 Max HP · +6 farm plots' },
 ];
 
 /** How much slower a dry crop grows. */

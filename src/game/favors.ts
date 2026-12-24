@@ -3,7 +3,7 @@ import { isClose } from './friends';
 import { UNDER_FALLS } from './north';
 import { Goods, takeItem } from './petFood';
 import { addRopes } from './ropes';
-import { FavorState, PetSpecies, PlayerSave } from './types';
+import { FavorState, PetSpecies, PlayerSave, WoodId } from './types';
 import { LOOKOUT } from './vista';
 
 type Text = [en: string, vi: string];
@@ -147,6 +147,7 @@ export const getFavor = (save: PlayerSave, id: string): FavorState | null => sav
 
 function countGoods(save: PlayerSave, what: Goods): number {
   if (what.kind === 'wool') return save.wool ?? 0;
+  if (what.kind === 'wood') return save.wood?.[what.id.slice(5) as WoodId] ?? 0;
   if (what.kind === 'juice') return save.juice?.[what.id] ?? 0;
   if (what.kind === 'crop') return save.harvested[what.id] ?? 0;
   return (what.kind === 'fruit' ? save.fruits?.[what.id] : save.fishCaught[what.id]) ?? 0;
