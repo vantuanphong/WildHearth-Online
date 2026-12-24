@@ -76,8 +76,8 @@ export function Keeper({ npc, lang, children }: { npc: WorldNpc; lang: LanguageC
   );
 }
 
-/** What a recipe asks for: each thing in a slot with have/need under it. */
-export function Needs({ items }: { items: Array<{ id: string; icon: PixelItemKind; name: string; have: number; need: number }> }) {
+/** What a recipe asks for, and how many of each the player has. */
+export function Needs({ items, lang }: { lang: LanguageCode; items: Array<{ id: string; icon: PixelItemKind; name: string; have: number; need: number }> }) {
   return (
     <ul className="needs">
       {items.map((i) => (
@@ -85,7 +85,7 @@ export function Needs({ items }: { items: Array<{ id: string; icon: PixelItemKin
           <PixelItemIcon kind={i.icon} />
           <span>
             <span className="block leading-tight">{i.name}</span>
-            <b className="tabular-nums">{i.have}/{i.need}</b>
+            <b className="tabular-nums">{t(lang, `Needs ${i.need}, have ${i.have}`, `Cần ${i.need}, có ${i.have}`)}</b>
           </span>
         </li>
       ))}

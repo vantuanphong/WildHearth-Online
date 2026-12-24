@@ -29,7 +29,7 @@ def item(name: str, size: int) -> Image.Image:
     sheet.paste(im.crop(box), ((side - box[2] + box[0]) // 2, (side - box[3] + box[1]) // 2))
     trimmed = SRC / '_trim.png'
     sheet.save(trimmed)
-    a = cut(trimmed, size, gaps=False)
+    a = cut(trimmed, size, gaps=name == 'hud_gear')  # only the cog has a hole to see through
     trimmed.unlink()
     return Image.fromarray(a, 'RGBA')
 

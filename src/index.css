@@ -459,6 +459,9 @@ h2, h3, h4 { font-weight: 400; }
 .keeper-face canvas { width: 72px; height: 72px; image-rendering: pixelated; }
 .keeper-says { flex: 1; align-self: center; }
 
+.stall-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+.stall-sides .btn { min-height: 44px; font-size: 18px; }
+
 .closed-sign { max-width: 420px; margin: 24px auto; padding: 22px; text-align: center; }
 
 .tv {

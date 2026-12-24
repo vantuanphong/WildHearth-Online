@@ -51,6 +51,18 @@ const MATERIALS = Object.keys(BOSS_MATERIAL_META) as BossMaterialId[];
 
 const KEEPER: Record<TownTab, string> = { market: 'mina', forge: 'bram', kitchen: 'hana', home: 'otto', quests: 'maple' };
 
+type StockId = 'orb' | 'potion' | 'card' | `seed_${CropId}`;
+
+/** What each stall sells. They all buy the same things. */
+const STOCK: Record<string, StockId[]> = {
+  mina: ['orb', 'potion', 'seed_moon_berry', 'card'],
+  poppy: ['seed_moon_berry', 'seed_gold_shroom', 'seed_ember_flower'],
+  rowan: ['seed_moon_berry', 'seed_gold_shroom', 'seed_ember_flower'],
+  finn: ['orb', 'potion'],
+};
+/** For two seeds. */
+const SEED_PRICE: Partial<Record<CropId, number>> = { moon_berry: 18, gold_shroom: 32, ember_flower: 52 };
+
 const QUEST_ICON: Record<DailyQuestKind, PixelItemKind | 'sword'> = {
   defeat_monsters: 'sword',
   harvest_crops: 'moon_berry',
@@ -64,6 +76,7 @@ export function TownModal({
   const tr = (en: string, vi: string) => t(lang, en, vi);
   const loc = (text: string) => localize(text, lang);
   const [tab, setTab] = useState<TownTab>(initialTab);
+  const [side, setSide] = useState<'buy' | 'sell'>('buy');
   const [picked, setPicked] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [notice, flash] = useNotice();
@@ -118,7 +131,7 @@ export function TownModal({
   const nextHome = COTTAGE_UPGRADES[save.cottageLevel] ?? null;
   const readyQuests = save.dailyQuests.filter((q) => q.progress >= q.target && !q.claimed).length;
 
-  const shopItems: Array<{ id: string; icon: PixelItemKind; name: string; detail: string; cost: number; buy: () => void }> = [
+  const allItems: Array<{ id: StockId; icon: PixelItemKind; name: string; detail: string; cost: number; buy: () => void }> = [
     {
       id: 'orb', icon: 'heart_orb', cost: 30,
       name: tr('3 Heart Orbs', '3 Cầu Tim'),
@@ -131,12 +144,12 @@ export function TownModal({
       detail: tr(`You have ${save.potions}`, `Đang có ${save.potions}`),
       buy: () => buy(25, (s) => ({ ...s, potions: s.potions + 2 })),
     },
-    {
-      id: 'seed', icon: 'seed_moon_berry', cost: 18,
-      name: tr('2 Moon Berry seeds', '2 hạt Dâu Trăng'),
-      detail: tr(`You have ${save.seeds.moon_berry ?? 0}`, `Đang có ${save.seeds.moon_berry ?? 0}`),
-      buy: () => buy(18, (s) => ({ ...s, seeds: { ...s.seeds, moon_berry: (s.seeds.moon_berry ?? 0) + 2 } })),
-    },
+    ...(Object.entries(SEED_PRICE) as Array<[CropId, number]>).map(([crop, cost]) => ({
+      id: `seed_${crop}` as const, icon: `seed_${crop}` as const, cost,
+      name: tr(`2 ${CROP_META[crop].name} seeds`, `2 hạt ${loc(CROP_META[crop].name)}`),
+      detail: tr(`You have ${save.seeds[crop] ?? 0}`, `Đang có ${save.seeds[crop] ?? 0}`),
+      buy: () => buy(cost, (s) => ({ ...s, seeds: { ...s.seeds, [crop]: (s.seeds[crop] ?? 0) + 2 } })),
+    })),
     {
       id: 'card', icon: 'card_pack', cost: 75,
       name: tr('Skill card', 'Thẻ kỹ năng'),
@@ -145,12 +158,17 @@ export function TownModal({
     },
   ];
 
+  const shopItems = (STOCK[keeper.id] ?? STOCK.mina).flatMap((id) => allItems.filter((item) => item.id === id));
+  // Talking to somebody shows only what they do. The village button shows it all.
+  const visiting = TOWN_NPCS.find((n) => n.id === host) ?? null;
+  const role = visiting?.role[1] ?? '';
+
   return (
     <Panel
-      title={tr('Hearthwood Village', 'Làng Lửa Ấm')}
+      title={visiting ? tr(`${visiting.name}, ${visiting.role[0]}`, `${role.charAt(0).toUpperCase()}${role.slice(1)} ${visiting.name}`) : tr('Hearthwood Village', 'Làng Lửa Ấm')}
       lang={lang}
       purse={purse}
-      tabs={[
+      tabs={visiting ? undefined : [
         { id: 'market', label: tr('Market', 'Chợ') },
         { id: 'forge', label: tr('Forge', 'Lò rèn') },
         { id: 'kitchen', label: tr('Kitchen', 'Bếp') },
@@ -183,7 +201,12 @@ export function TownModal({
 
       {tab === 'market' && !closed && (
         <>
-            <Section title={tr('Buy', 'Mua')} aside={isClose(save, keeper.id) && <span className="text-soft">{tr('10% off for a friend', 'Bạn thân, bớt 10%')}</span>}>
+          <div className="stall-sides" role="group" aria-label={tr('Buy or sell', 'Mua hay bán')}>
+            <button type="button" className={`btn ${side === 'buy' ? 'btn-main' : ''}`} aria-pressed={side === 'buy'} onClick={() => setSide('buy')}>{tr('I want to buy', 'Mua đồ')}</button>
+            <button type="button" className={`btn ${side === 'sell' ? 'btn-main' : ''}`} aria-pressed={side === 'sell'} onClick={() => setSide('sell')}>{tr('I want to sell', 'Bán đồ')}</button>
+          </div>
+          {side === 'buy' && (
+            <Section title={tr('For sale', 'Hàng đang bán')} aside={isClose(save, keeper.id) && <span className="text-soft">{tr('10% off for a friend', 'Bạn thân, bớt 10%')}</span>}>
               <div className="note-row" style={{ '--note': '116px' } as CSSProperties}>
                 {shopItems.map((item) => (
                   <div key={item.id} className="note good">
@@ -191,16 +214,18 @@ export function TownModal({
                     <b className="leading-tight">{item.name}</b>
                     <span className="text-soft mb-1 text-[13px]">{item.detail}</span>
                     <button type="button" className="btn btn-main" disabled={save.gold < getFriendPrice(save, keeper.id, item.cost)} onClick={item.buy} aria-label={`${tr('Buy', 'Mua')} ${item.name}`}>
-                      <Price gold={getFriendPrice(save, keeper.id, item.cost)} have={purse} />
+                      {tr('Buy', 'Mua')} <Price gold={getFriendPrice(save, keeper.id, item.cost)} have={purse} />
                     </button>
                   </div>
                 ))}
               </div>
             </Section>
+          )}
+          {side === 'sell' && (
         <div className="panel-split">
           <div className="min-w-0">
             <Section
-              title={tr('Sell', 'Bán')}
+              title={tr('In your bag', 'Đồ trong túi')}
               aside={
                 goods.length > 1 && (
                   <button type="button" className="btn" onClick={() => sell(goods)}>
@@ -245,6 +270,7 @@ export function TownModal({
             )}
           </Detail>
         </div>
+          )}
         </>
       )}
 
@@ -307,7 +333,7 @@ export function TownModal({
                     <span className="text-soft mb-2 text-[13px]">{tr(`You have ${countOrbs(save, recipe.kind)}`, `Đang có ${countOrbs(save, recipe.kind)}`)}</span>
                     <div className="mt-auto w-full">
                       <div className="mb-2 text-left">
-                        <Needs items={listNeeds(save, recipe).map((n) => ({ ...n, icon: n.id, name: n.id === 'orb_silver' ? tr(...ORBS.silver.name) : getThingName(n.id, lang) }))} />
+                        <Needs lang={lang} items={listNeeds(save, recipe).map((n) => ({ ...n, icon: n.id, name: n.id === 'orb_silver' ? tr(...ORBS.silver.name) : getThingName(n.id, lang) }))} />
                       </div>
                       <button
                         type="button"
@@ -345,7 +371,7 @@ export function TownModal({
                     <div className="mt-auto w-full">
                       {!unlocked && (
                         <div className="mb-2 text-left">
-                          <Needs items={needs.map(([m, need]) => ({
+                          <Needs lang={lang} items={needs.map(([m, need]) => ({
                             id: m, icon: m, need, have: save.bossMaterials?.[m] ?? 0, name: tr(BOSS_MATERIAL_META[m].name, BOSS_MATERIAL_META[m].nameVi),
                           }))} />
                         </div>
@@ -394,7 +420,7 @@ export function TownModal({
                   <div className="flex min-w-0 flex-1 flex-col">
                     <b className="leading-tight">{loc(recipe.name)}</b>
                     <span className="text-soft mb-1.5 text-[13px]">{loc(recipe.desc)}, {tr(`${recipe.durationSec}s`, `${recipe.durationSec} giây`)}</span>
-                    <Needs items={ingredients.map((i) => ({ ...i, icon: i.id, name: loc(i.name) }))} />
+                    <Needs lang={lang} items={ingredients.map((i) => ({ ...i, icon: i.id, name: loc(i.name) }))} />
                     <button type="button" className="btn btn-main mt-2" disabled={!ready} onClick={() => onCookRecipe(recipe.id)}>
                       {tr('Cook', 'Nấu')}
                     </button>
