@@ -735,6 +735,16 @@ class SoundFX {
     this.tone(1480, 1975, 0.28, 'sine', 0.045, 0.06);
   }
 
+  jump() {
+    this.noiseBurst(0.13, 700, 2400, 'bandpass', 0.05, 0.9);
+    this.tone(210, 390, 0.1, 'sine', 0.035);
+  }
+
+  land() {
+    this.noiseBurst(0.06, 420, 160, 'lowpass', 0.1, 0.8);
+    this.tone(120, 70, 0.07, 'sine', 0.06);
+  }
+
   dash() {
     this.tone(320, 130, 0.11, 'sine', 0.04);
   }

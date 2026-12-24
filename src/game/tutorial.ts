@@ -10,7 +10,7 @@ const TEXT: Record<TutorialStep, { key: [string, string]; touch?: [string, strin
   walk: { key: ['Walk with W A S D', 'Đi lại bằng W A S D'], touch: ['Drag the stick to walk', 'Kéo cần bên trái để đi'] },
   pick: { key: ['Press E by a bush to pick berries', 'Tới bụi dâu, bấm E để hái'], touch: ['Pick berries from a bush', 'Tới bụi dâu và hái'] },
   sell: { key: ['Take them to Mina at the market', 'Mang dâu tới quầy của Mina'] },
-  dash: { key: ['Press Space to dash out of danger', 'Bấm Space để lướt né đòn'], touch: ['Tap the boot to dash', 'Bấm hình chiếc ủng để lướt'] },
+  dash: { key: ['Press Space to dash out of danger, V to jump', 'Bấm Space để lướt né đòn, V để nhảy'], touch: ['Tap the boot to dash, the leaping figure to jump', 'Bấm chiếc ủng để lướt, hình người bật lên để nhảy'] },
   hunt: { key: ['Go east and beat a monster (click or J)', 'Ra rừng phía đông, hạ một con quái (chuột trái hoặc J)'], touch: ['Go east and beat a monster', 'Ra rừng phía đông, hạ một con quái'] },
   catch: { key: ['Weaken a slime, stand close, press F to tie it up, then F to feed it', 'Đánh mệt một con slime, lại gần bấm F để trói, rồi bấm F cho ăn'], touch: ['Weaken a slime, stand close, tie it up and feed it', 'Đánh mệt một con slime, lại gần trói rồi cho ăn'] },
   elder: { key: ['Show your new friend to Maple by the lake', 'Dẫn bạn mới tới gặp bà Maple ở Xóm Hồ'] },

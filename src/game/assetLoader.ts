@@ -31,6 +31,11 @@ export type LoadedSpriteKey =
   | 'hero'
   | 'heroWalk'
   | 'heroAttack'
+  /** Cut by tools/cut_jump.py. */
+  | 'heroUp'
+  | 'heroTuck'
+  | 'heroFall'
+  | 'heroLand'
   | 'cottage'
   | 'cherryTree'
   | 'pineTree'

@@ -183,6 +183,7 @@ export default function App() {
           onAttackHeld={(held) => engineRef.current?.setAttackHeld(held)}
           onManualCard={(slot) => engineRef.current?.triggerManualCard(slot)}
           onDash={() => engineRef.current?.triggerDash()}
+          onJump={() => engineRef.current?.triggerJump()}
           onBlockStart={() => engineRef.current?.setBlockingState(true)}
           onBlockEnd={() => engineRef.current?.setBlockingState(false)}
           onTame={() => engineRef.current?.triggerTame()}

@@ -26,6 +26,7 @@ interface HudOverlayProps {
   onAttackHeld: (held: boolean) => void;
   onManualCard: (slot: number) => void;
   onDash: () => void;
+  onJump: () => void;
   onBlockStart: () => void;
   onBlockEnd: () => void;
   onTame: () => void;
@@ -153,6 +154,7 @@ export function HudOverlay({
   onAttackHeld,
   onManualCard,
   onDash,
+  onJump,
   onBlockStart,
   onBlockEnd,
   onTame,
@@ -262,6 +264,11 @@ export function HudOverlay({
       onClick={onDash}
     >
       <HudIcon name="boot" className="hud-glyph" />
+    </Slot>
+  );
+  const jumpSlot = (
+    <Slot label={t(lang, 'Jump', 'Nhảy')} hotkey={key('V')} onClick={onJump}>
+      <HudIcon name="jump" className="hud-glyph" />
     </Slot>
   );
   const potionSlot = (
@@ -591,7 +598,8 @@ export function HudOverlay({
           </div>
           <Joystick onMove={onJoystick} />
           <div className={`pointer-events-auto absolute right-4 bottom-4 grid grid-cols-[48px_48px_72px] items-end gap-2 ${hud.indoors ? 'hidden' : ''}`}>
-            <div className="col-start-2">{potionSlot}</div>
+            {jumpSlot}
+            <div>{potionSlot}</div>
             <div className="justify-self-end">{blockSlot}</div>
             {weaponSlot}
             {dashSlot}
@@ -614,6 +622,7 @@ export function HudOverlay({
             <div className="flex gap-1">
               {!hud.indoors && blockSlot}
               {!hud.indoors && dashSlot}
+              {!hud.indoors && jumpSlot}
               {potionSlot}
             </div>
           </div>

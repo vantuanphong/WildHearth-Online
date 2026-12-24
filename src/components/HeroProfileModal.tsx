@@ -107,7 +107,7 @@ export function HeroProfileModal({
   );
 
   const pad: Array<[string, string]> = [
-    ['A', tr('Talk, farm, pick', 'Nói chuyện, làm vườn, chọn')],
+    ['A', tr('Talk, farm, pick; jump when there is nothing to use', 'Nói chuyện, làm vườn, chọn; không có gì để dùng thì nhảy')],
     ['X', tr('Attack, hold for a combo', 'Đánh, giữ để ra combo')],
     ['B', tr('Dash, or go back', 'Lướt né, hoặc quay lại')],
     ['Y', tr('Tie up and feed a worn-out monster, give a gift', 'Trói và cho quái ăn, tặng quà')],
@@ -125,6 +125,7 @@ export function HeroProfileModal({
     [tr('Left mouse', 'Chuột trái'), tr('Attack, hold for a combo', 'Đánh, giữ để ra combo')],
     [tr('Right mouse', 'Chuột phải'), tr('Block, time it to parry', 'Đỡ, đúng lúc sẽ phản đòn')],
     ['Space', tr('Dash', 'Lướt né')],
+    ['V', tr('Jump over fences, rocks and ground attacks', 'Nhảy qua rào, đá và đòn dậm đất')],
     ['1 - 0', tr('Use a card', 'Dùng thẻ')],
     ['Q', tr('Next weapon', 'Đổi vũ khí')],
     ['E', tr('Talk, farm, fish', 'Nói chuyện, làm vườn, câu cá')],
