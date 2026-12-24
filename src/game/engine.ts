@@ -119,6 +119,7 @@ import { takeItem } from './petFood';
 import { MOUNTS, whyNotRide } from './riding';
 import { BRIDGE, CAMPS, CLIFF_Y, FALLS, NORTH_CHESTS, NORTH_TOP, getFlow, getRiverDepth, isOnBridge, keepInValley } from './north';
 import { drawNorthCover, drawNorthGround, getNorthOverview } from './northGround';
+import { drawDragonflies, getNorthLife, updateNorthLife } from './northLife';
 import { drawNorthWater, getNorthItems } from './northScene';
 import { hash2 } from './noise';
 import { POINTS_PER_LEVEL, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getStatBonus } from './stats';
@@ -437,6 +438,7 @@ export class WildHearthEngine {
       [180, 260], [560, 290], [285, 515], [460, 510], [340, 660],
       [480, 740], [135, 760], [740, 530], [880, 590], [1040, 380],
       [330, 1150], [430, 1190], [150, 1500], [250, 1780], [500, 1620],
+      [360, -220], [560, -380], [420, -560], [760, -640], [640, -820], [300, -900], [820, -1010], [520, -1180], [700, -1330],
     ];
     bAnchors.forEach(([bx, by], i) => {
       this.butterflies.push({
@@ -451,6 +453,7 @@ export class WildHearthEngine {
     const birdSpots: Array<[number, number]> = [
       [330, 305], [435, 395], [225, 420], [520, 445], [372, 540], [635, 355],
       [260, 1200], [480, 1250], [350, 1420], [470, 1540],
+      [520, -240], [530, -258], [330, -700], [720, -1060], [735, -1046], [640, -1640], [900, -2010], [800, -2660], [815, -2676], [1180, -3420], [1330, -3860], [1250, -4260],
     ];
     birdSpots.forEach(([bx, by], i) => {
       this.birds.push({
@@ -6916,7 +6919,7 @@ export class WildHearthEngine {
         },
       });
     }
-    if (this.camY < 200) renderList.push(...getNorthItems(ctx, this.save, this.elapsed, snow, isVisible));
+    if (this.camY < 200) renderList.push(...getNorthItems(ctx, this.save, this.elapsed, snow, isVisible), ...getNorthLife(ctx, isVisible));
     renderList.push(...this.farm.getItems(ctx, this.save, getHour(this.save.timeOfDay), this.elapsed, snow, isVisible));
     // Charming cobblestone farm well near plots
     if (wellSprite && isVisible(558, 760)) {
@@ -7312,7 +7315,15 @@ export class WildHearthEngine {
     if (this.swimming) {
       // A dive leaves only bubbles
       if (this.dashTimer <= 0) renderList.push({ y: this.py, draw: () => this.drawAfloat(ctx, this.px, this.py, 15, () => this.drawPlayer(ctx)) });
-    } else if (!this.riding) renderList.push({ y: this.py, draw: () => this.drawPlayer(ctx) });
+    } else if (!this.riding) {
+      renderList.push({
+        y: this.py,
+        draw: () => {
+          this.drawPlayer(ctx);
+          if (evening > 0.45) this.drawHandLantern(ctx);
+        },
+      });
+    }
 
     // Drops
     for (const d of this.drops) {
@@ -7345,6 +7356,7 @@ export class WildHearthEngine {
 
     // Living world wildlife: fluttering pastel butterflies & startled pecking sparrows
     this.drawWildlife(ctx, isVisible);
+    if (this.camY < -1500 && this.save.weather !== 'rain' && this.save.weather !== 'snow') drawDragonflies(ctx, this.elapsed, 1 - evening, isVisible);
 
     // Contracting ground impact telegraph rings for delayed heavy slams
     for (const ps of this.pendingSlams) {
@@ -7606,6 +7618,7 @@ export class WildHearthEngine {
       }
     }
 
+    updateNorthLife(dt, this.px, this.py);
     // Drifting pastel butterflies around sunlit gardens
     for (const b of this.butterflies) {
       b.phase += dt * b.speed;
@@ -7783,7 +7796,7 @@ export class WildHearthEngine {
     lights.push({ x: BEACH_BONFIRE.x, y: BEACH_BONFIRE.y - 8, radius: 210, color: '#FF8A3C', power: flicker(1) });
     // A little lantern light around the hero, so nobody walks blind
     const inCave = getShelter(this.px, this.py);
-    lights.push({ x: this.px, y: this.py - 8, radius: 150, color: '#E8C79A', power: 0.3 });
+    lights.push({ x: this.px, y: this.py - 8, radius: 200, color: '#FFD09A', power: this.indoors || this.swimming ? 0.3 : 0.56 });
     if (inCave > 0) lights.push({ x: this.px, y: this.py - 8, radius: 170, color: '#C9B09A', power: 0.42 * inCave, constant: true });
 
     if (this.camX + this.canvas.width / this.camZoom > CAVE_X - 200) {
@@ -8120,6 +8133,22 @@ export class WildHearthEngine {
         drawCropPixel(ctx, plot.cropId, pos.x, pos.y, plot.progress, this.elapsed);
       }
     }
+  }
+
+  /** After dark it hangs at the hero's back hip and swings with every step. */
+  private drawHandLantern(ctx: CanvasRenderingContext2D) {
+    const side = Math.cos(this.pFacing) < 0 ? 1 : -1;
+    const x = Math.round(this.px + side * 13 + Math.sin(this.pBob) * 2 * this.pMoveAmp);
+    const y = Math.round(this.py - 19);
+    const box = (dx: number, dy: number, w: number, h: number, color: string) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(x + dx, y + dy, w, h);
+    };
+    box(-1, -4, 2, 4, '#3A2418');
+    box(-5, 0, 10, 12, '#2A170C');
+    box(-3, 2, 6, 8, '#FFB84A');
+    box(-1, 3, 2, 5, '#FFF3C0');
+    box(-3, 0, 6, 2, '#8A5A2E');
   }
 
   private drawPlayer(ctx: CanvasRenderingContext2D) {

@@ -2,7 +2,7 @@ import { getLoadedSprite } from './assetLoader';
 import { drawSnowCap } from './groundCover';
 import { hash2 } from './noise';
 import { BRIDGE, CAMPS, FALLS, NORTH_CHESTS, WALL_TREES, getFlow, getRiverDepth } from './north';
-import { bake, drawFlame, drawProp, step } from './scenery';
+import { bake, drawFlame, drawProp, getPropImage, step } from './scenery';
 import { PlayerSave } from './types';
 
 type Visible = (x: number, y: number) => boolean;
@@ -83,31 +83,52 @@ export function getNorthItems(ctx: CanvasRenderingContext2D, save: PlayerSave, e
   return items;
 }
 
-const onWater = (() => {
-  // Only the ones that start in the river; worked out once
-  let list: Array<{ x: number; y: number; seed: number }> | null = null;
-  return () => (list ??= Array.from({ length: 900 }, (_, i) => ({ x: 760 + hash2(i, 3) * 1400, y: -4760 + hash2(i, 9) * 2460, seed: hash2(i, 17) }))
-    .filter((g) => getRiverDepth(g.x, g.y) > 18));
-})();
+type Spot = { x: number; y: number; seed: number };
+/** Points of the river, worked out once. */
+const strew = (count: number, seed: number, from: number, to: number) => {
+  let list: Spot[] | null = null;
+  return () => (list ??= Array.from({ length: count }, (_, i) => ({ x: 760 + hash2(i, seed) * 1400, y: -4740 + hash2(i, seed + 6) * 2440, seed: hash2(i, seed + 14) }))
+    .filter((g) => getRiverDepth(g.x, g.y) > from && getRiverDepth(g.x, g.y) < to && !(Math.abs(g.y - BRIDGE.y) < 90 && g.x < BRIDGE.x2 + 60)));
+};
+const getWaves = strew(1500, 3, 14, 999);
+const getStones = strew(210, 51, 4, 24);
+const WAVES = [[[4, 0, 8], [0, 1, 4], [12, 1, 4]], [[2, 0, 5], [7, 1, 6]], [[0, 1, 5], [5, 0, 9], [14, 1, 6]]];
 
-/** The river's surface: light running down with the current, and the falls themselves. */
+/** The river's surface: small waves carried down with the current, stones with foam about them, and the falls themselves. */
 export function drawNorthWater(ctx: CanvasRenderingContext2D, elapsed: number, isVisible: Visible) {
-  for (const g of onWater()) {
+  for (const g of getWaves()) {
     if (!isVisible(g.x, g.y)) continue;
     const flow = getFlow(g.x, g.y);
-    const speed = Math.hypot(flow.x, flow.y);
-    if (speed < 4) continue;
-    const t = (elapsed * 0.42 + g.seed * 7) % 1;
-    const x = g.x + flow.x * (t - 0.5) * 2;
-    const y = g.y + flow.y * (t - 0.5) * 2;
-    if (getRiverDepth(x, y) < 8 || (Math.abs(y - BRIDGE.y) < BRIDGE.half + 18 && x > BRIDGE.x1 && x < BRIDGE.x2)) continue;
-    ctx.globalAlpha = Math.sin(t * Math.PI) * 0.6;
-    ctx.fillStyle = '#D6F3FB';
-    // Pixel streaks laid along the current
-    const n = 3 + Math.floor(g.seed * 4);
-    for (let i = 0; i < n; i += 1) {
-      ctx.fillRect(Math.round((x + (flow.x / speed) * i * 4) / 2) * 2, Math.round((y + (flow.y / speed) * i * 4) / 2) * 2, Math.abs(flow.x) > Math.abs(flow.y) ? 4 : 2, Math.abs(flow.x) > Math.abs(flow.y) ? 2 : 4);
+    const t = (elapsed * (0.26 + g.seed * 0.12) + g.seed * 7) % 1;
+    const x = Math.round((g.x + flow.x * (t - 0.5) * 2.6) / 2) * 2;
+    const y = Math.round((g.y + flow.y * (t - 0.5) * 2.6) / 2) * 2;
+    if (getRiverDepth(x, y) < 12 || (Math.abs(y - BRIDGE.y) < BRIDGE.half + 18 && x > BRIDGE.x1 && x < BRIDGE.x2)) continue;
+    const wave = WAVES[Math.floor(g.seed * 3)];
+    ctx.globalAlpha = Math.sin(t * Math.PI) * 0.75;
+    for (const [dx, dy, w] of wave) {
+      ctx.fillStyle = '#A9DDF2';
+      ctx.fillRect(x + dx * 2 - 16, y + dy * 2, w * 2, 2);
+      ctx.fillStyle = '#2E78AE';
+      ctx.fillRect(x + dx * 2 - 16, y + dy * 2 + 2, w * 2, 2);
     }
+  }
+  ctx.globalAlpha = 1;
+  for (const s of getStones()) {
+    if (!isVisible(s.x, s.y)) continue;
+    const image = getPropImage({ x: 0, y: 0, kind: 'boulder', ground: 'forest', variant: s.seed > 0.7 ? 1 : 0 });
+    const w = image.width * 2;
+    const h = image.height * 2;
+    const lap = Math.sin(elapsed * 2 + s.seed * 9) > 0 ? 2 : 0;
+    const x = Math.round(s.x / 2) * 2;
+    const y = Math.round(s.y / 2) * 2;
+    ctx.fillStyle = 'rgba(20, 52, 84, 0.42)';
+    ctx.fillRect(x - w / 2 + 2, y - 2, w - 4, 8);
+    // Only what stands out of the water is drawn
+    ctx.drawImage(image, 0, 0, image.width, image.height - 4, x - w / 2, y - h + 8, w, h - 8);
+    ctx.fillStyle = '#DDF4FB';
+    ctx.fillRect(x - w / 2 - lap, y, 8, 2);
+    ctx.fillRect(x - w / 2 + 8, y + 2, w - 18, 2);
+    ctx.fillRect(x + w / 2 - 10 + lap, y, 10, 2);
   }
   ctx.globalAlpha = 1;
   if (!isVisible(FALLS.x, FALLS.foot - 120) && !isVisible(FALLS.x, FALLS.foot) && !isVisible(FALLS.x, FALLS.top)) return;

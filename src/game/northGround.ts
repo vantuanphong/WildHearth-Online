@@ -3,7 +3,8 @@ import { WORLD_MIN_X, WORLD_WIDTH } from './data';
 import { hash2, noise, noiseTexture } from './noise';
 import { BRIDGE, CLIFF_Y, FALLS, FAR_TREES, NORTH_TOP, getRiverDepth, getSeaEdge, getTrailDistance, getValley } from './north';
 import { getGrassTile } from './sprites';
-import { getForestBorderX } from './terrain';
+import { WOODS_LIGHT, getForestBorderX } from './terrain';
+import { addDapples, drawPlant, growWoods } from './undergrowth';
 
 /** The ground of the northern valley, painted a square at a time shortly before it comes into view. */
 const CHUNK = 512;
@@ -90,8 +91,8 @@ function getDetail(x: number, y: number): [Rgb, number] | null {
     // The far bank overhangs the water
     if (getRiverDepth(x, y - 12) < 0 && y > CLIFF_Y + 60) return [WATER[3].map((c) => c * 0.72) as Rgb, 1];
     const ripple = noise(x * 0.8 + 30, y * 2.6);
-    if (depth > 6 && depth < 44 && noise(x * 2.6 + 9, y * 2.6) > 0.83) return [pick(ROCK, 0.15 + noise(x * 5, y * 5) * 0.75), 1];
-    if (ripple > 0.72 && ripple < 0.75) return [SHINE, 1];
+    // A broken line of foam along the edge
+    if (depth < 4 && noise(x * 1.9 + 50, y * 1.9) > 0.42) return [SHINE, 1];
     return [pick(WATER, Math.min(1, depth / 60) * 0.78 + ripple * 0.24), 1];
   }
 
@@ -100,33 +101,48 @@ function getDetail(x: number, y: number): [Rgb, number] | null {
   return null;
 }
 
-/** Drifts of flowers in the fields; needles, leaves and ferns in the woods. Placed on a coarse grid, a few pixels each. */
-function plant(ctx: CanvasRenderingContext2D, x0: number, y0: number, h: number) {
+/** Drifts of flowers in the fields, reeds in the shallows, stones and grass along the path, and the floor of the woods. */
+function* plant(ctx: CanvasRenderingContext2D, x0: number, y0: number, h: number): Generator<void, void> {
   const dot = (x: number, y: number, color: Rgb, w = 2, tall = 2) => {
     ctx.fillStyle = `rgb(${color.join()})`;
     ctx.fillRect(x - x0, y - y0, w, tall);
   };
-  for (let gy = y0; gy < y0 + h; gy += 10) {
-    for (let gx = x0; gx < x0 + WIDE; gx += 10) {
+  // The grid is that of the world, and a little is drawn past each edge, so nothing is cut in two between squares
+  const start = Math.floor((x0 - 20) / 10) * 10;
+  for (let gy = Math.floor(y0 / 10) * 10; gy < y0 + h + 30; gy += 10) {
+    for (let gx = start; gx < x0 + WIDE + 20; gx += 10) {
       const r = hash2(gx, gy);
       const x = gx + Math.floor(hash2(gx + 1, gy) * 5) * 2;
       const y = gy + Math.floor(hash2(gx, gy + 1) * 5) * 2;
       if (y > -4) continue;
-      const shade = getShade(x, y);
-      if (shade < 0.4) {
-        const drift = noise(x * 0.55 + 130, y * 0.75);
-        if (r > smooth(0.42, 0.72, drift) * 0.62 + 0.025 || getDetail(x, y)) continue;
-        const [petal, light] = FLOWERS[Math.floor(noise(x * 0.22, y * 0.22 + 40) * 6.5 + r * 2) % FLOWERS.length];
-        dot(x, y + 4, STEM, 2, 4);
-        dot(x - 2, y, petal, 6, 2);
-        dot(x, y - 2, petal, 2, 6);
-        dot(x, y, light);
-      } else if (r < 0.05 && !getDetail(x, y)) {
-        if (r < 0.02) for (let i = -3; i <= 3; i += 1) dot(x + i * 2, y - (3 - Math.abs(i)) * 2 + (i % 2 ? 2 : 0), i < 0 ? [86, 138, 66] : [58, 104, 56], 2, 4);
-        else dot(x, y, r < 0.035 ? [176, 112, 58] : [120, 92, 60], 4, 2);
+      const depth = getRiverDepth(x, y);
+      if (depth > -60) {
+        const crossing = Math.abs(y - BRIDGE.y) < 70 && x > BRIDGE.x1 - 50 && x < BRIDGE.x2 + 50;
+        if (depth > -9 && depth < 7 && y > CLIFF_Y + 90 && !crossing && r < 0.34 && noise(x * 0.45 + 200, y * 0.45) > 0.55) drawPlant(ctx, 'reeds', x - x0, y - y0);
+        else if (depth > -16 && depth < -6 && r > 0.88) drawPlant(ctx, 'pebbles', x - x0, y - y0);
+        if (depth > -16) continue;
       }
+      const trail = getTrailDistance(x, y);
+      if (trail < 30) {
+        if (trail < 17 ? r < 0.028 : r < 0.02) drawPlant(ctx, 'pebbles', x - x0, y - y0);
+        else if (trail > 15 && r > 0.8) drawPlant(ctx, 'tuft', x - x0, y - y0);
+        continue;
+      }
+      if (getShade(x, y) >= 0.4) continue;
+      const drift = noise(x * 0.55 + 130, y * 0.75);
+      if (r > smooth(0.42, 0.72, drift) * 0.62 + 0.025 || getDetail(x, y)) {
+        if (r > 0.985 && !getDetail(x, y)) drawPlant(ctx, 'tuft', x - x0, y - y0);
+        continue;
+      }
+      const [petal, light] = FLOWERS[Math.floor(noise(x * 0.22, y * 0.22 + 40) * 6.5 + r * 2) % FLOWERS.length];
+      dot(x, y + 4, STEM, 2, 4);
+      dot(x - 2, y, petal, 6, 2);
+      dot(x, y - 2, petal, 2, 6);
+      dot(x, y, light);
     }
+    if (gy % 80 === 0) yield;
   }
+  growWoods(ctx, x0, y0, WIDE, h, (x, y) => y < -4 && getShade(x, y) > 0.55 && !getDetail(x, y) && getTrailDistance(x, y) > 32 && !(y < CLIFF_Y + 60 && y > FALLS.top - 10));
 }
 
 interface Chunk {
@@ -139,10 +155,10 @@ interface Chunk {
   puddles?: HTMLCanvasElement;
 }
 
-let average: Rgb | null = null;
-let averageOf = -1;
-function getForestAverage(tile: HTMLCanvasElement): Rgb {
-  if (average && averageOf === getTileRevision()) return average;
+const averages = new WeakMap<HTMLCanvasElement, Rgb>();
+function getAverage(tile: HTMLCanvasElement): Rgb {
+  const known = averages.get(tile);
+  if (known) return known;
   const c = document.createElement('canvas');
   c.width = 1;
   c.height = 1;
@@ -150,9 +166,8 @@ function getForestAverage(tile: HTMLCanvasElement): Rgb {
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(tile, 0, 0, 1, 1);
   const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
-  averageOf = getTileRevision();
-  average = [r, g, b];
-  return average;
+  averages.set(tile, [r, g, b]);
+  return [r, g, b];
 }
 
 let clouds: [HTMLCanvasElement, HTMLCanvasElement] | null = null;
@@ -176,25 +191,36 @@ function* paintChunk(x0: number, y0: number, tall: number): Generator<void, HTML
     const oy = -(((y0 % s) + s) % s);
     for (let y = oy; y < h; y += s) for (let x = ox; x < WIDE; x += s) to.drawImage(tile, x, y);
   };
-  lay(getLoadedTile('meadowTile') ?? getGrassTile('meadow'), ctx, -140);
+  const meadow = getLoadedTile('meadowTile') ?? getGrassTile('meadow');
+  lay(meadow, ctx, -140);
+  // Over a whole field the tile's own tufts would line up in rows
+  if (y0 < 0) {
+    ctx.fillStyle = `rgba(${getAverage(meadow).join()}, 0.5)`;
+    ctx.fillRect(0, 0, WIDE, h);
+    addDapples(ctx, x0, y0, WIDE, h);
+  }
 
   const forest = getLoadedTile('forestTile') ?? getGrassTile('forest');
   const [woods, wctx] = makeCanvas(WIDE, h);
   lay(forest, wctx, 460);
-  wctx.fillStyle = `rgba(${getForestAverage(forest).join()}, 0.46)`;
+  wctx.fillStyle = `rgba(${getAverage(forest).join()}, 0.46)`;
   wctx.fillRect(0, 0, WIDE, h);
   clouds ??= [noiseTexture([150, 190, 84], 0.52, 0.86), noiseTexture([16, 46, 40], 0.5, 0.88)];
   const cx = -((((x0 - 460) % 512) + 512) % 512);
   for (let x = cx; x < WIDE; x += 512) {
-    wctx.globalAlpha = 0.3;
-    wctx.drawImage(clouds[0], x, 0, 512, 512);
     wctx.globalAlpha = 0.42;
+    wctx.drawImage(clouds[0], x, 0, 512, 512);
+    wctx.globalAlpha = 0.24;
     wctx.drawImage(clouds[1], x - 170, -230, 512, 512);
     wctx.drawImage(clouds[1], x + 342, -230, 512, 512);
     wctx.drawImage(clouds[1], x - 170, 282, 512, 512);
     wctx.drawImage(clouds[1], x + 342, 282, 512, 512);
   }
   wctx.globalAlpha = 1;
+  wctx.fillStyle = WOODS_LIGHT;
+  wctx.fillRect(0, 0, WIDE, h);
+  addDapples(wctx, x0, y0, WIDE, h);
+  yield;
   const MASK = 4;
   const [mask, mctx] = makeCanvas(WIDE / MASK, Math.ceil(h / MASK));
   const shade = mctx.createImageData(mask.width, mask.height);
@@ -227,7 +253,7 @@ function* paintChunk(x0: number, y0: number, tall: number): Generator<void, HTML
   dctx.putImageData(image, 0, 0);
   ctx.drawImage(detail, 0, 0, WIDE, rows * ART);
   yield;
-  plant(ctx, x0, y0, h);
+  yield* plant(ctx, x0, y0, h);
   yield;
   if (y0 <= BRIDGE.y && y0 + h > BRIDGE.y - 60) paintBridge(ctx, x0, y0);
 

@@ -1,7 +1,8 @@
 import { getLoadedTile } from './assetLoader';
-import { CAVE_ART, CAVE_X, getCaveGround } from './caves';
+import { CAVE_ART, CAVE_X, getCave, getCaveGround } from './caves';
 import { POND, SPRING, paintArena, paintTrail, paintWater } from './groundPaint';
 import { noiseTexture } from './noise';
+import { addDapples, growWoods } from './undergrowth';
 import { HOUSES, LAKE } from './village';
 import { WORLD_HEIGHT, WORLD_MIN_X, WORLD_WIDTH } from './data';
 import { getCobbleTile, getGrassTile } from './sprites';
@@ -39,6 +40,9 @@ export function paintWoodTrails(ctx: CanvasRenderingContext2D | null): void {
   paintTrail(ctx, [[1290, 366], [1390, 470], [1385, 640], [1335, 760], [1350, 910]], 34);
   paintTrail(ctx, [[1250, 362], [1420, 366], [1600, 368]], 44);
 }
+
+/** Laid over the forest tile, which is darker than a wood at noon. */
+export const WOODS_LIGHT = 'rgba(122, 206, 74, 0.27)';
 
 /** Pre-bakes the entire world ground layer to an offscreen canvas for 60 FPS blitting. */
 export function paintWorldGround(ctx: CanvasRenderingContext2D): void {
@@ -293,14 +297,17 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D): void {
   const shaded = noiseTexture([16, 46, 40], 0.5, 0.88);
   for (let y = 0; y < WORLD_HEIGHT; y += 512) {
     for (let x = 0; x < fLayer.width; x += 512) {
-      fctx.globalAlpha = 0.3;
-      fctx.drawImage(sunlit, x, y, 512, 512);
       fctx.globalAlpha = 0.42;
+      fctx.drawImage(sunlit, x, y, 512, 512);
+      fctx.globalAlpha = 0.24;
       fctx.drawImage(shaded, 0, 0, 256, 256, x - 170, y - 230, 512, 512);
       fctx.drawImage(shaded, 0, 0, 256, 256, x + 342, y - 230, 512, 512);
     }
   }
   fctx.globalAlpha = 1;
+  fctx.fillStyle = WOODS_LIGHT;
+  fctx.fillRect(0, 0, fLayer.width, WORLD_HEIGHT);
+  addDapples(fctx, fStartX, 0, fLayer.width, WORLD_HEIGHT);
 
   // Build forest edge mask in source-over, then apply ONCE via destination-in!
   const forestMask = document.createElement('canvas');
@@ -397,6 +404,8 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D): void {
       ctx.fillRect(Math.round(tx), Math.round(ty), 2, 2);
     }
   }
+
+  growWoods(ctx, 0, 0, fEndX, WORLD_HEIGHT, (x, y) => x > getForestBorderX(y) + 30 && y > 8 && !getCave(x, y) && !getCave(x + 40, y + 20));
 
   // 1d. Footpaths through the woods, then both caves on top
   paintWoodTrails(ctx);

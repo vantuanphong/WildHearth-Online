@@ -54,20 +54,20 @@ export function drawWeather(ctx: CanvasRenderingContext2D, type: WeatherType, am
 
   ctx.save();
   if (type === 'rain') {
-    for (let i = 0; i < 170 * area; i += 1) {
+    for (let i = 0; i < 230 * area; i += 1) {
       const far = i % 3 === 0;
       const [x, y] = place(i, far ? -90 : -130, far ? 520 : 700);
       if (getCave(x, y)) continue;
-      ctx.globalAlpha = amount * (far ? 0.42 : 0.72);
+      ctx.globalAlpha = amount * (far ? 0.5 : 0.9);
       ctx.strokeStyle = '#CFE3F7';
-      ctx.lineWidth = far ? 0.7 : 1;
+      ctx.lineWidth = far ? 1 : 1.6;
       ctx.beginPath();
       ctx.moveTo(x, y);
-      ctx.lineTo(x - (far ? 2 : 3), y + (far ? 10 : 16));
+      ctx.lineTo(x - (far ? 2 : 4), y + (far ? 12 : 22));
       ctx.stroke();
     }
     ctx.fillStyle = '#E4F1FC';
-    for (let i = 0; i < 80 * area; i += 1) {
+    for (let i = 0; i < 130 * area; i += 1) {
       const clock = elapsed * 2.4 + seed(i + 900);
       const turn = Math.floor(clock);
       const age = clock - turn;
@@ -77,9 +77,9 @@ export function drawWeather(ctx: CanvasRenderingContext2D, type: WeatherType, am
       if (getCave(x, y)) continue;
       const spread = Math.round(1 + age * 7);
       ctx.globalAlpha = amount * (0.75 - age);
-      ctx.fillRect(Math.round(x) - spread, Math.round(y - Math.sin(age * 5.7) * 4), 1.5, 1.5);
-      ctx.fillRect(Math.round(x) + spread, Math.round(y - Math.sin(age * 5.7) * 4), 1.5, 1.5);
-      if (age < 0.2) ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 1);
+      ctx.fillRect(Math.round(x) - spread, Math.round(y - Math.sin(age * 5.7) * 6), 2, 2);
+      ctx.fillRect(Math.round(x) + spread, Math.round(y - Math.sin(age * 5.7) * 6), 2, 2);
+      if (age < 0.2) ctx.fillRect(Math.round(x) - 2, Math.round(y) - 1, 6, 2);
     }
   } else if (type === 'snow') {
     ctx.fillStyle = '#FFFFFF';
