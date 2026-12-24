@@ -96,7 +96,7 @@ export function HeroProfileModal({
         aria-label={label}
         value={Math.round(audioPrefs[key] * 100)}
         onChange={(e) => onAudioChange({ ...audioPrefs, [key]: Number(e.target.value) / 100 })}
-        className="w-32 accent-[#C8702A] sm:w-52"
+        className="h-8 w-32 accent-[#C8702A] sm:w-52"
       />
       <span className="w-11">{Math.round(audioPrefs[key] * 100)}%</span>
     </Line>
@@ -106,7 +106,7 @@ export function HeroProfileModal({
     ['A', tr('Talk, farm, pick', 'Nói chuyện, làm vườn, chọn')],
     ['X', tr('Attack, hold for a combo', 'Đánh, giữ để ra combo')],
     ['B', tr('Dash, or go back', 'Lướt né, hoặc quay lại')],
-    ['Y', tr('Throw an orb', 'Ném cầu bắt thú')],
+    ['Y', tr('Throw an orb, give a gift', 'Ném cầu bắt thú, tặng quà')],
     ['LT', tr('Block', 'Đỡ')],
     ['RT', tr('Drink a potion', 'Uống bình máu')],
     ['LB', tr('Next weapon, tab to the left', 'Đổi vũ khí, sang mục bên trái')],
@@ -124,7 +124,7 @@ export function HeroProfileModal({
     ['1 - 0', tr('Use a card', 'Dùng thẻ')],
     ['Q', tr('Next weapon', 'Đổi vũ khí')],
     ['E', tr('Talk, farm, fish', 'Nói chuyện, làm vườn, câu cá')],
-    ['F', tr('Throw an orb', 'Ném cầu bắt thú')],
+    ['F', tr('Throw an orb, give a gift', 'Ném cầu bắt thú, tặng quà')],
     ['G', tr('Next kind of orb', 'Đổi loại cầu')],
     ['R', tr('Drink a potion', 'Uống bình máu')],
     ['Tab', tr('Next pet', 'Đổi thú cưng')],
@@ -169,7 +169,7 @@ export function HeroProfileModal({
                 }}
                 className="panel-input font-display w-full text-2xl"
               />
-              <div className="mt-2 flex items-center gap-1.5">
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <span className="text-soft mr-1 text-sm">{tr('Aura', 'Vòng sáng')}</span>
                 {HERO_TINTS.map((tint) => (
                   <button
@@ -182,7 +182,7 @@ export function HeroProfileModal({
                       sfx.pickup();
                       onUpdate({ ...save, heroTint: tint.color });
                     }}
-                    className="h-8 w-8 border-2 border-[#C9A56B] aria-pressed:border-[3px] aria-pressed:border-[#2A170C]"
+                    className="h-8 w-8 shrink-0 border-2 border-[#C9A56B] aria-pressed:border-[3px] aria-pressed:border-[#2A170C]"
                     style={{ backgroundColor: tint.color }}
                   />
                 ))}

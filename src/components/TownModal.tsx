@@ -10,6 +10,7 @@ import {
 import { FRUITS, FRUIT_META } from '../game/fruit';
 import { getQuestTitle, getWeaponLabel, t } from '../game/i18n';
 import { Goods, takeItem } from '../game/petFood';
+import { getFriendPrice, isClose } from '../game/friends';
 import { ORBS, ORB_RECIPES, canMakeOrb, countOrbs, listNeeds, makeOrb } from '../game/orbs';
 import { WOOL_PRICE } from '../game/petWork';
 import { getThingName } from '../game/things';
@@ -69,9 +70,10 @@ export function TownModal({
   const purse = { gold: save.gold, dust: save.dust };
 
   const buy = (cost: number, apply: (s: PlayerSave) => PlayerSave) => {
-    if (save.gold < cost) return;
+    const price = getFriendPrice(save, keeper.id, cost);
+    if (save.gold < price) return;
     sfx.pickup();
-    onUpdate(apply({ ...save, gold: save.gold - cost }));
+    onUpdate(apply({ ...save, gold: save.gold - price }));
   };
 
   const buyCard = () => {
@@ -181,15 +183,15 @@ export function TownModal({
 
       {tab === 'market' && !closed && (
         <>
-            <Section title={tr('Buy', 'Mua')}>
+            <Section title={tr('Buy', 'Mua')} aside={isClose(save, keeper.id) && <span className="text-soft">{tr('10% off for a friend', 'Bạn thân, bớt 10%')}</span>}>
               <div className="note-row" style={{ '--note': '116px' } as CSSProperties}>
                 {shopItems.map((item) => (
                   <div key={item.id} className="note good">
                     <span className="good-art"><PixelItemIcon kind={item.icon} /></span>
                     <b className="leading-tight">{item.name}</b>
                     <span className="text-soft mb-1 text-[13px]">{item.detail}</span>
-                    <button type="button" className="btn btn-main" disabled={save.gold < item.cost} onClick={item.buy} aria-label={`${tr('Buy', 'Mua')} ${item.name}`}>
-                      <Price gold={item.cost} have={purse} />
+                    <button type="button" className="btn btn-main" disabled={save.gold < getFriendPrice(save, keeper.id, item.cost)} onClick={item.buy} aria-label={`${tr('Buy', 'Mua')} ${item.name}`}>
+                      <Price gold={getFriendPrice(save, keeper.id, item.cost)} have={purse} />
                     </button>
                   </div>
                 ))}

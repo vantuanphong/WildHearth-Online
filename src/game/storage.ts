@@ -148,6 +148,8 @@ export function parseSave(raw: string): PlayerSave | null {
       caughtCount: parsed.caughtCount && typeof parsed.caughtCount === 'object'
         ? parsed.caughtCount
         : pets.reduce<NonNullable<PlayerSave['caughtCount']>>((sum, p) => ({ ...sum, [p.species]: (sum[p.species] ?? 0) + 1 }), {}),
+      friends: parsed.friends && typeof parsed.friends === 'object' ? parsed.friends : {},
+      giftDay: parsed.giftDay && typeof parsed.giftDay === 'object' ? parsed.giftDay : {},
       guidePaid: Array.isArray(parsed.guidePaid) ? parsed.guidePaid : [],
       workers: (Array.isArray(parsed.workers) ? parsed.workers : []).filter((uid) => pets.some((p) => p.uid === uid) && !team.includes(uid)),
       farmBox: readBox(parsed.farmBox),

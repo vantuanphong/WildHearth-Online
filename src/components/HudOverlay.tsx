@@ -300,6 +300,7 @@ export function HudOverlay({
         </span>
       </button>
     ) : hud.interactHint ? (
+      <span className="flex gap-2">
       <button
         type="button"
         onClick={onInteract}
@@ -308,6 +309,17 @@ export function HudOverlay({
         {!touch && <kbd className="hud-kbd">E</kbd>}
         {hud.interactHint}
       </button>
+      {hud.giftTo && (
+        <button
+          type="button"
+          onClick={onThrowOrb}
+          className="hud-frame pointer-events-auto flex min-h-9 items-center gap-2 px-3 text-sm font-bold pointer-coarse:min-h-11"
+        >
+          {!touch && <kbd className="hud-kbd">F</kbd>}
+          {t(lang, 'Give a gift', 'Tặng quà')}
+        </button>
+      )}
+      </span>
     ) : null;
 
   return (

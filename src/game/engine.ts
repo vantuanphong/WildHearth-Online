@@ -727,7 +727,18 @@ export class WildHearthEngine {
     this.blocking = active;
   }
 
+  /** The villager at the hero's side. Not while there is something to catch. */
+  private getGiftTarget(): Villager | null {
+    if (this.indoors) return this.getHostNear();
+    return this.getPrey(290).length ? null : this.getNearestNpc();
+  }
+
   public triggerThrowHeartOrb() {
+    const friend = this.getGiftTarget();
+    if (friend) {
+      this.callbacks.onOpenModal('gift', friend.id);
+      return;
+    }
     if (this.indoors || this.orbCooldown > 0) return;
     const kind = getOrbInHand(this.save);
     const orb = ORBS[kind];
@@ -5847,6 +5858,7 @@ export class WildHearthEngine {
       gold: this.save.gold,
       dust: this.save.dust,
       potions: this.save.potions,
+      giftTo: this.getGiftTarget()?.name ?? null,
       orbKind: getOrbInHand(this.save),
       heartOrbs: countOrbs(this.save, getOrbInHand(this.save)),
       zone: curZone,

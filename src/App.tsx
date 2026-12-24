@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BagModal } from './components/BagModal';
 import { ComboDeckModal } from './components/ComboDeckModal';
+import { GiftModal } from './components/GiftModal';
 import { HeroProfileModal } from './components/HeroProfileModal';
 import { HudOverlay } from './components/HudOverlay';
 import { PetsModal } from './components/PetsModal';
@@ -27,7 +28,7 @@ import {
 } from './game/storage';
 import { LanguageCode, LiveHudSnapshot, PlayerSave } from './game/types';
 
-type ActiveModal = null | 'bag' | 'deck' | 'pets' | 'shop' | 'forge' | 'kitchen' | 'home' | 'profile' | 'settings' | 'quests' | 'map' | 'tv';
+type ActiveModal = null | 'bag' | 'deck' | 'pets' | 'shop' | 'forge' | 'kitchen' | 'home' | 'profile' | 'settings' | 'quests' | 'map' | 'tv' | 'gift';
 
 export default function App() {
   const [screen, setScreen] = useState<'title' | 'playing'>('title');
@@ -236,6 +237,8 @@ export default function App() {
           onClose={() => setActiveModal(null)}
         />
       )}
+
+      {activeModal === 'gift' && host && <GiftModal save={save} to={host} onUpdate={handleSaveUpdate} onClose={() => setActiveModal(null)} />}
 
       {activeModal === 'tv' && <TvModal save={save} timeOfDay={hud?.timeOfDay ?? save.timeOfDay} onClose={() => setActiveModal(null)} />}
 

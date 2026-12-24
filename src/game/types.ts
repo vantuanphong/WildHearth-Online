@@ -174,6 +174,9 @@ export interface PlayerSave {
   /** How many of each kind were ever caught, and which kinds the guide has paid for. */
   caughtCount?: Partial<Record<MonsterSpecies, number>>;
   guidePaid?: MonsterSpecies[];
+  /** How fond each villager is of the hero, 0..100, and the day of the last gift. */
+  friends?: Record<string, number>;
+  giftDay?: Record<string, number>;
   cottageLevel: number; // 1..4
   weapon: WeaponType;
   controlMode: ControlMode;
@@ -269,6 +272,8 @@ export interface LiveHudSnapshot {
   dashCooldown: number; // 0..1
   orbCooldown: number; // 0..1
   interactHint: string | null;
+  /** The villager close enough to give something to. */
+  giftTo: string | null;
   tutorial: TutorialStep | null;
   toast: { id: number; text: string; tone: 'info' | 'good' | 'gold' | 'warn' } | null;
   nearbyCatchable: boolean;
