@@ -20,6 +20,8 @@ export interface WorldNpc {
   /** Where they sleep: an id from HOUSE_IDS, and the corners to walk round on the way. The rest keep night hours outside. */
   home?: string;
   homeVia?: Array<[number, number]>;
+  /** Never leaves the house. */
+  recluse?: boolean;
   /** Stops on a walk around the village, visited in order. */
   route?: Array<[number, number]>;
   speed?: number;
@@ -119,6 +121,15 @@ export const TOWN_NPCS: WorldNpc[] = [
       ['Quiet. You will scare the fish.', 'Khẽ thôi, cá chạy hết.'],
       ['Eels bite in the rain.', 'Trời mưa lươn cắn câu nhiều.'],
       ['Moon fish come after dark.', 'Tối đến mới có cá trăng.'],
+    ],
+  },
+  {
+    id: 'kelda', home: 'grotto', recluse: true, name: 'Kelda', role: ['hermit', 'ẩn sĩ'], x: 1100, y: -4770, sprite: 'merchant',
+    tint: [hair('#D9E2E4'), dress('#3F8C93')],
+    lines: [
+      ['The falls are loud. You stop hearing them after a year.', 'Thác ồn lắm. Ở một năm là hết nghe thấy.'],
+      ['Mind the wet floor.', 'Coi chừng sàn trơn.'],
+      ['The crystals hum before rain.', 'Sắp mưa là pha lê kêu ù ù.'],
     ],
   },
   {

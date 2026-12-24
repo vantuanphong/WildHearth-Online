@@ -1,5 +1,7 @@
 import { FurnitureSpriteKey, LoadedSpriteKey, getLoadedSprite } from './assetLoader';
 import { Light } from './lighting';
+import { noise } from './noise';
+import { getCrystalImage } from './scenery';
 import { LanguageCode } from './types';
 import { HOUSES, HOUSE_IDS, NpcService } from './village';
 
@@ -27,6 +29,8 @@ export interface Room {
   wall: string;
   /** Panes for walls, stone underfoot and beds of soil. */
   glass?: { beds: Array<{ x: number; y: number; w: number; h: number }> };
+  /** Bare rock, lit by what grows out of it. */
+  cave?: { crystals: Array<{ x: number; y: number; h: number; color: string; glow: string }> };
   rug?: { x: number; y: number; w: number; h: number; color: string; trim: string };
   furniture: Furniture[];
 }
@@ -43,6 +47,7 @@ export const DOORS: Door[] = [
   { id: 'home', ...HOME },
   ...HOUSES.map((h, i) => ({ id: HOUSE_IDS[i], x: h.x, y: h.y })),
   { id: 'greenhouse', x: 572, y: 666 },
+  { id: 'grotto', x: 1104, y: -4772 },
 ];
 
 /** The front door within reach, if any. */
@@ -59,7 +64,20 @@ const BLUE = { color: '#3F6E8C', trim: '#D9C79A' };
 const GREEN = { color: '#55794A', trim: '#E0C987' };
 const PURPLE = { color: '#6A4E8A', trim: '#D8B65C' };
 
+const TEAL = { color: '#3FA7B8', glow: '#B8F4F2' };
+const VIOLET = { color: '#7D68C4', glow: '#DCCBFF' };
+
 const VILLAGE: Record<string, Omit<Room, 'id'>> = {
+  grotto: {
+    w: 340, h: 190, name: ['Cave behind the falls', 'Hang sau thác'], wall: '#4B5A68',
+    cave: { crystals: [{ x: 30, y: 12, h: 58, ...TEAL }, { x: 118, y: 8, h: 40, ...VIOLET }, { x: 208, y: 10, h: 66, ...TEAL }, { x: 322, y: 100, h: 44, ...VIOLET }, { x: 18, y: 150, h: 48, ...TEAL }] },
+    furniture: [
+      at('inBed', 288, 78, 78, ['Bed', 'Giường'], say('Moss under a wool blanket. Dry, somehow.', 'Rêu lót dưới chăn len. Vậy mà khô ráo.')),
+      at('inBasket', 74, 34, 32, ['Basket', 'Giỏ'], say('Smoked salmon, wrapped in leaves.', 'Cá hồi hun khói gói lá.')),
+      at('inShelf', 162, 16, 84, ['Notebooks', 'Sổ tay'], say('"Day 212. Eleven steps. Then the river remembered me."', '"Ngày 212. Mười một bước. Rồi con sông nhớ ra mình."')),
+      at('inBarrels', 300, 172, 44),
+    ],
+  },
   greenhouse: {
     w: 330, h: 190, name: ['Greenhouse', 'Nhà kính'], wall: '#A9D6DC',
     glass: { beds: [{ x: 76, y: 38, w: 124, h: 30 }, { x: 254, y: 38, w: 124, h: 30 }, { x: 165, y: 116, w: 150, h: 34 }] },
@@ -216,6 +234,11 @@ export function moveInRoom(room: Room, x: number, y: number, radius: number): { 
     else if (least === out[2]) fy = top;
     else fy = bottom;
   }
+  for (const c of room.cave?.crystals ?? []) {
+    if (Math.abs(rx - c.x) > 26 || fy < c.y - 12 || fy > c.y + 8) continue;
+    if (c.y < 40) fy = c.y + 8;
+    else rx = c.x + (rx < c.x ? -26 : 26);
+  }
   rx = Math.max(radius, Math.min(room.w - radius, rx));
   return { x: rx, y: fy - FEET, leaving: inDoorway && fy > room.h + 8 };
 }
@@ -280,6 +303,11 @@ function getShell(room: Room): HTMLCanvasElement {
     return seed / 2147483647;
   };
 
+  if (room.cave) {
+    paintCave(rect, { ox, oy, fw, fh, wall, side });
+    shells.set(room.id, canvas);
+    return canvas;
+  }
   if (room.glass) {
     paintGlasshouse(rect, rand, room.glass.beds, { ox, oy, fw, fh, wall, side });
     paintDoorway(rect, ox, oy, fw, fh, side);
@@ -427,6 +455,49 @@ function paintGlasshouse(
   }
 }
 
+function paintCave(rect: Rect, { ox, oy, fw, fh, wall, side }: { ox: number; oy: number; fw: number; fh: number; wall: number; side: number }) {
+  const ROCK = ['#26303C', '#323E4B', '#40505D', '#546673', '#6C808A'];
+  const FLOOR = ['#4A5560', '#55626C', '#616F78', '#6F7E85'];
+  const tone = (list: string[], v: number) => list[Math.max(0, Math.min(list.length - 1, Math.floor(v * list.length)))];
+  const dw = DOOR_HALF / PX;
+  const mid = fw / 2;
+  for (let y = -wall - 5; y < fh + side + 1; y += 1) {
+    for (let x = -side - 4; x < fw + side + 4; x += 1) {
+      // The rock leans in here and there, never as far as anyone walks
+      const bulge = (noise(x * 7 + 900, y * 7) - 0.5) * 7;
+      const doorway = Math.abs(x - mid + 0.5) < dw && y >= fh - 1;
+      const inside = x > bulge && x < fw + bulge && y < fh + Math.min(0, bulge) + 1;
+      if (doorway) {
+        // Falling water across the way out
+        const streak = noise(x * 34, y * 3 + 40);
+        rect(ox + x, oy + y, 1, 1, streak > 0.6 ? '#E4F7FD' : streak > 0.4 ? '#A6DDF2' : '#74C0E6');
+      } else if (inside && y >= 0) {
+        const n = noise(x * 5, y * 8) * 0.62 + noise(x * 17 + 60, y * 21) * 0.38;
+        const pool = noise(x * 2.6 + 300, y * 4.4 + 80);
+        const wet = pool > 0.67 && y > 12 && y < fh - 8;
+        const rim = pool > 0.65 && y > 12 && y < fh - 8;
+        rect(ox + x, oy + y, 1, 1, wet ? (noise(x * 6 + 9, y * 60) > 0.8 ? '#7DB8CD' : '#3D7F9B') : rim ? '#3A444E' : y < 3 ? '#38434E' : tone(FLOOR, n * 1.3 - 0.12));
+      } else {
+        const n = noise(x * 8 + 20, y * 11) * 0.6 + noise(x * 26, y * 30 + 9) * 0.4;
+        const lit = y < 0 && inside ? 0.12 + (1 + y / wall) * 0.2 : -0.14;
+        const crack = Math.abs(noise(x * 4 + 70, y * 6 + 500) - 0.5) < 0.012;
+        rect(ox + x, oy + y, 1, 1, crack ? '#1D2530' : tone(ROCK, n + lit));
+      }
+    }
+  }
+  // Stone teeth hang from the roof
+  for (let i = 0; i < 15; i += 1) {
+    const x = Math.round((i + 0.5) * (fw / 15) + (noise(i * 90, 4) - 0.5) * 9);
+    const long = 5 + Math.round(noise(i * 70, 30) * 16);
+    for (let y = 0; y < long; y += 1) {
+      const half = Math.max(0, Math.round((1 - y / long) * 3));
+      rect(ox + x - half - 1, oy - wall - 3 + y, half * 2 + 3, 1, '#1D2530');
+      rect(ox + x - half, oy - wall - 3 + y, half * 2 + 1, 1, '#40505D');
+      rect(ox + x - half, oy - wall - 3 + y, 1, 1, '#6C808A');
+    }
+  }
+}
+
 /** The gap in the front wall, with a mat. */
 function paintDoorway(rect: Rect, ox: number, oy: number, fw: number, fh: number, side: number) {
   const dw = (DOOR_HALF * 2) / PX;
@@ -460,7 +531,16 @@ export function drawRoom(ctx: CanvasRenderingContext2D, room: Room, day: number,
     }
   }
 
-  return room.furniture.map((f) => ({
+  const crystals = (room.cave?.crystals ?? []).map((c) => ({
+    y: c.y,
+    draw: () => {
+      const image = getCrystalImage(c.color, c.glow, c.h);
+      ctx.fillStyle = 'rgba(10, 14, 22, 0.35)';
+      ctx.fillRect(c.x - 20, c.y - 2, 40, 6);
+      ctx.drawImage(image, Math.round(c.x - image.width), Math.round(c.y + 2 - image.height * 2), image.width * 2, image.height * 2);
+    },
+  }));
+  return [...crystals, ...room.furniture.map((f) => ({
     y: f.y <= 0 ? -1 : f.y,
     draw: () => {
       const sprite = getLoadedSprite(f.sprite);
@@ -498,12 +578,15 @@ export function drawRoom(ctx: CanvasRenderingContext2D, room: Room, day: number,
         for (let i = 0; i < 3; i += 1) ctx.fillRect(f.x - 6 + i * 2, by + 2 + i * 2, 12 - i * 4, 2);
       }
     },
-  }));
+  }))];
 }
 
 /** Lamps and fire. Their weight against the daylight is worked out by the lighting pass. */
 export function getRoomLights(room: Room, elapsed: number): Light[] {
   const lights: Light[] = [{ x: room.w / 2, y: room.h * 0.45, radius: room.w * 0.62, color: '#FFC98A', power: 0.55 }];
+  room.cave?.crystals.forEach((c, i) => {
+    lights.push({ x: c.x, y: c.y - c.h * 0.5, radius: 60 + c.h, color: c.color, power: 0.5 + Math.sin(elapsed * 1.6 + i * 2) * 0.07, constant: true });
+  });
   for (const f of room.furniture) {
     if (f.sprite === 'inStove') lights.push({ x: f.x, y: f.y - 14, radius: 130, color: '#FF9A4A', power: 0.5 + Math.sin(elapsed * 9) * 0.03 + Math.sin(elapsed * 14.3) * 0.03, constant: true });
     if (f.sprite === 'inTv') lights.push({ x: f.x, y: f.y - 20, radius: 74, color: '#9FD8E8', power: 0.34 + Math.sin(elapsed * 11) * 0.02 + Math.sin(elapsed * 3.1) * 0.03, constant: true });

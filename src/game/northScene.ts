@@ -1,7 +1,7 @@
 import { getLoadedSprite } from './assetLoader';
 import { drawSnowCap } from './groundCover';
 import { hash2 } from './noise';
-import { BRIDGE, CAMPS, FALLS, NORTH_CHESTS, WALL_TREES, getFlow, getRiverDepth } from './north';
+import { BRIDGE, CAMPS, FALLS, HOP_STONES, NORTH_CHESTS, WALL_TREES, getFlow, getRiverDepth } from './north';
 import { bake, drawFlame, drawProp, getPropImage, step } from './scenery';
 import { PlayerSave } from './types';
 
@@ -27,6 +27,30 @@ function getTent(): HTMLCanvasElement {
     if (Math.abs(Math.abs(d) - half) < 1.6) return '#F0DDB0';
     return step(d < 0 ? ['#C9503C', '#DB6A4C', '#E98A62'] : ['#8E3328', '#A83F31', '#BE4E3B'], ((x * 3 + y) % 11) / 11);
   });
+}
+
+/** A flat stone, wet and worn. */
+function getSlab(variant: number): HTMLCanvasElement {
+  const w = [21, 26, 18][variant];
+  return bake(`slab-${variant}`, w, 11, '#1B2A33', (x, y) => {
+    const d = Math.hypot((x - w / 2 + 0.5) / (w / 2), (y - 4.5) / 4.6) + (hash2(x + variant * 40, 3) - 0.5) * 0.12;
+    if (y < 9 && d < 1) return step(['#59676A', '#748386', '#8E9C9B', '#A9B5B0'], 0.75 - y * 0.07 + (hash2(x >> 1, y + variant * 9) - 0.5) * 0.42);
+    const below = Math.hypot((x - w / 2 + 0.5) / (w / 2), (y - 6.5) / 4.6);
+    return below < 1 ? '#3C4A50' : null;
+  });
+}
+
+function drawSlab(ctx: CanvasRenderingContext2D, x: number, y: number, variant: number, elapsed: number) {
+  const image = getSlab(variant);
+  const w = image.width * 2;
+  const lap = Math.sin(elapsed * 2.4 + x) > 0 ? 2 : 0;
+  ctx.fillStyle = 'rgba(20, 52, 84, 0.45)';
+  ctx.fillRect(x - w / 2 - 2, y + 2, w + 4, 12);
+  ctx.drawImage(image, Math.round(x - w / 2), Math.round(y - 10), w, image.height * 2);
+  ctx.fillStyle = '#DDF4FB';
+  ctx.fillRect(x - w / 2 - lap, y + 10, 10, 2);
+  ctx.fillRect(x - w / 2 + 12, y + 14, w - 26, 2);
+  ctx.fillRect(x + w / 2 - 12 + lap, y + 10, 12, 2);
 }
 
 /** Everything of the valley that stands up from the ground. */
@@ -168,6 +192,18 @@ export function drawNorthWater(ctx: CanvasRenderingContext2D, elapsed: number, i
     ctx.globalAlpha = 0.55 + hash2(i, frame) * 0.4;
     ctx.fillRect(Math.round(x / 2) * 2, Math.round(y / 2) * 2, s, s - 2);
   }
+  for (let i = 0; i < 5; i += 1) drawSlab(ctx, 1018 + i * 38, foot + 44 + (i % 2) * 6, i % 3, elapsed);
+  HOP_STONES.forEach(([x, y], i) => drawSlab(ctx, x, y + 12, (i + 1) % 3, elapsed));
+  const whirl = NORTH_CHESTS[2];
+  for (let i = 0; i < 46; i += 1) {
+    const t = (elapsed * 0.7 + hash2(i, 91)) % 1;
+    const a = hash2(i, 92) * Math.PI * 2 + t * 0.9;
+    ctx.globalAlpha = (1 - t) * 0.85;
+    ctx.fillStyle = i % 3 ? '#FFFFFF' : '#A9DDF2';
+    ctx.fillRect(Math.round((whirl.x + Math.cos(a) * (30 + t * 58)) / 2) * 2, Math.round((whirl.y + 6 + Math.sin(a) * (18 + t * 42)) / 2) * 2, 6 - Math.floor(t * 4), 2);
+  }
+  ctx.globalAlpha = 1;
+  drawSlab(ctx, whirl.x, whirl.y + 4, 1, elapsed);
   // Mist that drifts off
   for (let i = 0; i < 16; i += 1) {
     const t = (elapsed * 0.24 + hash2(i, 40)) % 1;

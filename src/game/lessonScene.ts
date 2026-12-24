@@ -1,3 +1,4 @@
+import { hash2 } from './noise';
 import { bake } from './scenery';
 
 const paint = (key: string, rows: string[], tones: Record<string, string>) =>
@@ -50,4 +51,20 @@ export function drawBaitBox(ctx: CanvasRenderingContext2D, x: number, y: number)
   ctx.ellipse(x, y + 2, 17, 5, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.drawImage(image, Math.round(x - image.width), Math.round(y + 4 - image.height * 2), image.width * 2, image.height * 2);
+}
+
+/** The falls coming down on whoever stands under them. */
+export function drawShower(ctx: CanvasRenderingContext2D, x: number, y: number, elapsed: number) {
+  for (let i = 0; i < 16; i += 1) {
+    const sx = Math.round((x - 26 + hash2(i, 7) * 52) / 2) * 2;
+    const t = (elapsed * (2.2 + hash2(i, 8)) + hash2(i, 9)) % 1;
+    ctx.globalAlpha = 0.5 + hash2(i, 10) * 0.35;
+    ctx.fillStyle = i % 3 ? '#E4F7FD' : '#A6DDF2';
+    ctx.fillRect(sx, Math.round(y - 86 + t * 74), i % 2 ? 4 : 2, 22);
+  }
+  for (let i = 0; i < 9; i += 1) {
+    const a = Math.PI + hash2(i, Math.floor(elapsed * 10)) * Math.PI;
+    ctx.fillRect(Math.round(x + Math.cos(a) * 17), Math.round(y - 34 + Math.sin(a) * 9), 4, 2);
+  }
+  ctx.globalAlpha = 1;
 }

@@ -25,6 +25,7 @@ export const TASTES: Record<string, Taste> = {
   otto: { likes: ['moon_berry', 'apple'], secret: ['Your house leans a little to the left. I thought you should know.', 'Nhà của bạn hơi nghiêng qua trái. Tôi nghĩ bạn nên biết.'] },
   iris: { likes: ['moon_berry', 'frost_koi'], secret: ['The cards are drawn, not made. Somebody drew yours before you were born.', 'Thẻ là do người ta vẽ ra. Thẻ của bạn có người vẽ từ trước khi bạn sinh ra rồi.'] },
   finn: { likes: ['coral_bream', 'forest_eel'], secret: ['There is one big fish under the lake dock. I let it go every year.', 'Dưới cầu hồ có một con cá to lắm. Năm nào tôi cũng câu được rồi thả.'] },
+  kelda: { likes: ['red_salmon', 'moon_berry'], secret: ['I fell off this river forty times. I only tell people about the last run.', 'Tôi té xuống sông này bốn chục lần rồi. Kể cho người ta thì chỉ kể lần chạy được thôi.'] },
   lila: { likes: ['wool', 'moon_berry'], secret: ['The wild ones follow you because you wait for them. Most people do not.', 'Tụi nó chịu theo bạn vì bạn biết chờ. Ít người chờ được lắm.'] },
   timo: { likes: ['red_berry', 'apple'], secret: ['I dug a tunnel behind the elder’s house! It goes nowhere yet.', 'Em đào hầm sau nhà bà Maple đó! Mà chưa thông đi đâu hết.'] },
   bee: { likes: ['blue_berry', 'orange'], secret: ['When I grow up I will ride a golem to the sea.', 'Lớn lên em sẽ cưỡi golem ra biển.'] },

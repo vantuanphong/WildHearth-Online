@@ -54,7 +54,26 @@ export type CampId = (typeof CAMPS)[number]['id'];
 export const NORTH_CHESTS = [
   { id: 'island', x: ISLAND.x, y: ISLAND.y - 6, gold: 180, orbs: 2 },
   { id: 'west_bank', x: 742, y: -4130, gold: 260, orbs: 3 },
+  { id: 'whirl', x: 950, y: -4690, gold: 420, orbs: 4 },
 ];
+
+/** Slabs along the cliff, by which one walks in behind the falls. */
+export const LEDGE = { x1: 1000, x2: 1182, y: -4730 };
+export const isOnLedge = (x: number, y: number): boolean => x > LEDGE.x1 && x < LEDGE.x2 && y < LEDGE.y;
+/** Where the hero stands under the falls for the balance lesson. */
+export const UNDER_FALLS = { x: 1032, y: -4752 };
+/** Out into the pool and back to the same bank. */
+export const HOP_START = { x: 1218, y: -4690 };
+export const HOP_STONES: Array<[number, number]> = [[1164, -4684], [1112, -4662], [1062, -4676], [1070, -4622], [1124, -4606], [1174, -4628]];
+export const HOP_END = { x: 1232, y: -4632 };
+
+/** White water round the rock in the pool throws a swimmer back; whoever runs on top does not feel it. */
+export function getWhirl(x: number, y: number): { x: number; y: number } {
+  const dx = x - 950;
+  const dy = y + 4690;
+  const d = Math.hypot(dx, dy);
+  return d > 96 || d < 1 ? { x: 0, y: 0 } : { x: (dx / d) * 250, y: (dy / d) * 250 };
+}
 
 function alongLine(x: number, y: number, line: Array<readonly number[]>, reach: number): { d: number; half: number; i: number } | null {
   let best: { d: number; half: number; i: number } | null = null;

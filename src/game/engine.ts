@@ -118,15 +118,17 @@ import {
 } from './pets';
 import { takeItem } from './petFood';
 import { MOUNTS, whyNotRide } from './riding';
-import { BRIDGE, CAMPS, CLIFF_Y, FALLS, NORTH_CHESTS, NORTH_TOP, getFlow, getRiverDepth, isOnBridge, keepInValley } from './north';
+import {
+  BRIDGE, CAMPS, CLIFF_Y, FALLS, HOP_END, HOP_START, HOP_STONES, NORTH_CHESTS, NORTH_TOP, UNDER_FALLS, getFlow, getRiverDepth, getWhirl, isOnBridge, isOnLedge, keepInValley,
+} from './north';
 import { drawNorthCover, drawNorthGround, getNorthOverview } from './northGround';
 import { drawDragonflies, getNorthLife, updateNorthLife } from './northLife';
 import { drawNorthWater, getNorthItems } from './northScene';
 import { Drill, DrillKind, drawDrill, pressDrill, startDrill, stepDrill } from './drills';
 import {
-  BAIT_BOX, BUOYS, LEARNED, SKILL_NAMES, TEACHERS, WADE, getLessonLines, getLessonStep, getSwimming, getWaterLevel, isLessonDue, knows, setStep,
+  BAIT_BOX, BUOYS, LEARNED, SKILL_NAMES, TEACHERS, WADE, getLessonLines, getLessonStep, getSurfing, getSwimming, getWaterLevel, isLessonDue, knows, setStep,
 } from './lessons';
-import { drawBuoy, drawBaitBox } from './lessonScene';
+import { drawBaitBox, drawBuoy, drawShower } from './lessonScene';
 import { hash2 } from './noise';
 import { POINTS_PER_LEVEL, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getStatBonus } from './stats';
 import { FENCES_H, FENCES_V, getStructureCasters, getStructures } from './structures';
@@ -301,7 +303,7 @@ export class WildHearthEngine {
   private petActedAt = -9;
   /** Damage the pet's shield still takes for the hero. */
   private petShield = 0;
-  private npcs: Villager[] = TOWN_NPCS.map((npc, i) => ({ ...npc, post: { x: npc.x, y: npc.y }, asleep: false, wayHome: 0, stop: 0, rest: 1 + (i % 4), walking: false, facingLeft: false }));
+  private npcs: Villager[] = TOWN_NPCS.map((npc, i) => ({ ...npc, post: { x: npc.x, y: npc.y }, asleep: Boolean(npc.recluse), wayHome: 0, stop: 0, rest: 1 + (i % 4), walking: false, facingLeft: false }));
   private npcSpeech: Record<string, { text: string; timer: number }> = {};
   private npcSpeechCooldown = 2.6;
   private lastBobSign = 0;
@@ -1094,11 +1096,13 @@ export class WildHearthEngine {
     this.dismount();
     this.indoors = { room, door, people };
     this.npcSpeech = {};
-    if (people[0]) this.npcSpeech[people[0].id] = { text: this.tr('Come in, come in.', 'Vào chơi đi.'), timer: 3.8 };
+    if (people[0]?.recluse) this.say(people[0]);
+    else if (people[0]) this.npcSpeech[people[0].id] = { text: this.tr('Come in, come in.', 'Vào chơi đi.'), timer: 3.8 };
     this.px = room.w / 2;
     this.py = room.h - 34;
     this.pFacing = -Math.PI / 2;
     this.arriveThroughDoor();
+    if (room.cave) sfx.splash();
     this.showToast(roomLabel(room.name, this.save.language), 'info');
   }
 
@@ -1631,7 +1635,7 @@ export class WildHearthEngine {
     const bedtime = this.isBedtime();
     for (const npc of this.npcs) {
       const way = this.getWayHome(npc);
-      if (!way || (npc.asleep === bedtime && (bedtime || npc.wayHome === 0))) continue;
+      if (npc.recluse || !way || (npc.asleep === bedtime && (bedtime || npc.wayHome === 0))) continue;
       npc.asleep = bedtime;
       npc.wayHome = bedtime ? way.length - 1 : 0;
       [npc.x, npc.y] = way[npc.wayHome];
@@ -1642,6 +1646,7 @@ export class WildHearthEngine {
 
   /** Walks home at night and back in the morning. Returns whether that is what they are doing. */
   private commute(npc: Villager, dt: number): boolean {
+    if (npc.recluse) return true;
     const way = this.getWayHome(npc);
     if (!way) return false;
     const bedtime = this.isBedtime();
@@ -1745,7 +1750,7 @@ export class WildHearthEngine {
   /** How deep in the water a point is, and which water; null on land and on every dock and bridge. */
   private getWater(x: number, y: number): { place: FishPlace; depth: number } | null {
     if (y < 0) {
-      if (isOnBridge(x, y)) return null;
+      if (isOnBridge(x, y) || isOnLedge(x, y)) return null;
       const depth = getRiverDepth(x, y);
       return depth > 0 ? { place: 'river', depth } : null;
     }
@@ -1773,10 +1778,13 @@ export class WildHearthEngine {
   }
 
   private updateSwim(dt: number) {
-    const water = this.dashTimer > 0 && !this.swimming ? null : this.getWater(this.px, this.py);
+    const water = this.drill?.kind === 'hop' || (this.dashTimer > 0 && !this.swimming && !this.surfing) ? null : this.getWater(this.px, this.py);
     const was = this.swimming;
-    this.swimming = Boolean(water && water.depth > (was ? 5 : 10) && this.maySwim(water.place));
-    this.wading = Boolean(water && water.depth > 0 && !this.swimming);
+    const wet = Boolean(water && water.depth > (was || this.surfing ? 5 : 10));
+    if (!wet) this.sunk = false;
+    this.updateSurf(dt, wet && !this.sunk && this.maySurf(water!.place));
+    this.swimming = wet && !this.surfing && (this.sunk || this.maySwim(water!.place));
+    this.wading = Boolean(water && water.depth > 0 && !this.swimming && !this.surfing);
     if (this.swimming !== was) {
       sfx.splash();
       this.washed = false;
@@ -1797,6 +1805,9 @@ export class WildHearthEngine {
     if (!this.swimming) return;
     const level = getWaterLevel(this.save, 'swim');
     const skill = getSwimming(level);
+    const whirl = getWhirl(this.px, this.py);
+    this.px += whirl.x * dt;
+    this.py += whirl.y * dt;
     if (this.py < 0 && skill.drifts) {
       const flow = getFlow(this.px, this.py);
       this.px += flow.x * dt;
@@ -1824,6 +1835,59 @@ export class WildHearthEngine {
     }
   }
 
+  /** On top of the water for as long as the breath lasts; then in it. */
+  private updateSurf(dt: number, on: boolean) {
+    if (on !== this.surfing) {
+      this.surfing = on;
+      this.swimStroke = 0;
+      if (on) {
+        if (this.riding && !getSurfing(getWaterLevel(this.save, 'surf')).rides) this.dismount();
+        this.fishingState = 'idle';
+      }
+      this.pushHud();
+    }
+    if (!on) return;
+    const { drain } = getSurfing(getWaterLevel(this.save, 'surf'));
+    this.stamina = Math.max(0, this.stamina - drain * dt);
+    const moving = this.pMoveAmp > 0.2 || this.dashTimer > 0;
+    if (moving) this.practise('surf', dt);
+    if (this.stamina <= 0) {
+      this.sunk = true;
+      this.surfing = false;
+      sfx.splash();
+      // Whoever can swim has some breath left for it
+      const swims = this.maySwim(this.getWater(this.px, this.py)?.place ?? 'river');
+      if (swims) this.stamina = Math.round(getHeroMaxStamina(this.save) * 0.4);
+      this.showToast(swims ? this.tr('You fall in. Swim for it!', 'Rớt xuống nước rồi. Bơi vào thôi!') : this.tr('You fall in, and the water carries you to the bank.', 'Rớt xuống nước rồi, nước đẩy bạn vào bờ.'), 'warn');
+      return;
+    }
+    this.swimStroke -= dt * (moving ? 1 : 0.3);
+    if (this.swimStroke > 0) return;
+    this.swimStroke = 0.17;
+    this.surfFoot = -this.surfFoot;
+    const move = { x: Math.cos(this.pFacing), y: Math.sin(this.pFacing) };
+    this.waterRings.push({ x: this.px - move.y * 5 * this.surfFoot, y: this.py + 13 + move.x * 3 * this.surfFoot, life: 0.62 });
+    if (!moving) return;
+    sfx.footstep('water');
+    for (let i = 0; i < 4; i += 1) {
+      this.spawnParticle(this.px - move.x * 8 + (Math.random() - 0.5) * 12, this.py + 12, -move.x * 70 + (Math.random() - 0.5) * 50, -move.y * 40 - 38 - Math.random() * 46, i % 2 ? '#F2FBFF' : '#A9DDF2', 4, 0.36, 'circle');
+    }
+  }
+
+  private maySurf(place: FishPlace): boolean {
+    const step = getLessonStep(this.save, 'surf');
+    // The floats are for swimming
+    if (place === 'lake' && getLessonStep(this.save, 'swim') === 3) return false;
+    return !this.washed && (step >= LEARNED || (step === 4 && place === 'river'));
+  }
+
+  private surfing = false;
+  /** Fell through the surface, until the next bank. */
+  private sunk = false;
+  private surfFoot = 1;
+  /** On the way from the pool to the bridge, for the last lesson. */
+  private onTheRun = false;
+
   /** Pupils swim where the lesson is. */
   private maySwim(place: FishPlace): boolean {
     const step = getLessonStep(this.save, 'swim');
@@ -1834,7 +1898,7 @@ export class WildHearthEngine {
   private stayInShallows(from: { x: number; y: number }, dt: number) {
     const deep = (x: number, y: number) => {
       const water = this.getWater(x, y);
-      return Boolean(water && water.depth > WADE && !this.maySwim(water.place));
+      return Boolean(water && water.depth > WADE && !this.maySwim(water.place) && !this.maySurf(water.place));
     };
     this.deepWarning = Math.max(0, this.deepWarning - dt);
     if (!deep(this.px, this.py)) return;
@@ -1867,6 +1931,9 @@ export class WildHearthEngine {
   private getDrillHere(): DrillKind | null {
     if (this.indoors || this.swimming || this.riding || this.fishingState !== 'idle') return null;
     if (getLessonStep(this.save, 'swim') === 2 && this.wading && Math.hypot(this.px - LAKE.x, this.py - LAKE.y) < LAKE.rx + 20) return 'breath';
+    const surf = getLessonStep(this.save, 'surf');
+    if (surf === 2 && Math.hypot(this.px - UNDER_FALLS.x, this.py - UNDER_FALLS.y) < 34) return 'balance';
+    if (surf === 3 && Math.hypot(this.px - HOP_START.x, this.py - HOP_START.y) < 44) return 'hop';
     return null;
   }
 
@@ -1875,13 +1942,21 @@ export class WildHearthEngine {
   }
 
   private getLessonHint(): string | null {
-    if (this.drill) return this.drill.kind === 'balance' ? this.tr('Lean the other way', 'Nghiêng ngược lại') : this.tr('Now, as the ring closes', 'Bấm khi vòng khép lại');
-    if (this.getDrillHere() === 'breath') return this.tr('Hold your breath', 'Tập nín thở');
+    if (this.drill) return this.drill.kind === 'balance' ? this.tr('Left and right to stay upright', 'Qua trái, qua phải để giữ thăng bằng') : this.tr('Now, as the ring closes', 'Bấm khi vòng khép lại');
+    const here = this.getDrillHere();
+    if (here === 'breath') return this.tr('Hold your breath', 'Tập nín thở');
+    if (here === 'balance') return this.tr('Stand under the falls', 'Đứng dưới thác');
+    if (here === 'hop') return this.tr('Jump the stones', 'Nhảy qua đá');
     return this.isByBaitBox() ? this.tr('Pick up the bait box', 'Nhặt hộp mồi') : null;
   }
 
   private beginDrill(kind: DrillKind) {
     this.drill = startDrill(kind);
+    this.dismount();
+    this.pMoveAmp = 0;
+    if (kind === 'balance') Object.assign(this, { px: UNDER_FALLS.x, py: UNDER_FALLS.y, pFacing: Math.PI / 2 });
+    this.hopFrom = { x: this.px, y: this.py };
+    this.hopTime = 1;
     this.blocking = false;
     this.mouseDownLeft = false;
     this.bufferedAction = null;
@@ -1891,15 +1966,24 @@ export class WildHearthEngine {
 
   private pressBeat(drill: Drill) {
     if (drill.kind === 'balance') return;
-    if (pressDrill(drill)) sfx.perfectBlock();
-    else sfx.footstep('water');
+    if (!pressDrill(drill)) {
+      sfx.footstep('water');
+      return;
+    }
+    sfx.perfectBlock();
+    if (drill.kind !== 'hop') return;
+    this.hopFrom = { x: this.px, y: this.py };
+    this.hopTime = 0;
+    sfx.dash();
   }
 
   private updateLesson(dt: number) {
     if (this.drill) {
       const state = stepDrill(this.drill, dt, this.getMoveVector().x);
-      if (state !== 'on') this.endDrill(this.drill.kind, state === 'won');
+      if (state === 'lost' || (state === 'won' && this.hopTime >= 1)) this.endDrill(this.drill.kind, state === 'won');
     }
+    this.updateHop(dt);
+    this.watchRun();
     if (getLessonStep(this.save, 'swim') !== 3) return;
     if (!this.swimming || this.washed) {
       if (this.floatsPassed.size) this.floatsPassed.clear();
@@ -1916,14 +2000,55 @@ export class WildHearthEngine {
     });
   }
 
+  /** From one stone to the next. */
+  private updateHop(dt: number) {
+    if (this.drill?.kind !== 'hop' || this.hopTime >= 1) return;
+    const [x, y] = HOP_STONES[Math.min(HOP_STONES.length, this.drill.hits) - 1];
+    this.hopTime = Math.min(1, this.hopTime + dt / 0.26);
+    this.px = this.hopFrom.x + (x - this.hopFrom.x) * this.hopTime;
+    this.py = this.hopFrom.y + (y - this.hopFrom.y) * this.hopTime;
+    this.pFacing = Math.atan2(y - this.hopFrom.y, x - this.hopFrom.x);
+    if (this.hopTime >= 1) this.waterRings.push({ x, y: y + 14, life: 0.9 });
+  }
+
+  /** The last lesson: from the pool to the bridge in one go. */
+  private watchRun() {
+    if (getLessonStep(this.save, 'surf') !== 4) return;
+    if (!this.onTheRun) {
+      if (!this.surfing || this.py > -4540) return;
+      this.onTheRun = true;
+      this.showToast(this.tr('Run! Down to the wooden bridge.', 'Chạy đi! Xuống tới cầu gỗ.'), 'gold');
+      return;
+    }
+    if (this.py > BRIDGE.y - BRIDGE.half - 40) {
+      this.onTheRun = false;
+      this.passLesson('surf', LEARNED, this.tr('You learned Wave Running', 'Bạn đã học được Lướt Sóng'));
+      sfx.levelUp();
+      this.pushLight(this.px, this.py, 220, '#8FE0FF', 0.9, 1);
+      return;
+    }
+    if (this.surfing || this.dashTimer > 0) return;
+    this.onTheRun = false;
+    this.showToast(this.tr('Off the water. Start again from the pool.', 'Rời mặt nước rồi. Chạy lại từ vực thác nhé.'), 'info');
+  }
+
+  private hopFrom = { x: 0, y: 0 };
+  /** 0..1 through the jump. */
+  private hopTime = 1;
+
   private endDrill(kind: DrillKind, won: boolean) {
     this.drill = null;
+    if (kind === 'hop') Object.assign(this, won ? { px: HOP_END.x, py: HOP_END.y } : { px: HOP_START.x, py: HOP_START.y });
     if (!won) {
       sfx.splash();
-      this.showToast(this.tr('Out of breath. Once more.', 'Hụt hơi rồi. Làm lại nhé.'), 'info');
+      this.showToast(kind === 'breath'
+        ? this.tr('Out of breath. Once more.', 'Hụt hơi rồi. Làm lại nhé.')
+        : kind === 'balance' ? this.tr('The water knocks you over. Once more.', 'Nước xô ngã rồi. Làm lại nhé.') : this.tr('You slip into the pool. Once more.', 'Trượt chân xuống vực rồi. Làm lại nhé.'), 'info');
       this.pushHud();
       return;
     }
+    if (kind === 'balance') this.passLesson('surf', 3, this.tr('You stood it. Now the stones in the pool, by the right bank.', 'Đứng được rồi. Giờ tới mấy tảng đá trong vực, phía bờ phải.'));
+    if (kind === 'hop') this.passLesson('surf', 4, this.tr('Your feet have it. Step onto the water and run to the bridge.', 'Chân quen rồi đó. Bước lên mặt nước, chạy xuống tới cầu.'));
     if (kind === 'breath') this.passLesson('swim', 3, this.tr('That will do. Now swim past the floats.', 'Vậy là được. Giờ bơi qua mấy cái phao đi.'));
   }
 
@@ -5395,7 +5520,7 @@ export class WildHearthEngine {
     const auraScale = this.getPassiveScale(activeAuraCard);
     const staffRegenBonus = this.getEquippedRelicId() === 'storm_staff' ? 1.2 : 1.0;
     const regen = (this.blocking ? 9 : 30) * (activeAura === 'aura_spring' ? 1 + Math.min(0.35, 0.16 * auraScale) : 1.0) * staffRegenBonus;
-    if (!this.swimming) this.stamina = Math.min(maxStam, this.stamina + regen * dt);
+    if (!this.swimming && !this.surfing) this.stamina = Math.min(maxStam, this.stamina + regen * dt);
 
     // Periodic Aura skill pulses (Ember burn ring / Spring heal pulse scaled by card tier/level)
     if (activeAura === 'aura_ember' || activeAura === 'aura_spring') {
@@ -5494,7 +5619,7 @@ export class WildHearthEngine {
         this.lastBobSign = curBobSign;
         this.pMoveAmp = Math.min(1, this.pMoveAmp + dt * 9);
         // Tactile surface-aware footsteps synced to stride peaks
-        if (curBobSign !== prevBobSign && this.pMoveAmp > 0.4 && !this.swimming) {
+        if (curBobSign !== prevBobSign && this.pMoveAmp > 0.4 && !this.swimming && !this.surfing) {
           const onBridge = isOnBridge(this.px, this.py) || this.px >= 780 && this.px <= 840 && this.py >= 492 && this.py <= 546;
           const onPlaza = this.px >= 150 && this.px <= 590 && this.py >= 200 && this.py <= 480;
           const cave = getCave(this.px, this.py);
@@ -5512,7 +5637,7 @@ export class WildHearthEngine {
           );
         }
         // Subtle sunlit footstep dust puffs while walking briskly
-        if (this.pMoveAmp > 0.65 && !this.swimming && !this.wading && Math.random() < dt * 7.5) {
+        if (this.pMoveAmp > 0.65 && !this.swimming && !this.wading && !this.surfing && Math.random() < dt * 7.5) {
           this.spawnParticle(
             this.px + (Math.random() - 0.5) * 10,
             this.py + 12,
@@ -5542,7 +5667,7 @@ export class WildHearthEngine {
     this.px = Math.max(-276, Math.min(WORLD_WIDTH - 46, pCol.x));
     this.py = Math.min(WORLD_HEIGHT - 44, pCol.y);
     Object.assign(this, this.toHero(keepInValley(this.px, this.py, 15)));
-    if (!this.swimming) this.stayInShallows(from, dt);
+    if (!this.swimming && this.drill?.kind !== 'hop') this.stayInShallows(from, dt);
     this.updateLesson(dt);
 
     // Thin out any tree the hero is standing behind
@@ -6376,7 +6501,7 @@ export class WildHearthEngine {
     } else if (close) {
       hint = this.tr(`Pick ${FRUIT_META[close.fruit].name}`, `Hái ${localize(FRUIT_META[close.fruit].name, 'vi')}`);
     } else if (door) {
-      hint = this.tr('Go inside', 'Vào nhà');
+      hint = door.id === 'grotto' ? this.tr('Step through the falls', 'Bước qua màn nước') : this.tr('Go inside', 'Vào nhà');
     } else if (npc) {
       hint = `${npc.name}, ${this.tr(npc.role[0], npc.role[1])}`;
     } else if (!this.indoors && this.isBy(CHEST)) {
@@ -7484,6 +7609,20 @@ export class WildHearthEngine {
       if (this.dashTimer <= 0) renderList.push({ y: this.py, draw: () => this.drawAfloat(ctx, this.px, this.py, 15, () => this.drawPlayer(ctx)) });
     } else if (this.drill?.kind === 'breath') {
       renderList.push({ y: this.py, draw: () => this.drawAfloat(ctx, this.px, this.py, 27, () => this.drawPlayer(ctx)) });
+    } else if (this.drill?.kind === 'hop' || this.drill?.kind === 'balance') {
+      const { kind, lean } = this.drill;
+      renderList.push({
+        y: this.py,
+        draw: () => {
+          ctx.save();
+          ctx.translate(this.px, this.py + 12 - (kind === 'hop' ? Math.round(Math.sin(this.hopTime * Math.PI) * 26) : 0));
+          if (kind === 'balance') ctx.rotate(lean * 0.42);
+          ctx.translate(-this.px, -this.py - 12);
+          this.drawPlayer(ctx);
+          ctx.restore();
+          if (kind === 'balance') drawShower(ctx, this.px, this.py, this.elapsed);
+        },
+      });
     } else if (!this.riding) {
       renderList.push({
         y: this.py,
