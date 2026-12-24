@@ -316,6 +316,15 @@ h2, h3, h4 { font-weight: 400; }
 .skill-card-off .item-art { filter: grayscale(1) brightness(0.8); opacity: 0.6; }
 .skill-card-art .tag-use { position: absolute; top: 2px; left: 2px; }
 .skill-card-art .tag-fuse { position: absolute; right: 2px; bottom: 2px; }
+.pet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
+.pet-card { position: relative; width: 100%; padding: 8px 6px 9px; }
+.pet-tag { position: absolute; top: 6px; left: 6px; }
+.pet-tag-right { right: 6px; left: auto; }
+.pet-head { padding-right: 46px; }
+@media (min-width: 768px) and (min-height: 481px) { .pet-head { padding-right: 0; } }
+.pet-empty { min-height: 140px; padding: 8px; border: 3px dashed #8A6238; color: #DDBE8C; }
+.pet-empty:hover { border-color: #DDBE8C; color: #FFF1D0; }
+.pet-bar { display: grid; grid-template-columns: 92px 1fr 68px; align-items: center; gap: 8px; font-size: 14px; }
 .skill-frame { flex: none; padding: 3px; background: #2A170C; box-shadow: 0 0 0 3px var(--edge), 0 0 0 5px #2A170C; margin: 5px; }
 .skill-frame .item-art { width: 72px; height: 72px; }
 .skill-art { width: 100%; height: 100%; }

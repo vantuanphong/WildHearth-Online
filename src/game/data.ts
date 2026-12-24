@@ -848,6 +848,7 @@ export function createInitialSave(): PlayerSave {
     nickname: 'Sprout Slime',
     level: 1,
     bond: 20,
+    traits: ['cuddly' as const],
     bonusDmg: MONSTER_META.slime.petBonusDmg,
     bonusHp: MONSTER_META.slime.petBonusHp,
   };
@@ -877,6 +878,7 @@ export function createInitialSave(): PlayerSave {
     presets: [preset1, preset2],
     cards: [starter1, starter2, starter3, starter4, starter5, starterAura, starterPassive],
     pets: [starterPet],
+    team: [starterPet.uid],
     activePetUid: starterPet.uid,
     seeds: { moon_berry: 3, gold_shroom: 2, ember_flower: 1, moss_fruit: 0 },
     harvested: { moon_berry: 1, gold_shroom: 0, ember_flower: 0, moss_fruit: 0 },

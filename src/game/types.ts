@@ -66,12 +66,24 @@ export interface ComboCard {
 
 export type MonsterSpecies = 'slime' | 'mushroom' | 'fox' | 'sheep' | 'golem' | 'bat' | 'wisp';
 
+export type PetTrait = 'fierce' | 'sturdy' | 'timid' | 'bright' | 'cuddly' | 'glutton' | 'lucky' | 'handsome';
+
 export interface CaughtPet {
   uid: string;
   species: MonsterSpecies;
   nickname: string;
   level: number;
   bond: number; // 0..100
+  xp?: number;
+  /** Missing means unhurt. At 0 it rests until the next morning. */
+  hp?: number;
+  traits?: PetTrait[];
+  /** Kept safe from being sold or let go. */
+  locked?: boolean;
+  /** Meals eaten on `mealDay`. */
+  meals?: number;
+  mealDay?: number;
+  strokedDay?: number;
   bonusDmg: number;
   bonusHp: number;
   evolutionStage?: 0 | 1 | 2;
@@ -85,6 +97,8 @@ export type CropId = 'moon_berry' | 'gold_shroom' | 'ember_flower' | 'moss_fruit
 export type WeatherType = 'sunny' | 'rain' | 'autumn' | 'snow' | 'fog';
 
 export type FishId = 'golden_carp' | 'koi_flower' | 'moon_fish' | 'forest_eel' | 'frost_koi' | 'coral_bream';
+
+export type FoodId = CropId | FruitId | FishId;
 
 export type BossMaterialId = 'ember_core' | 'frost_core' | 'moonfang_shard';
 
@@ -143,6 +157,9 @@ export interface PlayerSave {
   presets: [Array<string | null>, Array<string | null>]; // length 10 each
   cards: ComboCard[];
   pets: CaughtPet[];
+  /** Up to three that travel with the hero; one of them is out at a time. */
+  team?: string[];
+  /** The one that is out; null while the whole team rests. */
   activePetUid: string | null;
   seeds: Record<CropId, number>;
   harvested: Record<CropId, number>;

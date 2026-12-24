@@ -3,6 +3,7 @@ import { readStats } from './stats';
 import { createInitialSave, MAX_COMBO_SLOTS } from './data';
 import { TUTORIAL } from './tutorial';
 import { LanguageCode, PlayerSave } from './types';
+import { TEAM_SIZE, TRAITS, pickActive, traitsFromUid } from './pets';
 
 const STORAGE_KEY = 'wildhearth_online_save_v1';
 
@@ -61,6 +62,7 @@ export function loadSave(): PlayerSave {
     const pets = (Array.isArray(parsed.pets) && parsed.pets.length > 0 ? parsed.pets : base.pets).map((p) => ({
       ...p,
       evolutionStage: (p.evolutionStage === 2 ? 2 : p.evolutionStage === 1 ? 1 : 0) as 0 | 1 | 2,
+      traits: Array.isArray(p.traits) ? p.traits.filter((id) => id in TRAITS) : traitsFromUid(p.uid),
     }));
     const cards = Array.isArray(parsed.cards) && parsed.cards.length > 0 ? parsed.cards : base.cards;
     const level = Number.isFinite(parsed.level) ? Math.max(1, Math.floor(parsed.level as number)) : base.level;
@@ -68,10 +70,11 @@ export function loadSave(): PlayerSave {
       ? Math.max(1, Math.min(4, Math.floor(parsed.cottageLevel as number)))
       : base.cottageLevel;
     const hp = Number.isFinite(parsed.hp) ? Math.max(1, Math.round(parsed.hp as number)) : base.hp;
-    const activePetUid =
-      parsed.activePetUid && pets.some((p) => p.uid === parsed.activePetUid)
-        ? parsed.activePetUid
-        : pets[0]?.uid ?? null;
+    // Saves from before there were teams: whoever was out, then the first ones caught
+    const wanted = Array.isArray(parsed.team) ? parsed.team : [parsed.activePetUid, ...pets.map((p) => p.uid)];
+    const team = Array.from(new Set(wanted)).filter((uid): uid is string => pets.some((p) => p.uid === uid)).slice(0, TEAM_SIZE);
+    if (!team.length) team.push(pets[0].uid);
+    const activePetUid = pickActive({ ...base, pets, team, activePetUid: parsed.activePetUid ?? null });
     const activePreset: 0 | 1 = parsed.activePreset === 1 ? 1 : 0;
 
     const validPassives = new Set([
@@ -127,6 +130,7 @@ export function loadSave(): PlayerSave {
       cottageLevel,
       hp,
       activePetUid,
+      team,
       activePreset,
       presets: [
         sanitizePreset(parsed.presets?.[0]),

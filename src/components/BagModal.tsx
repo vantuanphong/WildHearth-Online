@@ -4,7 +4,8 @@ import { localize } from '../game/content';
 import { BOSS_MATERIAL_META, COOKING_RECIPES, CROP_META, FISH_META, RELIC_WEAPONS } from '../game/data';
 import { FRUITS, FRUIT_META } from '../game/fruit';
 import { t } from '../game/i18n';
-import { FoodChoice, feedPet, getFoodBond, takeItem } from '../game/petFood';
+import { FoodChoice, takeItem } from '../game/petFood';
+import { feedPet, getMealsLeft } from '../game/pets';
 import { BossMaterialId, CropId, FishId, PlayerSave, RelicWeaponId } from '../game/types';
 import { PixelItemIcon, PixelItemKind } from './CardArt';
 import { Shelf } from './Counter';
@@ -105,13 +106,10 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
   const feed = (i: Item) => {
     if (!i.food || !pet) return;
     const fed = feedPet(save, pet, i.food);
+    if (!fed.gain) return;
     sfx.catchSuccess();
     onUpdate(fed.save);
-    flash(
-      fed.levels > 0
-        ? tr(`${pet.nickname} reached Lv.${pet.level + fed.levels}`, `${pet.nickname} lên Lv.${pet.level + fed.levels}`)
-        : tr(`${pet.nickname}: bond +${getFoodBond(i.food)}`, `${pet.nickname}: thân thiết +${getFoodBond(i.food)}`)
-    );
+    flash(tr(`${pet.nickname}: bond +${fed.gain}`, `${pet.nickname}: thân thiết +${fed.gain}`));
   };
 
   return (
@@ -170,8 +168,8 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onOpen, onClo
                   </button>
                 )}
                 {item.food && pet && (
-                  <button type="button" className="btn btn-main" onClick={() => feed(item)}>
-                    {tr(`Feed ${pet.nickname}`, `Cho ${pet.nickname} ăn`)}
+                  <button type="button" className="btn btn-main" disabled={getMealsLeft(pet, save.dayCount) <= 0} onClick={() => feed(item)}>
+                    {getMealsLeft(pet, save.dayCount) > 0 ? tr(`Feed ${pet.nickname}`, `Cho ${pet.nickname} ăn`) : tr(`${pet.nickname} is full for today`, `${pet.nickname} no rồi`)}
                   </button>
                 )}
                 {item.cooks && (

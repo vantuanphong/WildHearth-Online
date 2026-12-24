@@ -1,19 +1,30 @@
-import { useState } from 'react';
+import { ReactNode, useState } from 'react';
 import { sfx } from '../game/audio';
+import { getVariantName } from '../game/bestiary';
 import { localize } from '../game/content';
 import {
   CROP_META, FISH_META, MONSTER_HABITATS, MONSTER_META, PET_EVOLUTION_REQUIREMENTS, PET_EVOLVED_META,
 } from '../game/data';
 import { FRUITS, FRUIT_META } from '../game/fruit';
 import { t } from '../game/i18n';
-import { FoodChoice, feedPet, getFoodBond } from '../game/petFood';
-import { CaughtPet, CropId, FishId, MonsterSpecies, PlayerSave } from '../game/types';
+import { FoodChoice } from '../game/petFood';
+import {
+  FAVOURITE_FOOD, TEAM_SIZE, TRAITS, canPart, feedPet, getMealBond, getMealsLeft, getPenRoom, getPetHp, getPetMaxHp, getPetPrice,
+  getPetXpNeeded, getReleaseDust, getTeam, isResting, joinTeam, leaveTeam, partWith,
+} from '../game/pets';
+import { CaughtPet, CropId, FishId, FoodId, FruitId, MonsterSpecies, PlayerSave } from '../game/types';
+import { TOWN_NPCS } from '../game/village';
 import { PixelItemIcon } from './CardArt';
-import { Panel, Row, useNotice } from './Panel';
+import { Keeper } from './Counter';
+import { Detail, Panel, Price, useNotice } from './Panel';
 import { PixelPortrait } from './PixelPortrait';
+
+type Tab = 'team' | 'pen' | 'guide';
 
 interface PetsModalProps {
   save: PlayerSave;
+  /** The villager being talked to, if any. */
+  host?: string | null;
   onUpdate: (next: PlayerSave) => void;
   onEvolvePet: (petUid: string) => void;
   onClose: () => void;
@@ -22,63 +33,162 @@ interface PetsModalProps {
 const CROPS = Object.keys(CROP_META) as CropId[];
 const FISHES = Object.keys(FISH_META) as FishId[];
 const SPECIES = Object.keys(MONSTER_META) as MonsterSpecies[];
+const FOOD_NAME = (id: FoodId) => (CROP_META[id as CropId] ?? FRUIT_META[id as FruitId] ?? FISH_META[id as FishId]).name;
 
-export function PetsModal({ save, onUpdate, onEvolvePet, onClose }: PetsModalProps) {
+function Bar({ label, value, most, color }: { label: string; value: number; most: number; color: string }) {
+  return (
+    <div className="pet-bar">
+      <span>{label}</span>
+      <span className="hud-bar h-3"><span className="block h-full" style={{ width: `${Math.min(100, (value / most) * 100)}%`, background: color }} /></span>
+      <span className="text-right tabular-nums">{Math.floor(value)}/{most}</span>
+    </div>
+  );
+}
+
+export function PetsModal({ save, host, onUpdate, onEvolvePet, onClose }: PetsModalProps) {
   const lang = save.language ?? 'en';
   const tr = (en: string, vi: string) => t(lang, en, vi);
-  const [tab, setTab] = useState<'roster' | 'collection'>('roster');
+  const lila = host ? TOWN_NPCS.find((n) => n.id === host) : undefined;
+  const [tab, setTab] = useState<Tab>(lila ? 'pen' : 'team');
   const [notice, flash] = useNotice();
-  const [selectedUid, setSelectedUid] = useState(save.activePetUid ?? save.pets[0]?.uid ?? null);
-  const pet = save.pets.find((p) => p.uid === selectedUid) ?? save.pets[0] ?? null;
+  const [pickedUid, setPickedUid] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  /** Pets ticked to leave together; null when picking just one. */
+  const [ticked, setTicked] = useState<string[] | null>(null);
+  const [asking, setAsking] = useState<{ how: 'sell' | 'release'; uids: string[] } | null>(null);
+  const [swapping, setSwapping] = useState(false);
 
-  const updatePet = (uid: string, patch: Partial<CaughtPet>, extra: Partial<PlayerSave> = {}) =>
-    onUpdate({ ...save, ...extra, pets: save.pets.map((p) => (p.uid === uid ? { ...p, ...patch } : p)) });
+  const team = getTeam(save);
+  const penned = save.pets
+    .filter((p) => !team.includes(p))
+    .sort((a, b) => SPECIES.indexOf(a.species) - SPECIES.indexOf(b.species) || b.level - a.level);
+  const shown = tab === 'team' ? team : penned;
+  const pet = shown.find((p) => p.uid === pickedUid) ?? shown[0] ?? null;
+
+  const pick = (uid: string) => {
+    setPickedUid(uid);
+    setOpen(true);
+    setSwapping(false);
+    setAsking(null);
+  };
+  const patch = (uid: string, change: Partial<CaughtPet>) =>
+    onUpdate({ ...save, pets: save.pets.map((p) => (p.uid === uid ? { ...p, ...change } : p)) });
+  const change = (next: PlayerSave, to?: Tab) => {
+    sfx.pickup();
+    onUpdate(next);
+    setSwapping(false);
+    if (to) setTab(to);
+  };
 
   const rename = (target: CaughtPet, draft: string) => {
     const nickname = draft.trim().slice(0, 18) || localize(MONSTER_META[target.species].name, lang);
     if (nickname === target.nickname) return;
-    updatePet(target.uid, { nickname });
+    patch(target.uid, { nickname });
     sfx.pickup();
   };
 
   const feed = (target: CaughtPet, food: FoodChoice) => {
-    const gain = getFoodBond(food);
-    const { save: fed, levels } = feedPet(save, target, food);
+    const fed = feedPet(save, target, food);
+    if (!fed.gain) return;
     sfx.catchSuccess();
-    onUpdate(fed);
+    onUpdate(fed.save);
+    flash(tr(`${target.nickname}: bond +${fed.gain}`, `${target.nickname}: thân thiết +${fed.gain}`));
+  };
+
+  const part = () => {
+    if (!asking) return;
+    const { save: next, gone, gold, dust, orbs } = partWith(save, asking.uids, asking.how);
+    setAsking(null);
+    setTicked(null);
+    setOpen(false);
+    if (!gone) return;
+    sfx.pickup();
+    onUpdate(next);
     flash(
-      levels > 0
-        ? tr(`${target.nickname} reached Lv.${target.level + levels}`, `${target.nickname} lên Lv.${target.level + levels}`)
-        : tr(`Bond +${gain}`, `Thân thiết +${gain}`)
+      asking.how === 'sell'
+        ? tr(`Sold ${gone}: +${gold} gold`, `Đã bán ${gone} con: +${gold} vàng`)
+        : tr(`${gone} back in the wild: +${orbs} Heart Orbs, +${dust} dust`, `Đã thả ${gone} con: +${orbs} Cầu Tim, +${dust} bụi`)
     );
   };
 
-  const foods: Array<{ food: FoodChoice; name: string; qty: number; bond: number }> = [
-    ...CROPS.map((id) => ({
-      food: { kind: 'crop' as const, id }, name: CROP_META[id].name, qty: save.harvested[id] ?? 0, bond: getFoodBond({ kind: 'crop', id }),
-    })),
-    ...FRUITS.map((id) => ({
-      food: { kind: 'fruit' as const, id }, name: FRUIT_META[id].name, qty: save.fruits?.[id] ?? 0, bond: FRUIT_META[id].bond,
-    })),
-    ...FISHES.map((id) => ({
-      food: { kind: 'fish' as const, id }, name: FISH_META[id].name, qty: save.fishCaught[id] ?? 0, bond: FISH_META[id].petXp,
-    })),
+  const foods: Array<{ food: FoodChoice; qty: number }> = [
+    ...CROPS.map((id) => ({ food: { kind: 'crop' as const, id }, qty: save.harvested[id] ?? 0 })),
+    ...FRUITS.map((id) => ({ food: { kind: 'fruit' as const, id }, qty: save.fruits?.[id] ?? 0 })),
+    ...FISHES.map((id) => ({ food: { kind: 'fish' as const, id }, qty: save.fishCaught[id] ?? 0 })),
   ].filter((f) => f.qty > 0);
 
-  const caught = new Set([...(save.caughtSpecies ?? []), ...save.pets.map((p) => p.species)]);
+  /** Sell and let-go buttons, which ask first. */
+  const partButtons = (uids: string[]): ReactNode => {
+    const list = save.pets.filter((p) => uids.includes(p.uid));
+    const gold = list.reduce((sum, p) => sum + getPetPrice(p), 0);
+    const dust = list.reduce((sum, p) => sum + getReleaseDust(p), 0);
+    if (asking && asking.uids.join() === uids.join()) {
+      const who = list.length === 1 ? list[0].nickname : tr(`${list.length} pets`, `${list.length} con`);
+      return (
+        <div role="alertdialog" ref={(el) => el?.scrollIntoView({ block: 'nearest' })} aria-label={tr('Are you sure?', 'Chắc chưa?')}>
+          <p className="mb-2 font-bold">
+            {asking.how === 'sell'
+              ? tr(`Sell ${who} for ${gold} gold? You cannot get them back.`, `Bán ${who} lấy ${gold} vàng? Bán rồi không lấy lại được.`)
+              : tr(`Let ${who} go for ${list.length} Heart Orbs and ${dust} dust?`, `Thả ${who} về rừng, nhận ${list.length} Cầu Tim và ${dust} bụi?`)}
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className="btn btn-danger" onClick={part}>{asking.how === 'sell' ? tr('Sell', 'Bán') : tr('Let go', 'Thả')}</button>
+            <button type="button" className="btn" onClick={() => setAsking(null)}>{tr('Keep', 'Giữ lại')}</button>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" className="btn" disabled={!list.length} onClick={() => setAsking({ how: 'sell', uids })}>
+          {tr('Sell', 'Bán')} <Price gold={gold} />
+        </button>
+        <button type="button" className="btn" disabled={!list.length} onClick={() => setAsking({ how: 'release', uids })}>{tr('Let go', 'Thả')}</button>
+      </div>
+    );
+  };
 
-  const renderPet = (p: CaughtPet) => {
+  const card = (p: CaughtPet) => {
+    const isTicked = ticked?.includes(p.uid);
+    const stuck = ticked !== null && !canPart(save, p);
+    return (
+      <button
+        key={p.uid}
+        type="button"
+        className={`skill-card pet-card ${['', 'tier-rare', 'tier-legend'][p.evolutionStage ?? 0]} ${stuck ? 'opacity-50' : ''}`}
+        aria-pressed={ticked ? isTicked : p.uid === pet?.uid}
+        disabled={stuck}
+        onClick={() => {
+          if (!ticked) return pick(p.uid);
+          setAsking(null);
+          setTicked(isTicked ? ticked.filter((id) => id !== p.uid) : [...ticked, p.uid]);
+        }}
+      >
+        <span className={`skill-card-art ${isResting(p) ? 'opacity-50' : ''}`}><PixelPortrait species={p.species} variant={p.variant} size={64} /></span>
+        <b className="w-full truncate px-1">{p.nickname}</b>
+        <span className="skill-card-tier">Lv.{p.level}</span>
+        <span className="text-soft w-full truncate px-1 text-[13px]">{(p.traits ?? []).map((id) => t(lang, ...TRAITS[id].name)).join(', ')}</span>
+        {p.uid === save.activePetUid && <span className="tag-use pet-tag">{tr('Out', 'Ra trận')}</span>}
+        {isResting(p) && <span className="tag-use pet-tag">{tr('Resting', 'Đang nghỉ')}</span>}
+        {p.locked && <span className="tag-fuse pet-tag pet-tag-right">{tr('Kept', 'Đã khóa')}</span>}
+      </button>
+    );
+  };
+
+  const details = (p: CaughtPet) => {
     const evo = PET_EVOLVED_META[p.species];
     const stage = p.evolutionStage ?? 0;
     const next = stage < 2 ? PET_EVOLUTION_REQUIREMENTS[(stage + 1) as 1 | 2] : null;
     const canEvolve = next !== null && p.level >= next.reqLevel && p.bond >= next.reqBond;
-    const isActive = save.activePetUid === p.uid;
+    const inTeam = team.includes(p);
+    const isOut = save.activePetUid === p.uid;
+    const meals = getMealsLeft(p, save.dayCount);
+    const favourite = FAVOURITE_FOOD[p.species];
+    const kind = p.variant && getVariantName(p.species, p.variant);
     return (
-      <div className="min-w-0 flex-1">
-        <div className="flex items-end gap-4">
-          <span className="panel-icon h-24 w-24">
-            <PixelPortrait species={p.species} variant={p.variant} size={76} />
-          </span>
+      <>
+        <div className="flex items-center gap-3 pet-head">
+          <PixelPortrait species={p.species} variant={p.variant} size={76} />
           <div className="min-w-0 flex-1">
             <input
               key={p.uid + p.nickname}
@@ -91,130 +201,186 @@ export function PetsModal({ save, onUpdate, onEvolvePet, onClose }: PetsModalPro
                 e.stopPropagation();
                 if (e.key === 'Enter') e.currentTarget.blur();
               }}
-              className="panel-input font-display w-full text-2xl"
+              className="panel-input font-display w-full text-xl"
             />
-            <p className="text-soft mt-1 text-sm">
-              {(lang === 'vi' ? evo.titlesVi : evo.titles)[stage]}, Lv.{p.level}
-            </p>
+            <p className="text-soft mt-1 text-sm">{stage === 0 && kind ? t(lang, ...kind) : (lang === 'vi' ? evo.titlesVi : evo.titles)[stage]}, Lv.{p.level}</p>
           </div>
         </div>
 
-        <p className="mt-4">{(lang === 'vi' ? evo.skillsVi : evo.skills)[stage]}</p>
-        <p className="mt-1 font-bold tabular-nums">
-          {tr(`You get +${p.bonusDmg} damage and +${p.bonusHp} HP`, `Bạn được +${p.bonusDmg} sát thương, +${p.bonusHp} máu`)}
-        </p>
-
-        <div className="mt-4 flex justify-between text-sm font-bold">
-          <span>{tr('Bond', 'Thân thiết')}</span>
-          <span className="tabular-nums">{p.bond}/100</span>
+        <div className="mt-3 space-y-1">
+          <Bar label={tr('Health', 'Máu')} value={getPetHp(p)} most={getPetMaxHp(p)} color="#7CC45A" />
+          <Bar label={tr('Growth', 'Kinh nghiệm')} value={p.xp ?? 0} most={getPetXpNeeded(p.level)} color="#E0A53A" />
+          <Bar label={tr('Bond', 'Thân thiết')} value={p.bond} most={100} color="#D8567A" />
         </div>
-        <div className="hud-bar mt-1 h-3">
-          <div className="h-full bg-[#D8567A]" style={{ width: `${p.bond}%` }} />
-        </div>
+        {p.level >= save.level && (
+          <p className="text-soft mt-1 text-[13px]">{tr('It cannot outgrow you. Level up first.', 'Pet không vượt cấp bạn được. Bạn lên cấp thì nó lên tiếp.')}</p>
+        )}
 
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button
-            type="button"
-            className="btn"
-            disabled={isActive}
-            onClick={() => {
-              sfx.pickup();
-              onUpdate({ ...save, activePetUid: p.uid });
-            }}
-          >
-            {isActive ? tr('With you', 'Đang đi cùng') : tr('Take along', 'Cho đi cùng')}
-          </button>
+        <p className="mt-3">{(lang === 'vi' ? evo.skillsVi : evo.skills)[stage]}</p>
+        <p className="tabular-nums">{tr(`When out: +${p.bonusDmg} damage, +${p.bonusHp} health for you`, `Khi ra trận: bạn được +${p.bonusDmg} sát thương, +${p.bonusHp} máu`)}</p>
+        <ul className="mt-2">
+          {(p.traits ?? []).map((id) => (
+            <li key={id}><b>{t(lang, ...TRAITS[id].name)}:</b> {t(lang, ...TRAITS[id].effect).toLowerCase()}</li>
+          ))}
+        </ul>
+
+        <div className="mt-4 grid gap-2">
+          {inTeam ? (
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" className="btn btn-main" disabled={isOut || isResting(p)} onClick={() => change({ ...save, activePetUid: p.uid })}>
+                {isOut ? tr('Out now', 'Đang ra trận') : isResting(p) ? tr('Resting', 'Đang nghỉ') : tr('Send out', 'Cho ra trận')}
+              </button>
+              <button type="button" className="btn" disabled={team.length <= 1} onClick={() => change(leaveTeam(save, p.uid))}>{tr('To the pen', 'Về chuồng')}</button>
+            </div>
+          ) : swapping ? (
+            <div>
+              <p className="mb-1 font-bold">{tr('Swap with whom?', 'Đổi chỗ với con nào?')}</p>
+              <div className="flex gap-2">
+                {team.map((m) => (
+                  <button key={m.uid} type="button" className="hud-slot" aria-label={m.nickname} title={m.nickname} onClick={() => change(joinTeam(save, p.uid, m.uid), 'team')}>
+                    <PixelPortrait species={m.species} variant={m.variant} size={38} />
+                  </button>
+                ))}
+                <button type="button" className="btn" onClick={() => setSwapping(false)}>{tr('Never mind', 'Thôi')}</button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" className="btn btn-main" onClick={() => (team.length < TEAM_SIZE ? change(joinTeam(save, p.uid), 'team') : setSwapping(true))}>
+              {tr('Add to the team', 'Cho vào đội')}
+            </button>
+          )}
           {next && (
-            <button type="button" className="btn btn-main" disabled={!canEvolve} onClick={() => onEvolvePet(p.uid)}>
+            <button type="button" className="btn" disabled={!canEvolve} onClick={() => onEvolvePet(p.uid)}>
               {canEvolve
                 ? tr('Evolve', 'Tiến hóa')
-                : tr(`Evolves at Lv.${next.reqLevel}, bond ${next.reqBond}`, `Tiến hóa khi Lv.${next.reqLevel}, thân thiết ${next.reqBond}`)}
+                : tr(`Evolves at Lv.${next.reqLevel}, bond ${next.reqBond}`, `Tiến hóa: Lv.${next.reqLevel}, thân thiết ${next.reqBond}`)}
             </button>
           )}
         </div>
 
-        <h3 className="font-display mt-6 mb-2 text-2xl leading-none">{tr('Feed', 'Cho ăn')}</h3>
+        <h3 className="font-display mt-4 mb-1 text-xl leading-none">{tr('Feed', 'Cho ăn')}</h3>
+        <p className="text-soft mb-2 text-[13px]">
+          {meals > 0 ? tr(`${meals} more meals today.`, `Hôm nay ăn được ${meals} bữa nữa.`) : tr('Full for today.', 'Hôm nay no rồi, mai cho ăn tiếp.')}{' '}
+          {tr(`Loves ${FOOD_NAME(favourite)}.`, `Thích nhất ${localize(FOOD_NAME(favourite), lang)}.`)}
+        </p>
         {foods.length === 0 ? (
-          <p className="text-soft text-sm">
-            {tr('Nothing to feed yet. Harvest a crop or catch a fish first.', 'Chưa có gì để cho ăn. Thu hoạch hoặc câu cá trước nhé.')}
-          </p>
+          <p className="text-soft text-sm">{tr('You have no food on you. Pick fruit, harvest or fish.', 'Bạn chưa có đồ ăn. Hái trái cây, thu hoạch hoặc câu cá nhé.')}</p>
         ) : (
-          <div className="flex flex-wrap gap-2">
-            {foods.map(({ food, name, qty, bond }) => (
-              <button
-                key={food.id}
-                type="button"
-                className="hud-slot"
-                onClick={() => feed(p, food)}
-                title={`${localize(name, lang)}: ${tr('bond', 'thân thiết')} +${bond}`}
-                aria-label={`${localize(name, lang)} +${bond}`}
-              >
-                <PixelItemIcon kind={food.id} className="hud-glyph" />
-                <span className="hud-count">{qty}</span>
-              </button>
-            ))}
+          <div className="flex flex-wrap gap-1.5">
+            {foods.map(({ food, qty }) => {
+              const name = localize(FOOD_NAME(food.id), lang);
+              const gain = getMealBond(p, food);
+              return (
+                <button
+                  key={food.id}
+                  type="button"
+                  className={`hud-slot ${food.id === favourite ? 'hud-slot-next' : ''}`}
+                  disabled={meals <= 0}
+                  onClick={() => feed(p, food)}
+                  title={`${name}: ${tr('bond', 'thân thiết')} +${gain}`}
+                  aria-label={`${name} +${gain}`}
+                >
+                  <PixelItemIcon kind={food.id} className="hud-glyph" />
+                  <span className="hud-count">{qty}</span>
+                </button>
+              );
+            })}
           </div>
         )}
-      </div>
+
+        <div className="mt-4 grid gap-2">
+          <button type="button" className="btn" aria-pressed={Boolean(p.locked)} onClick={() => change({ ...save, pets: save.pets.map((o) => (o.uid === p.uid ? { ...o, locked: !o.locked } : o)) })}>
+            {p.locked ? tr('Unlock', 'Mở khóa') : tr('Lock, so it is never sold', 'Khóa lại, tránh bán nhầm')}
+          </button>
+          {canPart(save, p) && partButtons([p.uid])}
+          {inTeam && <p className="text-soft text-[13px]">{tr('To sell it or let it go, send it to the pen first.', 'Muốn bán hoặc thả thì cho nó về chuồng trước.')}</p>}
+        </div>
+      </>
     );
+  };
+
+  const caught = new Set([...(save.caughtSpecies ?? []), ...save.pets.map((p) => p.species)]);
+  const go = (next: Tab) => {
+    setTab(next);
+    setPickedUid(null);
+    setOpen(false);
+    setTicked(null);
+    setAsking(null);
+    setSwapping(false);
   };
 
   return (
     <Panel
       title={tr('Pets', 'Thú cưng')}
       lang={lang}
+      purse={{ gold: save.gold, dust: save.dust }}
       tabs={[
-        { id: 'roster', label: tr('Yours', 'Của bạn') },
-        { id: 'collection', label: `${tr('Field guide', 'Sổ tay')} ${caught.size}/${SPECIES.length}` },
+        { id: 'team', label: `${tr('Team', 'Đội')} ${team.length}/${TEAM_SIZE}` },
+        { id: 'pen', label: `${tr('Pen', 'Chuồng')} ${save.pets.length}/${getPenRoom(save)}` },
+        { id: 'guide', label: `${tr('Field guide', 'Sổ tay')} ${caught.size}/${SPECIES.length}` },
       ]}
       tab={tab}
-      onTab={setTab}
+      onTab={go}
       notice={notice}
-      narrow
+      counter
       onClose={onClose}
     >
-      {tab === 'roster' && (
-        <div className="flex flex-col gap-5 sm:flex-row">
-          <div className="flex shrink-0 flex-wrap content-start gap-1.5 sm:w-[172px]">
-            {save.pets.map((p) => (
-              <button
-                key={p.uid}
-                type="button"
-                onClick={() => setSelectedUid(p.uid)}
-                aria-pressed={p.uid === pet?.uid}
-                aria-label={p.nickname}
-                title={p.nickname}
-                className={`hud-slot ${p.uid === pet?.uid ? 'hud-slot-next' : ''}`}
-              >
-                <PixelPortrait species={p.species} variant={p.variant} size={38} />
-                {p.uid === save.activePetUid && <span className="absolute top-1 left-1 h-2.5 w-2.5 border-2 border-[#2A170C] bg-[#6FA85A]" />}
-              </button>
-            ))}
+      {tab !== 'guide' && (
+        <>
+          {lila && tab === 'pen' && <Keeper npc={lila} lang={lang}>{tr('Got one you cannot look after? I pay well, and they live well here.', 'Có con nào nuôi không xuể thì để chị mua lại, ở đây tụi nó sướng lắm.')}</Keeper>}
+          <div className="panel-split">
+            <div className="min-w-0">
+              {tab === 'pen' && penned.length > 0 && (
+                <div className="mb-2 flex min-h-10 flex-wrap items-center justify-between gap-2">
+                  <span>{ticked ? tr(`${ticked.length} picked`, `Đã chọn ${ticked.length} con`) : tr('Tap a pet to see it', 'Bấm vào con muốn xem')}</span>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      setTicked(ticked ? null : []);
+                      setAsking(null);
+                      setOpen(false);
+                    }}
+                  >
+                    {ticked ? tr('Done', 'Thôi chọn') : tr('Pick several', 'Chọn nhiều con')}
+                  </button>
+                </div>
+              )}
+              {ticked && <div className="note mb-3">{partButtons(ticked)}</div>}
+              <div className="pet-grid">
+                {shown.map(card)}
+                {tab === 'team' && Array.from({ length: TEAM_SIZE - team.length }, (_, i) => (
+                  <button key={i} type="button" className="pet-empty" onClick={() => go('pen')}>{tr('Add one from the pen', 'Thêm từ chuồng')}</button>
+                ))}
+              </div>
+              {tab === 'team' && (
+                <p className="text-soft mt-3">{tr('One is out at a time; Tab switches. The others learn by watching.', 'Mỗi lúc một con ra trận, bấm Tab để đổi. Hai con còn lại đứng xem cũng lên cấp.')}</p>
+              )}
+              {tab === 'pen' && penned.length === 0 && (
+                <p className="text-soft">{tr('The pen is empty. Weaken a monster, then throw a Heart Orb at it.', 'Chuồng đang trống. Đánh quái yếu máu rồi ném Cầu Tim để bắt.')}</p>
+              )}
+            </div>
+            {pet && !ticked && <Detail open={open} lang={lang} onClose={() => setOpen(false)}>{details(pet)}</Detail>}
           </div>
-          {pet ? renderPet(pet) : <p>{tr('No pets yet.', 'Chưa có thú cưng.')}</p>}
-        </div>
+        </>
       )}
 
-      {tab === 'collection' && (
-        <ul>
+      {tab === 'guide' && (
+        <div className="note-row">
           {SPECIES.map((species) => {
             const known = caught.has(species);
             return (
-              <Row
-                key={species}
-                icon={
-                  <span className={known ? '' : 'brightness-0 opacity-50'}>
-                    <PixelPortrait species={species} size={36} />
-                  </span>
-                }
-                name={known ? localize(MONSTER_META[species].name, lang) : '???'}
-                detail={localize(MONSTER_HABITATS[species], lang)}
-              >
-                <span className="text-soft text-right text-sm">{known && localize(MONSTER_META[species].role, lang)}</span>
-              </Row>
+              <div key={species} className="note flex items-center gap-3">
+                <span className={known ? '' : 'brightness-0 opacity-50'}><PixelPortrait species={species} size={64} /></span>
+                <span className="min-w-0">
+                  <b className="block">{known ? localize(MONSTER_META[species].name, lang) : '???'}</b>
+                  <span className="text-soft block text-[13px]">{localize(MONSTER_HABITATS[species], lang)}</span>
+                  {known && <span className="block text-[13px]">{tr(`Loves ${FOOD_NAME(FAVOURITE_FOOD[species])}`, `Thích ăn ${localize(FOOD_NAME(FAVOURITE_FOOD[species]), lang)}`)}</span>}
+                </span>
+              </div>
             );
           })}
-        </ul>
+        </div>
       )}
     </Panel>
   );

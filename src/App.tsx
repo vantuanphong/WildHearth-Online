@@ -217,6 +217,7 @@ export default function App() {
       {activeModal === 'pets' && (
         <PetsModal
           save={save}
+          host={host}
           onUpdate={handleSaveUpdate}
           onEvolvePet={(uid) => engineRef.current?.evolvePet(uid)}
           onClose={() => setActiveModal(null)}

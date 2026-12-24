@@ -98,6 +98,9 @@ import { Light, drawLighting, getDarkness, getSkyColor, getSun } from './lightin
 import { BUSH_PLANT, FRUIT_META, FRUIT_PLANTS, FruitPlant, TREE_PLANT, getFruitLook, isRipe, pickFruit } from './fruit';
 import { TUTORIAL, TutorialStep, getTutorialStep } from './tutorial';
 import { HOVER, MONSTER_HEIGHT, getMonsterImage, getStep, hasPoses, whiten } from './monsterArt';
+import {
+  TEAM_SIZE, TRAITS, getPetHp, getPetMaxHp, getTeam, getTraitEffect, hasGivenName, isPenFull, isResting, pickActive, rollTraits, strokePet, trainPet,
+} from './pets';
 import { hash2 } from './noise';
 import { POINTS_PER_LEVEL, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getStatBonus } from './stats';
 import { FENCES_H, FENCES_V, getStructureCasters, getStructures } from './structures';
@@ -262,6 +265,10 @@ export class WildHearthEngine {
   private heroIdleTime = 0;
   private petEmote: null | { glyph: string; color: string; life: number; maxLife: number } = null;
   private petEmoteCooldown = 2.0;
+  private petHurtAt = -9;
+  private petActedAt = -9;
+  /** Damage the pet's shield still takes for the hero. */
+  private petShield = 0;
   private npcs: Villager[] = TOWN_NPCS.map((npc, i) => ({ ...npc, post: { x: npc.x, y: npc.y }, asleep: false, wayHome: 0, stop: 0, rest: 1 + (i % 4), walking: false, facingLeft: false }));
   private npcSpeech: Record<string, { text: string; timer: number }> = {};
   private npcSpeechCooldown = 2.6;
@@ -718,6 +725,10 @@ export class WildHearthEngine {
       this.showToast(this.tr('Out of Heart Orbs. Mina sells more.', 'Hết Cầu Tim. Mua thêm ở quầy Mina nhé.'), 'warn');
       return;
     }
+    if (isPenFull(this.save)) {
+      this.showToast(this.tr('Your pen is full. Sell or let some pets go first (P).', 'Chuồng đầy rồi. Bán hoặc thả bớt thú đi đã (P).'), 'warn');
+      return;
+    }
     this.save.heartOrbs -= 1;
     this.orbCooldown = 0.7;
     sfx.orbToss();
@@ -774,6 +785,8 @@ export class WildHearthEngine {
     this.save.hp = Math.min(maxHp, this.save.hp + heal);
     sfx.farmPop();
     this.spawnText(this.px, this.py - 22, `+${heal} HP`, '#7CE68D', true);
+    const pet = this.getActivePet();
+    if (pet) pet.hp = Math.min(getPetMaxHp(pet), getPetHp(pet) + Math.round(getPetMaxHp(pet) * 0.45));
     this.addSlash({
       id: this.entityId++,
       x: this.px,
@@ -802,17 +815,20 @@ export class WildHearthEngine {
   }
 
   public cyclePet() {
-    if (this.save.pets.length <= 1) {
-      if (this.save.pets.length === 0) {
-        this.showToast(this.tr('No pets yet. Weaken a monster, then throw a Heart Orb.', 'Chưa có thú cưng. Đánh quái yếu máu rồi ném Cầu Tim.'), 'info');
-      } else {
-        this.showToast(this.tr(`${this.save.pets[0].nickname} is your only companion so far`, `Bạn mới chỉ có ${this.save.pets[0].nickname}`), 'info');
-      }
+    const team = getTeam(this.save);
+    const at = team.findIndex((p) => p.uid === this.save.activePetUid);
+    const nextPet = [...team.slice(at + 1), ...team.slice(0, Math.max(0, at))].find((p) => !isResting(p));
+    if (!nextPet) {
+      this.showToast(
+        team.length > 1
+          ? this.tr('The others are resting until morning', 'Mấy con kia đang nghỉ, sáng mai mới khỏe')
+          : this.tr('No one else in your team. Press P to add more.', 'Đội chưa có con nào khác. Bấm P để thêm.'),
+        'info'
+      );
       return;
     }
-    const curIdx = this.save.pets.findIndex((p) => p.uid === this.save.activePetUid);
-    const nextPet = this.save.pets[(curIdx + 1) % this.save.pets.length];
     this.save.activePetUid = nextPet.uid;
+    this.petShield = 0;
     const maxHp = this.getEffectiveMaxHp();
     this.save.hp = Math.min(maxHp, this.save.hp);
     this.petEmote = { glyph: '♥', color: '#FF7AA8', life: 1.2, maxLife: 1.2 };
@@ -924,7 +940,7 @@ export class WildHearthEngine {
     pet.evolutionStage = nextStage;
     pet.bonusDmg += req.bonusDmg;
     pet.bonusHp += req.bonusHp;
-    pet.nickname = lang === 'vi' ? evoMeta.titlesVi[nextStage] : evoMeta.titles[nextStage];
+    if (hasGivenName(pet)) pet.nickname = lang === 'vi' ? evoMeta.titlesVi[nextStage] : evoMeta.titles[nextStage];
     const maxHp = this.getEffectiveMaxHp();
     this.save.hp = Math.min(maxHp, this.save.hp + req.bonusHp);
     sfx.levelUp();
@@ -1254,7 +1270,24 @@ export class WildHearthEngine {
       this.pick(plant);
       return;
     }
+    const pet = this.getPetToStroke();
+    if (pet) {
+      const gain = strokePet(pet, this.save.dayCount);
+      this.petEmote = { glyph: '♥', color: '#FF7AA8', life: 1.6, maxLife: 1.6 };
+      this.petEmoteCooldown = 5;
+      sfx.emote();
+      this.spawnText(this.petX, this.petY - 40, this.tr(`Bond +${gain}`, `Thân thiết +${gain}`), '#FF9EC6');
+      this.callbacks.onSaveChange({ ...this.save });
+      return;
+    }
     this.showToast(this.tr('Nothing to do here', 'Ở đây không có gì để làm'), 'info');
+  }
+
+  /** The pet at the hero's side, when it has not been stroked today and nothing is hunting them. */
+  private getPetToStroke(): CaughtPet | null {
+    const pet = this.getActivePet();
+    if (!pet || this.indoors || pet.strokedDay === this.save.dayCount || this.heroIdleTime < 0.5) return null;
+    return Math.hypot(this.petX - this.px, this.petY - this.py) < 70 && !this.getPrey(260).length ? pet : null;
   }
 
   /** Moves the guide on, if this is the step it is waiting for. */
@@ -1659,6 +1692,10 @@ export class WildHearthEngine {
     // The soil is dry again every morning, unless it rains
     for (const plot of this.save.plots) plot.watered = plot.cropId !== null && this.save.weather === 'rain';
 
+    // Everyone wakes up rested
+    for (const pet of this.save.pets) pet.hp = undefined;
+    this.save.activePetUid = pickActive(this.save);
+
     const maxHp = this.getEffectiveMaxHp();
     if (fromSleep) {
       this.save.hp = maxHp;
@@ -1731,7 +1768,7 @@ export class WildHearthEngine {
   }
 
   private getActivePet(): CaughtPet | null {
-    return this.save.pets.find((p) => p.uid === this.save.activePetUid) ?? this.save.pets[0] ?? null;
+    return this.save.pets.find((p) => p.uid === this.save.activePetUid) ?? null;
   }
 
   private getEffectiveMaxHp(): number {
@@ -2994,6 +3031,12 @@ export class WildHearthEngine {
     }
   }
 
+  /** A lucky pet, or an evolved mushroom, finds more gold. */
+  private getPetGold(): number {
+    const pet = this.getActivePet();
+    return pet ? getTraitEffect(pet, 'gold') * (pet.species === 'mushroom' && (pet.evolutionStage ?? 0) >= 1 ? 1.15 : 1) : 1;
+  }
+
   private handleMonsterDefeated(m: ActiveMonster, seedDropBonus = 0) {
     const meta = MONSTER_META[m.species];
     const lang = this.save.language ?? 'en';
@@ -3140,7 +3183,7 @@ export class WildHearthEngine {
       vx: (Math.random() - 0.5) * 80,
       vy: -30 - Math.random() * 40,
       kind: 'gold',
-      value: Math.round(meta.gold * levelGold(m.level) * eveningBoost * (m.elite ? 1.5 : 1) * luckyMul),
+      value: Math.round(meta.gold * levelGold(m.level) * eveningBoost * (m.elite ? 1.5 : 1) * luckyMul * this.getPetGold()),
       age: 0,
     });
 
@@ -3257,15 +3300,17 @@ export class WildHearthEngine {
     const chance = Math.min(0.95, (1 - ratio) * 1.1 + (bonus + bowCatchBonus + luckyCatchBonus + mealCatchBonus) / 100);
     if (Math.random() < chance) {
       const meta = MONSTER_META[m.species];
+      const level = Math.max(1, Math.min(this.save.level, m.level) - 1);
       const pet: CaughtPet = {
         uid: createUid('pet'),
         species: m.species,
         nickname: `${this.getMonsterName(m)} #${this.save.pets.length + 1}`,
-        level: Math.max(1, Math.min(this.save.level, m.level) - 1),
+        level,
+        traits: rollTraits(),
         bond: 25,
         variant: m.variant,
-        bonusDmg: meta.petBonusDmg + (m.elite ? 4 : 0),
-        bonusHp: meta.petBonusHp + (m.elite ? 14 : 0),
+        bonusDmg: meta.petBonusDmg + (level - 1) * 3 + (m.elite ? 4 : 0),
+        bonusHp: meta.petBonusHp + (level - 1) * 10 + (m.elite ? 14 : 0),
       };
       this.save.pets.push(pet);
       this.save.petsCaught += 1;
@@ -3273,11 +3318,19 @@ export class WildHearthEngine {
       const speciesSet = new Set(this.save.caughtSpecies ?? []);
       speciesSet.add(m.species);
       this.save.caughtSpecies = Array.from(speciesSet);
-      if (!this.save.activePetUid) this.save.activePetUid = pet.uid;
+      if (getTeam(this.save).length < TEAM_SIZE) this.save.team = [...(this.save.team ?? []), pet.uid];
+      this.save.activePetUid = pickActive(this.save);
       this.heroEmote = { glyph: '♥', color: '#FF7AA8', life: 1.6, maxLife: 1.6 };
       this.gainXp(40);
       sfx.catchSuccess();
-      this.showToast(this.tr(`${this.getMonsterName(m)} is now your pet`, `Đã thu phục ${this.getMonsterName(m)}`), 'gold');
+      const traits = pet.traits ?? [];
+      this.showToast(
+        this.tr(
+          `${this.getMonsterName(m)} is now your pet: ${traits.map((id) => TRAITS[id].name[0].toLowerCase()).join(', ')}`,
+          `Đã thu phục ${this.getMonsterName(m)}, tính ${traits.map((id) => TRAITS[id].name[1].toLowerCase()).join(', ')}`
+        ),
+        'gold'
+      );
       this.spawnText(m.x, m.y - 34, this.tr('Tamed!', 'Thu phục!'), '#FF9EC6', true);
       for (let i = 0; i < 14; i += 1) {
         this.spawnParticle(m.x, m.y, (Math.random() - 0.5) * 120, -40 - Math.random() * 80, '#FF7DA8', 7, 0.75, 'heart');
@@ -3315,7 +3368,20 @@ export class WildHearthEngine {
     this.invulnTimer = Math.max(this.invulnTimer, 0.8);
   }
 
+  /** The pet that is out learns most; the rest of the team watches. */
+  private trainTeam(amount: number) {
+    for (const pet of getTeam(this.save)) {
+      if (isResting(pet)) continue;
+      const out = pet.uid === this.save.activePetUid;
+      if (trainPet(pet, amount * (out ? 0.6 : 0.3), this.save.level) > 0 && out) {
+        this.petEmote = { glyph: '★', color: '#FFD166', life: 1.6, maxLife: 1.6 };
+        this.spawnText(this.petX, this.petY - 44, `Lv.${pet.level}`, '#FFD166', true);
+      }
+    }
+  }
+
   private gainXp(amount: number) {
+    this.trainTeam(amount);
     this.save.xp += amount;
     let needed = getXpForNextLevel(this.save.level);
     while (this.save.xp >= needed) {
@@ -3518,6 +3584,7 @@ export class WildHearthEngine {
       m.vx += Math.cos(angle) * 210;
       m.vy += Math.sin(angle) * 210;
       if (Math.hypot(this.px - m.x - Math.cos(angle) * 24, this.py - m.y - Math.sin(angle) * 24) < move.reach + 8) this.damagePlayer(m.dmg, m, angle);
+      if (Math.hypot(this.petX - m.x - Math.cos(angle) * 24, this.petY - m.y - Math.sin(angle) * 24) < move.reach) this.hurtPet(m.dmg);
     } else if (id === 'leap' || id === 'charge' || id === 'swoop' || id === 'pounce') {
       m.rush = id === 'leap' ? 0.3 : id === 'charge' ? 0.55 : 0.4;
       m.rushHit = false;
@@ -3531,6 +3598,7 @@ export class WildHearthEngine {
       this.triggerEnvImpact(m.x, m.y, r, kind === 'fire' ? 'fire' : 'crack', 0, 1);
       this.triggerShake(boss ? 7 : 4, 0.22);
       if (Math.hypot(this.px - m.x, (this.py - m.y) / 0.72) < r + 8) this.damagePlayer(Math.round(m.dmg * move.power), m, Math.atan2(this.py - m.y, this.px - m.x));
+      if (Math.hypot(this.petX - m.x, (this.petY - m.y) / 0.72) < r) this.hurtPet(m.dmg * move.power);
     } else if (id === 'spores') {
       this.addHazard(m, this.px, this.py, move.reach, 0.75, move.power, 'spore');
     } else if (id === 'shot') {
@@ -3583,6 +3651,7 @@ export class WildHearthEngine {
     m.y = free.y;
     m.rush = (m.rush ?? 0) - dt;
     if (Math.random() < dt * 40) this.spawnParticle(m.x, m.y + 10, (Math.random() - 0.5) * 40, -14, m.bossId === 'night_alpha' ? '#B9A6FF' : '#D9C6A0', 4, 0.32, 'circle');
+    if (Math.hypot(this.petX - m.x, this.petY - m.y) < m.radius + 10) this.hurtPet(m.dmg * move.power);
     if (!m.rushHit && Math.hypot(this.px - m.x, this.py - m.y) < m.radius + 16) {
       m.rushHit = true;
       this.damagePlayer(Math.round(m.dmg * move.power), m, m.attackAngle);
@@ -3664,6 +3733,7 @@ export class WildHearthEngine {
       this.pushLight(h.x, h.y, h.r * 2.2, color, 0.5, 0.35);
       if (h.kind === 'fire' || h.kind === 'rock') this.pushDecal(h.x, h.y, h.kind === 'fire' ? 'scorch' : 'crack', h.r * 0.8, 4, 0, color);
       sfx.burst(h.kind, h.x - this.px);
+      if (Math.hypot(this.petX - h.x, (this.petY - h.y) / 0.72) < h.r) this.hurtPet(h.dmg);
       if (Math.hypot(this.px - h.x, (this.py - h.y) / 0.72) < h.r) {
         this.damagePlayer(h.dmg, null, Math.atan2(this.py - h.y, this.px - h.x));
         if (h.kind === 'ice') this.chillTimer = 1.8;
@@ -4230,11 +4300,33 @@ export class WildHearthEngine {
     return { x: rx, y: ry };
   }
 
+  /** Pets take half of what the hero would. Out of health, one goes to rest and the next steps in. */
+  private hurtPet(rawDmg: number) {
+    const pet = this.getActivePet();
+    if (!pet || this.petHurtAt + 0.6 > this.elapsed) return;
+    this.petHurtAt = this.elapsed;
+    const dmg = Math.max(1, Math.round(rawDmg * 0.5 * getTraitEffect(pet, 'hurt')));
+    pet.hp = Math.max(0, getPetHp(pet) - dmg);
+    this.spawnText(this.petX, this.petY - 26, `-${dmg}`, '#FFB38A');
+    if (pet.hp > 0) return;
+    this.petShield = 0;
+    this.save.activePetUid = pickActive(this.save);
+    this.save.hp = Math.min(this.save.hp, this.getEffectiveMaxHp());
+    const next = this.getActivePet();
+    this.showToast(
+      next
+        ? this.tr(`${pet.nickname} needs rest, ${next.nickname} steps in`, `${pet.nickname} mệt rồi, ${next.nickname} vào thay`)
+        : this.tr(`${pet.nickname} needs rest. It will be fine by morning.`, `${pet.nickname} mệt rồi. Sáng mai nó khỏe lại.`),
+      'warn'
+    );
+    this.callbacks.onSaveChange({ ...this.save });
+  }
+
   private damagePlayer(rawDmg: number, attacker: ActiveMonster | null, fromAngle: number) {
     if (this.invulnTimer > 0) return;
 
     const activePet = this.getActivePet();
-    const sheepDef = activePet?.species === 'sheep' ? 0.82 : 1.0;
+    const sheepDef = activePet?.species === 'sheep' ? 0.82 : activePet?.species === 'golem' && (activePet.evolutionStage ?? 0) >= 2 ? 0.85 : 1.0;
     const ironCard = this.getEquippedPassiveCard('pas_iron_guard');
     const ironScale = this.getPassiveScale(ironCard);
     const ironDef = ironCard ? Math.max(0.68, 1 - 0.16 * ironScale) : 1.0;
@@ -4288,7 +4380,16 @@ export class WildHearthEngine {
       return;
     }
 
-    const dmg = Math.max(1, Math.round(rawDmg * sheepDef * ironDef));
+    const full = Math.max(1, Math.round(rawDmg * sheepDef * ironDef));
+    const soaked = Math.min(this.petShield, full);
+    this.petShield -= soaked;
+    if (soaked === full) {
+      this.invulnTimer = 0.4;
+      sfx.block();
+      this.spawnText(this.px, this.py - 22, this.tr('Shielded', 'Khiên đỡ'), '#8FE0FF');
+      return;
+    }
+    const dmg = full - soaked;
     this.save.hp -= dmg;
     this.hitFlash = 0.18;
     this.hurtFlash = 1.0;
@@ -4961,6 +5062,10 @@ export class WildHearthEngine {
       }
     }
 
+    if (pet.hp !== undefined && this.elapsed - this.petHurtAt > 5) {
+      pet.hp = Math.min(getPetMaxHp(pet), pet.hp + getPetMaxHp(pet) * 0.02 * dt);
+    }
+
     const cuddleOffset = this.heroIdleTime > 2.2 ? 28 : 42;
     const targetX = this.px - Math.cos(this.pFacing) * cuddleOffset;
     const targetY = this.py - Math.sin(this.pFacing) * (cuddleOffset * 0.72) + 12;
@@ -4983,6 +5088,7 @@ export class WildHearthEngine {
 
     const stage = (pet.evolutionStage ?? 0) as 0 | 1 | 2;
     const lang = this.save.language ?? 'en';
+    const power = getTraitEffect(pet, 'damage');
 
     if (pet.species === 'slime') {
       // Auto-water nearby dry plots or heal player (stronger + brief shield wave when evolved)
@@ -5020,6 +5126,7 @@ export class WildHearthEngine {
           }
         }
       }
+      if (stage >= 2 && this.getPrey(260).length) this.raiseShield(12 + pet.level * 2);
       this.petActionTimer = stage >= 2 ? 3.2 : 4.2;
     } else if (pet.species === 'mushroom') {
       // Pull nearby drops directly to player (+ bonus gold & stun spores when evolved)
@@ -5032,9 +5139,9 @@ export class WildHearthEngine {
         }
       }
       if (stage >= 2) {
-        const stunTarget = this.monsters.find((m) => Math.hypot(m.x - this.px, m.y - this.py) < 155);
+        const stunTarget = this.getPrey(155)[0];
         if (stunTarget && stunTarget.state !== 'stunned') {
-          this.applyHitToMonster(stunTarget, 8 + pet.level * 2, 10, 0, 0, 0, 40, 'stun', 'nature');
+          this.applyHitToMonster(stunTarget, (8 + pet.level * 2) * power, 10, 0, 0, 0, 40, 'stun', 'nature');
         }
       }
       this.petActionTimer = stage >= 1 ? 1.2 : 1.6;
@@ -5050,10 +5157,12 @@ export class WildHearthEngine {
           }
         }
       }
+      if (stage >= 2 && this.getPrey(260).length) this.raiseShield(16 + pet.level * 2);
       this.petActionTimer = stage >= 2 ? 2.4 : 3.2;
     } else if (pet.species === 'fox' || pet.species === 'golem') {
-      const target = this.monsters.find((m) => Math.hypot(m.x - this.px, m.y - this.py) < 220 + stage * 35);
+      const target = this.getPrey(220 + stage * 35)[0];
       if (target) {
+        this.petActedAt = this.elapsed;
         const a = Math.atan2(target.y - this.petY, target.x - this.petX);
         if (pet.species === 'fox') {
           const bolts = stage >= 2 ? 3 : stage === 1 ? 2 : 1;
@@ -5066,7 +5175,7 @@ export class WildHearthEngine {
               y: this.petY,
               vx: Math.cos(a + off) * 340,
               vy: Math.sin(a + off) * 340,
-              dmg: (10 + pet.level * 4 + pet.bonusDmg * 0.6) * (1 + stage * 0.22),
+              dmg: (10 + pet.level * 4 + pet.bonusDmg * 0.6) * (1 + stage * 0.22) * power,
               radius: stage >= 2 ? 10 : 8,
               color: stage >= 2 ? '#C084FC' : '#FF9248',
               kind: 'fire',
@@ -5092,18 +5201,16 @@ export class WildHearthEngine {
             life: 0.32,
             maxLife: 0.32,
           });
-          this.applyHitToMonster(target, (12 + pet.level * 3) * (1 + stage * 0.35), 10 + stage * 5, 0, 0, a, 70 + stage * 28, 'stun', 'earth');
+          this.applyHitToMonster(target, (12 + pet.level * 3) * (1 + stage * 0.35) * power, 10 + stage * 5, 0, 0, a, 70 + stage * 28, 'stun', 'earth');
         }
         this.petActionTimer = stage >= 2 ? 1.9 : 2.4;
       } else {
         this.petActionTimer = 0.6;
       }
     } else if (pet.species === 'bat') {
-      const prey = this.monsters
-        .filter((m) => Math.hypot(m.x - this.px, m.y - this.py) < 190)
-        .slice(0, stage >= 2 ? 2 : 1);
+      const prey = this.getPrey(190).slice(0, stage >= 2 ? 2 : 1);
       for (const m of prey) {
-        this.applyHitToMonster(m, (11 + pet.level * 3.4) * (1 + stage * 0.3), 14, 0, 0, Math.atan2(m.y - this.petY, m.x - this.petX), 40);
+        this.applyHitToMonster(m, (11 + pet.level * 3.4) * (1 + stage * 0.3) * power, 14, 0, 0, Math.atan2(m.y - this.petY, m.x - this.petX), 40);
       }
       if (prey.length) {
         this.petX = prey[0].x;
@@ -5114,7 +5221,7 @@ export class WildHearthEngine {
       }
       this.petActionTimer = prey.length ? 2.6 : 0.6;
     } else if (pet.species === 'wisp') {
-      const prey = this.monsters.find((m) => Math.hypot(m.x - this.px, m.y - this.py) < 230);
+      const prey = this.getPrey(230)[0];
       if (prey) {
         const a = Math.atan2(prey.y - this.petY, prey.x - this.petX);
         for (let i = 0; i <= stage; i += 1) {
@@ -5122,7 +5229,7 @@ export class WildHearthEngine {
           this.projectiles.push({
             id: this.entityId++, fromPlayer: true, x: this.petX, y: this.petY - 8,
             vx: Math.cos(a + off) * 280, vy: Math.sin(a + off) * 280,
-            dmg: (9 + pet.level * 3.6 + pet.bonusDmg * 0.5) * (1 + stage * 0.2), radius: 9, color: '#8FE0FF', kind: 'orb',
+            dmg: (9 + pet.level * 3.6 + pet.bonusDmg * 0.5) * (1 + stage * 0.2) * power, radius: 9, color: '#8FE0FF', kind: 'orb',
             life: 1, maxLife: 1, hitIds: new Set(), pierce: stage >= 2, critBonus: 10, statusEffect: 'slow', element: 'spirit',
           });
         }
@@ -5131,6 +5238,18 @@ export class WildHearthEngine {
     } else {
       this.petActionTimer = 3.0;
     }
+  }
+
+  /** Monsters within reach of the hero, the closest to the pet first. */
+  private getPrey(range: number): ActiveMonster[] {
+    return this.monsters
+      .filter((m) => m.hp > 0 && Math.hypot(m.x - this.px, m.y - this.py) < range && this.isSameGround(m))
+      .sort((a, b) => Math.hypot(a.x - this.petX, a.y - this.petY) - Math.hypot(b.x - this.petX, b.y - this.petY));
+  }
+
+  /** Every pulse rebuilds a third of the shield. */
+  private raiseShield(most: number) {
+    this.petShield = Math.max(this.petShield, Math.min(most, this.petShield + most / 3));
   }
 
   /** Cave monsters stay in their cave, and forest ones outside. */
@@ -5603,6 +5722,8 @@ export class WildHearthEngine {
     }
     const ripe = hint || this.indoors ? null : this.getRipePlant();
     if (ripe) hint = this.tr(`Pick ${FRUIT_META[ripe.fruit].name}`, `Hái ${localize(FRUIT_META[ripe.fruit].name, 'vi')}`);
+    const dear = hint ? null : this.getPetToStroke();
+    if (dear) hint = this.tr(`Stroke ${dear.nickname}`, `Vuốt ve ${dear.nickname}`);
 
     const curZone = this.getZone();
     const curLang = this.save.language ?? 'en';
@@ -6613,6 +6734,20 @@ export class WildHearthEngine {
     const activePet = this.getActivePet();
     if (activePet && isVisible(this.petX, this.petY)) {
       renderList.push({ y: this.petY, draw: () => this.drawPet(ctx, activePet) });
+    }
+    if (this.petShield >= 1) {
+      renderList.push({
+        y: this.py + 1,
+        draw: () => {
+          ctx.strokeStyle = '#8FE0FF';
+          ctx.lineWidth = 2;
+          ctx.globalAlpha = 0.45 + Math.sin(this.elapsed * 4) * 0.12;
+          ctx.beginPath();
+          ctx.ellipse(this.px, this.py - 8, 24, 30, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        },
+      });
     }
 
     renderList.push({ y: this.py, draw: () => this.drawPlayer(ctx) });
@@ -7805,7 +7940,9 @@ export class WildHearthEngine {
     }
 
     const standing = getMonsterImage(pet.species, { variant: pet.variant, time: this.elapsed });
-    const custom = posed && this.elapsed - this.petWalkedAt < 0.12
+    const custom = this.elapsed - this.petActedAt < 0.3
+      ? getMonsterImage(pet.species, { variant: pet.variant, time: this.elapsed, pose: 'Slam' })
+      : posed && this.elapsed - this.petWalkedAt < 0.12
       ? getMonsterImage(pet.species, { variant: pet.variant, pose: getStep(this.petWalked) })
       : standing;
     let crownY = this.petY - 30;
@@ -7845,6 +7982,15 @@ export class WildHearthEngine {
       ctx.fillRect(Math.round(this.petX - 5), crownY - 2, 2, 2);
       ctx.fillRect(Math.round(this.petX - 1), crownY - 3, 2, 3);
       ctx.fillRect(Math.round(this.petX + 3), crownY - 2, 2, 2);
+    }
+
+    if (getPetHp(pet) < getPetMaxHp(pet) && this.elapsed - this.petHurtAt < 6) {
+      const x = Math.round(this.petX - 15);
+      const y = Math.round(this.petY + 18);
+      ctx.fillStyle = '#2A170C';
+      ctx.fillRect(x, y, 30, 5);
+      ctx.fillStyle = '#7CC45A';
+      ctx.fillRect(x + 1, y + 1, Math.max(1, Math.round((28 * getPetHp(pet)) / getPetMaxHp(pet))), 3);
     }
 
     // Floating cozy heart / music note / twilight Zzz emote bubble above companion pet
