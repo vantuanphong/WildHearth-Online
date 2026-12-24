@@ -1,4 +1,4 @@
-import { DailyQuestKind, LanguageCode, WeaponType, WeatherType, WorldNpc, ZoneId } from './types';
+import { DailyQuestKind, LanguageCode, WeaponType, WeatherType, ZoneId } from './types';
 
 export function t(lang: LanguageCode | undefined, en: string, vi: string): string {
   return lang === 'vi' ? vi : en;
@@ -9,6 +9,7 @@ export function getZoneLabel(zone: ZoneId, lang: LanguageCode = 'en'): string {
     if (zone === 'beach') return 'Bãi Biển';
     if (zone === 'town') return 'Làng Lửa Ấm';
     if (zone === 'farm') return 'Nông Trại';
+    if (zone === 'lakeside') return 'Xóm Hồ';
     if (zone === 'forest') return 'Rừng Săn';
     if (zone === 'cavern') return 'Hang Lửa';
     return 'Hang Băng';
@@ -16,6 +17,7 @@ export function getZoneLabel(zone: ZoneId, lang: LanguageCode = 'en'): string {
   if (zone === 'beach') return 'Sunset Beach';
   if (zone === 'town') return 'Hearthwood';
   if (zone === 'farm') return 'Farmstead';
+  if (zone === 'lakeside') return 'Lakeside';
   if (zone === 'forest') return 'Hunting Woods';
   if (zone === 'cavern') return 'Ember Cavern';
   return 'Frost Cavern';
@@ -56,10 +58,4 @@ export function getWeaponLabel(weapon: WeaponType, lang: LanguageCode = 'en'): s
   if (weapon === 'sword') return t(lang, 'Sword', 'Kiếm');
   if (weapon === 'bow') return t(lang, 'Bow', 'Cung');
   return t(lang, 'Staff', 'Gậy phép');
-}
-
-export function getNpcRoleLabel(id: WorldNpc['id']): string {
-  if (id === 'merchant') return 'tạp hóa';
-  if (id === 'blacksmith') return 'thợ rèn';
-  return 'nông dân';
 }

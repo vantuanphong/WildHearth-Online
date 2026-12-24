@@ -1,4 +1,4 @@
-import { TOWN_NPCS, WORLD_HEIGHT, WORLD_MIN_X, WORLD_WIDTH } from './data';
+import { WORLD_HEIGHT, WORLD_MIN_X, WORLD_WIDTH } from './data';
 import { ActiveMonster } from './types';
 
 export interface MinimapParams {
@@ -11,6 +11,7 @@ export interface MinimapParams {
   viewW: number;
   viewH: number;
   monsters: ActiveMonster[];
+  npcs: Array<{ x: number; y: number }>;
 }
 
 const BOSS_COLORS: Record<string, string> = {
@@ -21,7 +22,7 @@ const BOSS_COLORS: Record<string, string> = {
 };
 
 export function drawWorldMinimap(ctx: CanvasRenderingContext2D, params: MinimapParams): void {
-  const { rect, ground, px, py, camX, camY, viewW, viewH, monsters } = params;
+  const { rect, ground, px, py, camX, camY, viewW, viewH, monsters, npcs } = params;
   const { x, y, w, h } = rect;
   const scale = w / (WORLD_WIDTH - WORLD_MIN_X);
   const mx = (wx: number) => Math.round(x + (wx - WORLD_MIN_X) * scale);
@@ -48,7 +49,7 @@ export function drawWorldMinimap(ctx: CanvasRenderingContext2D, params: MinimapP
   ctx.lineWidth = 1;
   ctx.strokeRect(mx(camX) + 0.5, my(camY) + 0.5, Math.round(viewW * scale), Math.round(viewH * scale));
 
-  for (const npc of TOWN_NPCS) dot(npc.x, npc.y, 3, '#FFE082');
+  for (const npc of npcs) dot(npc.x, npc.y, 3, '#FFE082');
   for (const m of monsters) {
     if (!m.boss) dot(m.x, m.y, 2, m.hp / m.maxHp <= 0.42 ? '#FF8DB0' : '#E8503F');
   }

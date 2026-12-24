@@ -13,6 +13,11 @@ import { Panel, Price, Row, Section, useNotice } from './Panel';
 
 export type TownTab = 'market' | 'forge' | 'kitchen' | 'home' | 'quests';
 
+/** Which tab each way into the village screen starts on. */
+export const TOWN_TAB: Record<string, TownTab> = {
+  shop: 'market', forge: 'forge', kitchen: 'kitchen', home: 'home', quests: 'quests',
+};
+
 interface TownModalProps {
   save: PlayerSave;
   initialTab?: TownTab;

@@ -11,7 +11,7 @@ export const WORLD_ASPECT = (WORLD_WIDTH - WORLD_MIN_X) / WORLD_HEIGHT;
 
 /** Where the canvas draws the minimap. The HUD puts its map button on the same spot. */
 export function getMinimapRect(viewWidth: number, touch: boolean) {
-  const w = touch ? 124 : 184;
+  const w = touch ? 112 : 172;
   const h = Math.round(w / WORLD_ASPECT);
   const margin = touch ? 11 : 17;
   return { x: viewWidth - w - margin, y: margin, w, h };

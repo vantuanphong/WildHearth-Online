@@ -167,7 +167,7 @@ export interface PlayerSave {
   language?: LanguageCode;
 }
 
-export type ZoneId = 'beach' | 'town' | 'farm' | 'forest' | 'cavern' | 'frost_cavern';
+export type ZoneId = 'beach' | 'town' | 'farm' | 'lakeside' | 'forest' | 'cavern' | 'frost_cavern';
 
 export interface LiveHudSnapshot {
   hp: number;
@@ -235,16 +235,6 @@ export interface LiveHudSnapshot {
   language: LanguageCode;
   nightMiniBossAlive: boolean;
   equippedRelic: RelicWeaponId | null;
-}
-
-export interface WorldNpc {
-  id: 'merchant' | 'blacksmith' | 'farmer';
-  name: string;
-  role: string;
-  x: number;
-  y: number;
-  color: string;
-  hair: string;
 }
 
 export interface ActiveMonster {

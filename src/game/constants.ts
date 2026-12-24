@@ -41,6 +41,29 @@ export const TREES: TreeProp[] = [
   { x: 1465, y: 845, kind: 'pine' },
   { x: 735, y: 875, kind: 'autumn' },
   { x: 1170, y: 885, kind: 'pine' },
+  // Lakeside quarter
+  { x: 372, y: 1172, kind: 'cherry' },
+  { x: 104, y: 1262, kind: 'oak' },
+  { x: 630, y: 1290, kind: 'cherry' },
+  { x: 576, y: 1868, kind: 'cherry' },
+  // Southern woods
+  { x: 742, y: 1010, kind: 'oak' },
+  { x: 1010, y: 960, kind: 'pine' },
+  { x: 900, y: 1060, kind: 'autumn' },
+  { x: 730, y: 1290, kind: 'pine' },
+  { x: 850, y: 1250, kind: 'oak' },
+  { x: 1050, y: 1210, kind: 'pine' },
+  { x: 965, y: 1300, kind: 'autumn' },
+  { x: 720, y: 1470, kind: 'autumn' },
+  { x: 880, y: 1490, kind: 'pine' },
+  { x: 1075, y: 1450, kind: 'oak' },
+  { x: 760, y: 1650, kind: 'pine' },
+  { x: 915, y: 1690, kind: 'oak' },
+  { x: 1070, y: 1640, kind: 'pine' },
+  { x: 740, y: 1838, kind: 'oak' },
+  { x: 860, y: 1858, kind: 'pine' },
+  { x: 990, y: 1846, kind: 'autumn' },
+  { x: 1090, y: 1862, kind: 'pine' },
 ];
 
 export const LANTERNS = [
@@ -55,6 +78,17 @@ export const LANTERNS = [
   { x: 120, y: 320 },
   { x: -120, y: 324 },
   { x: -278, y: 326 },
+  // Lakeside quarter
+  { x: 214, y: 1036 },
+  { x: 530, y: 1036 },
+  { x: 214, y: 1272 },
+  { x: 530, y: 1272 },
+  { x: 424, y: 880 },
+  { x: 322, y: 1366 },
+  { x: 424, y: 1430 },
+  { x: 424, y: 1586 },
+  { x: 636, y: 1098 },
+  { x: 236, y: 1650 },
 ];
 
 export const BEACH_BONFIRE = { x: -78, y: 454 };
@@ -66,12 +100,19 @@ export const PALM_TREES: Array<{ x: number; y: number; flip?: boolean; scale: nu
   { x: -48, y: 668, flip: false, scale: 0.98 },
   { x: -112, y: 842, flip: false, scale: 1.06 },
   { x: -58, y: 1018, flip: true, scale: 0.92 },
+  { x: -118, y: 1236, flip: false, scale: 1.1 },
+  { x: -36, y: 1392, flip: true, scale: 0.96 },
+  { x: -104, y: 1566, flip: true, scale: 1.04 },
+  { x: -48, y: 1760, flip: false, scale: 1.12 },
 ];
 
 export const BUSHES: Array<[number, number, boolean]> = [
   [148, 255, true], [148, 435, false], [590, 260, true], [592, 425, true],
   [252, 575, true], [516, 575, false], [715, 290, true], [720, 425, true],
   [885, 310, false], [1160, 290, true], [1100, 445, false], [920, 620, true],
+  [250, 936, true], [448, 940, true], [252, 1500, false], [446, 1496, true], [262, 1350, true], [474, 1350, false],
+  [530, 1792, true], [286, 1812, false], [372, 1830, true], [452, 1822, false], [96, 1130, true], [90, 1540, true],
+  [790, 1120, true], [1000, 1080, false], [800, 1400, true], [980, 1560, false], [830, 1760, true],
 ];
 
 export const SPAWN_POINTS: Array<{ x: number; y: number; species: MonsterSpecies[]; zone?: 'forest' | 'cavern' | 'frost_cavern' }> = [
@@ -83,6 +124,11 @@ export const SPAWN_POINTS: Array<{ x: number; y: number; species: MonsterSpecies
   { x: 1370, y: 645, species: ['sheep', 'mushroom'], zone: 'forest' },
   { x: 960, y: 790, species: ['slime', 'sheep'], zone: 'forest' },
   { x: 1235, y: 805, species: ['golem', 'fox'], zone: 'forest' },
+  // Southern woods, past the lakeside gate
+  { x: 850, y: 1140, species: ['slime', 'mushroom'], zone: 'forest' },
+  { x: 985, y: 1390, species: ['fox', 'sheep'], zone: 'forest' },
+  { x: 815, y: 1570, species: ['mushroom', 'slime'], zone: 'forest' },
+  { x: 990, y: 1750, species: ['golem', 'fox'], zone: 'forest' },
   // Ember Cavern guardians (East Zone)
   { x: 1690, y: 250, species: ['fox', 'golem'], zone: 'cavern' },
   { x: 1715, y: 660, species: ['golem', 'mushroom'], zone: 'cavern' },
@@ -91,6 +137,10 @@ export const SPAWN_POINTS: Array<{ x: number; y: number; species: MonsterSpecies
   { x: 1525, y: 1005, species: ['sheep', 'slime'], zone: 'frost_cavern' },
   { x: 1645, y: 1135, species: ['sheep', 'golem'], zone: 'frost_cavern' },
   { x: 2010, y: 985, species: ['fox', 'sheep'], zone: 'frost_cavern' },
+  { x: 1370, y: 1390, species: ['sheep', 'slime'], zone: 'frost_cavern' },
+  { x: 1820, y: 1420, species: ['golem', 'sheep'], zone: 'frost_cavern' },
+  { x: 1520, y: 1690, species: ['golem', 'fox'], zone: 'frost_cavern' },
+  { x: 1990, y: 1700, species: ['sheep', 'golem'], zone: 'frost_cavern' },
 ];
 
 export const CAVERN_CRYSTALS: Array<{ x: number; y: number; h: number; color: string; glow: string }> = [
@@ -113,4 +163,12 @@ export const FROST_CRYSTALS: Array<{ x: number; y: number; h: number; color: str
   { x: 2080, y: 970, h: 76, color: '#45B8F5', glow: '#A8E8FF' },
   { x: 2075, y: 1155, h: 72, color: '#5CE1C9', glow: '#B8FFF0' },
   { x: 1740, y: 1180, h: 66, color: '#6CD4FF', glow: '#C4F2FF' },
+  { x: 1220, y: 1340, h: 60, color: '#5ED4FF', glow: '#B8F0FF' },
+  { x: 1560, y: 1420, h: 74, color: '#45B8F5', glow: '#A8E8FF' },
+  { x: 2090, y: 1450, h: 68, color: '#6CD4FF', glow: '#C4F2FF' },
+  { x: 1240, y: 1620, h: 72, color: '#5CE1C9', glow: '#B8FFF0' },
+  { x: 1735, y: 1600, h: 62, color: '#5ED4FF', glow: '#B8F0FF' },
+  { x: 1390, y: 1810, h: 66, color: '#45B8F5', glow: '#A8E8FF' },
+  { x: 1840, y: 1820, h: 76, color: '#5CE1C9', glow: '#B8FFF0' },
+  { x: 2095, y: 1780, h: 60, color: '#6CD4FF', glow: '#C4F2FF' },
 ];

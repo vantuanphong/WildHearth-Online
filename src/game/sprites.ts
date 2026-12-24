@@ -225,47 +225,6 @@ export function getMonsterSprite(species: MonsterSpecies, tamed = false, scale =
   return base;
 }
 
-export function getNpcSprite(tunicColor: string, hairColor: string, scale = 2): HTMLCanvasElement {
-  const key = `npc_${tunicColor}_${hairColor}_${scale}`;
-  const existing = cache.get(key);
-  if (existing) return existing;
-
-  const rows = [
-    '.....OOOOOO.....',
-    '....OHHHHHHO....',
-    '...OHHHHHHHHO...',
-    '...OHSSSSSSHO...',
-    '...OSKSSSSKSO...',
-    '...OSPSSSSPSO...',
-    '....OSSSSSSO....',
-    '...OOTTTTTTOO...',
-    '..OOTTTTTTTTOO..',
-    '..OSTTBTTBBTSO..',
-    '..OOTTTTTTTTOO..',
-    '...OODDDDDDOO...',
-    '...OODDO.ODDO...',
-    '...OOOBO.OBOO...',
-    '....OOO...OOO...',
-    '................',
-  ];
-  const sprite = paintGrid(
-    rows,
-    {
-      O: OUT,
-      H: hairColor,
-      S: '#FAD9BC',
-      K: '#261D19',
-      P: '#EE9E9E',
-      T: tunicColor,
-      B: '#7A5438',
-      D: '#4C4A52',
-    },
-    scale
-  );
-  cache.set(key, sprite);
-  return sprite;
-}
-
 export function getHeroSprite(scale = 2): HTMLCanvasElement {
   const key = `hero_${scale}`;
   const existing = cache.get(key);

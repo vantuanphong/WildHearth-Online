@@ -16,10 +16,11 @@ interface WorldMapModalProps {
 const ZONES: Array<{ id: ZoneId; x: number; y: number }> = [
   { id: 'beach', x: -120, y: 600 },
   { id: 'town', x: 372, y: 530 },
-  { id: 'farm', x: 370, y: 860 },
+  { id: 'farm', x: 370, y: 700 },
+  { id: 'lakeside', x: 372, y: 1330 },
   { id: 'forest', x: 1110, y: 520 },
   { id: 'cavern', x: 1850, y: 440 },
-  { id: 'frost_cavern', x: 1640, y: 1060 },
+  { id: 'frost_cavern', x: 1640, y: 1270 },
 ];
 
 const place = (x: number, y: number) => ({
@@ -56,11 +57,11 @@ export function WorldMapModal({ language, currentZone, hero, paint, onTravel, on
       onClick={onClose}
     >
       <div
-        className="hud-frame max-h-full w-full max-w-[min(1080px,170vh)] overflow-y-auto p-3 text-[#FFF1D0]"
+        className="hud-frame max-h-full w-full max-w-[min(1080px,118vh)] overflow-y-auto p-3 text-[#FFF1D0]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-2 flex items-center justify-between">
-          <h2 className="font-display text-xl font-bold">{t(language, 'Where to?', 'Đi đâu?')}</h2>
+          <h2 className="font-display text-3xl leading-none">{t(language, 'Where to?', 'Đi đâu?')}</h2>
           <button
             type="button"
             onClick={onClose}
@@ -71,7 +72,7 @@ export function WorldMapModal({ language, currentZone, hero, paint, onTravel, on
           </button>
         </div>
         <div className="relative border-2 border-[#2A170C]">
-          <canvas ref={canvasRef} width={1350} height={620} className="block w-full" style={{ imageRendering: 'auto' }} />
+          <canvas ref={canvasRef} width={1350} height={950} className="block w-full" style={{ imageRendering: 'auto' }} />
           <span
             className="absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 border-2 border-[#2A170C] bg-white"
             style={place(hero.x, hero.y)}

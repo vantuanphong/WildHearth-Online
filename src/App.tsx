@@ -4,7 +4,7 @@ import { HeroProfileModal } from './components/HeroProfileModal';
 import { HudOverlay } from './components/HudOverlay';
 import { PetsModal } from './components/PetsModal';
 import { TitleScreen } from './components/TitleScreen';
-import { TownModal } from './components/TownModal';
+import { TOWN_TAB, TownModal } from './components/TownModal';
 import { WorldMapModal } from './components/WorldMapModal';
 import { sfx } from './game/audio';
 import { WildHearthEngine } from './game/engine';
@@ -21,7 +21,7 @@ import {
 } from './game/storage';
 import { LanguageCode, LiveHudSnapshot, PlayerSave } from './game/types';
 
-type ActiveModal = null | 'deck' | 'pets' | 'shop' | 'blacksmith' | 'farm' | 'profile' | 'settings' | 'quests' | 'map';
+type ActiveModal = null | 'deck' | 'pets' | 'shop' | 'forge' | 'kitchen' | 'home' | 'profile' | 'settings' | 'quests' | 'map';
 
 export default function App() {
   const [screen, setScreen] = useState<'title' | 'playing'>('title');
@@ -51,13 +51,7 @@ export default function App() {
         setSave({ ...nextSave });
         setHasSave(true);
       },
-      onOpenModal: (modal) => {
-        if (modal === 'farm') {
-          setActiveModal('shop');
-        } else {
-          setActiveModal(modal);
-        }
-      },
+      onOpenModal: setActiveModal,
     });
     engineRef.current = engine;
     engine.setScreenShake(screenShake);
@@ -184,7 +178,7 @@ export default function App() {
         />
       )}
 
-      {(activeModal === 'deck' || activeModal === 'blacksmith') && (
+      {activeModal === 'deck' && (
         <ComboDeckModal
           save={save}
           onUpdate={handleSaveUpdate}
@@ -201,11 +195,11 @@ export default function App() {
         />
       )}
 
-      {(activeModal === 'shop' || activeModal === 'quests') && (
+      {activeModal && activeModal in TOWN_TAB && (
         <TownModal
           key={activeModal}
           save={save}
-          initialTab={activeModal === 'quests' ? 'quests' : 'market'}
+          initialTab={TOWN_TAB[activeModal]}
           onUpdate={handleSaveUpdate}
           onSleep={() => engineRef.current?.sleepUntilMorning()}
           onClose={() => setActiveModal(null)}

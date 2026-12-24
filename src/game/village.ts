@@ -1,0 +1,212 @@
+import { LoadedSpriteKey } from './assetLoader';
+import { SpriteTint } from './spriteTint';
+
+/** What opens when the hero talks to someone. Villagers without a service just chat. */
+export type NpcService = 'shop' | 'forge' | 'deck' | 'kitchen' | 'home' | 'quests' | 'pets' | 'map';
+
+export interface WorldNpc {
+  id: string;
+  name: string;
+  /** English, then Vietnamese. */
+  role: [string, string];
+  service?: NpcService;
+  x: number;
+  y: number;
+  sprite: Extract<LoadedSpriteKey, 'merchant' | 'blacksmith' | 'farmer' | 'hero'>;
+  tint?: SpriteTint[];
+  height?: number;
+  /** Stops on a walk around the village, visited in order. */
+  route?: Array<[number, number]>;
+  speed?: number;
+  /** English, then Vietnamese. */
+  lines: Array<[string, string]>;
+}
+
+const hair = (to: string): SpriteTint => ({ hue: [8, 36], sat: 0.25, light: [0.14, 0.5], y: [0, 0.42], to });
+const dress = (to: string): SpriteTint => ({ hue: [345, 18], sat: 0.4, light: [0.14, 0.6], y: [0.4, 0.93], to });
+const hood = (to: string): SpriteTint => ({ hue: [340, 12], sat: 0.35, light: [0.12, 0.55], y: [0, 0.93], to });
+const tunic = (to: string): SpriteTint => ({ hue: [190, 230], sat: 0.25, light: [0.2, 0.8], y: [0.4, 0.9], to });
+const overalls = (to: string): SpriteTint => ({ hue: [85, 175], sat: 0.08, light: [0.15, 0.75], y: [0.4, 0.95], to });
+
+export const TOWN_NPCS: WorldNpc[] = [
+  {
+    id: 'mina', name: 'Mina', role: ['market', 'tạp hóa'], service: 'shop', x: 248, y: 230, sprite: 'merchant',
+    lines: [
+      ['Fresh apples, just picked!', 'Táo mới hái đây!'],
+      ['I buy crops and fish.', 'Mình mua nông sản và cá đó.'],
+      ['Out of orbs? I have some.', 'Hết Cầu Tim thì ghé mình nha.'],
+    ],
+  },
+  {
+    id: 'bram', name: 'Bram', role: ['blacksmith', 'thợ rèn'], service: 'forge', x: 492, y: 224, sprite: 'blacksmith',
+    lines: [
+      ['That blade needs work.', 'Lưỡi kiếm đó cần mài lại rồi.'],
+      ['Bring me boss cores.', 'Có lõi boss thì mang tới đây.'],
+      ['The forge is hot.', 'Lò đang đỏ lửa đây.'],
+    ],
+  },
+  {
+    id: 'rowan', name: 'Rowan', role: ['farmer', 'nông dân'], service: 'shop', x: 196, y: 530, sprite: 'farmer',
+    lines: [
+      ['Water them and they grow.', 'Tưới đều là cây lớn nhanh.'],
+      ['Rain does half my work.', 'Trời mưa là đỡ phải tưới.'],
+      ['Moon berries sell well.', 'Dâu trăng dễ bán lắm.'],
+    ],
+  },
+  {
+    id: 'maple', name: 'Maple', role: ['village elder', 'trưởng làng'], service: 'quests', x: 158, y: 994, sprite: 'merchant',
+    tint: [hair('#D9D3C7'), dress('#75518C')],
+    lines: [
+      ['There is work, if you want it.', 'Có việc cho cháu đây.'],
+      ['I planted that cherry tree.', 'Cây anh đào kia là bà trồng.'],
+      ['Come back every morning.', 'Sáng nào cũng ghé bà nhé.'],
+    ],
+  },
+  {
+    id: 'poppy', name: 'Poppy', role: ['flower stall', 'quầy hoa'], service: 'shop', x: 262, y: 1084, sprite: 'merchant',
+    tint: [hair('#C98A2E'), dress('#D0668C')],
+    lines: [
+      ['Seeds are cheap today.', 'Hạt giống hôm nay rẻ lắm.'],
+      ['Smell this one!', 'Ngửi thử bông này đi!'],
+    ],
+  },
+  {
+    id: 'hana', name: 'Hana', role: ['cook', 'đầu bếp'], service: 'kitchen', x: 482, y: 1084, sprite: 'merchant',
+    tint: [hair('#33302F'), dress('#3F7F88')],
+    lines: [
+      ['Never fight hungry.', 'Đói bụng thì đừng đi đánh quái.'],
+      ['Got a moon fish? I can cook it.', 'Có cá trăng không? Mình nấu cho.'],
+      ['The stew is nearly ready.', 'Nồi hầm sắp chín rồi.'],
+    ],
+  },
+  {
+    id: 'nora', name: 'Nora', role: ['gate guard', 'lính gác'], service: 'map', x: 612, y: 1112, sprite: 'hero',
+    tint: [hood('#4C6B45'), tunic('#8E8A7C')],
+    lines: [
+      ['Monsters past this gate.', 'Qua cổng này là có quái đó.'],
+      ['Block just before they hit.', 'Đỡ ngay trước lúc nó đánh.'],
+      ['Moonfang hunts at night.', 'Sói Nanh Trăng đi săn ban đêm.'],
+    ],
+  },
+  {
+    id: 'otto', name: 'Otto', role: ['carpenter', 'thợ mộc'], service: 'home', x: 222, y: 1474, sprite: 'blacksmith',
+    tint: [
+      { hue: [185, 260], sat: 0, light: [0.12, 0.6], y: [0, 0.3], to: '#A5512B' },
+      { hue: [185, 240], sat: 0.05, light: [0.15, 0.7], y: [0.4, 0.68], to: '#8A9A4B' },
+    ],
+    lines: [
+      ['I can make your house bigger.', 'Mình sửa nhà cho rộng hơn nhé.'],
+      ['Measure twice, cut once.', 'Đo hai lần, cưa một lần.'],
+    ],
+  },
+  {
+    id: 'iris', name: 'Iris', role: ['card mage', 'pháp sư thẻ'], service: 'deck', x: 522, y: 1474, sprite: 'hero',
+    tint: [hood('#4B4A86'), tunic('#B48AC9')],
+    lines: [
+      ['Three of a kind make one better.', 'Ba thẻ giống nhau ghép ra thẻ xịn.'],
+      ['Leaf, then fire. Try it.', 'Đánh hệ cây rồi tới lửa thử xem.'],
+    ],
+  },
+  {
+    id: 'finn', name: 'Finn', role: ['fisher', 'ngư dân'], service: 'shop', x: 286, y: 1562, sprite: 'farmer',
+    tint: [overalls('#47739C')],
+    lines: [
+      ['Quiet. You will scare the fish.', 'Khẽ thôi, cá chạy hết.'],
+      ['Eels bite in the rain.', 'Trời mưa lươn cắn câu nhiều.'],
+      ['Moon fish come after dark.', 'Tối đến mới có cá trăng.'],
+    ],
+  },
+  {
+    id: 'lila', name: 'Lila', role: ['pet keeper', 'nuôi thú'], service: 'pets', x: 218, y: 1690, sprite: 'merchant',
+    tint: [hair('#E0BC62'), dress('#6E9A4C')],
+    lines: [
+      ['They all have names.', 'Đứa nào cũng có tên hết đó.'],
+      ['Feed your pet every day.', 'Nhớ cho thú cưng ăn mỗi ngày.'],
+    ],
+  },
+  {
+    id: 'timo', name: 'Timo', role: ['village kid', 'nhóc trong xóm'], x: 250, y: 1130, sprite: 'farmer', height: 38, speed: 58,
+    tint: [overalls('#B5503C')],
+    route: [[250, 1130], [262, 1240], [372, 1250], [488, 1240], [500, 1130], [488, 1240], [372, 1250], [262, 1240]],
+    lines: [
+      ['You cannot catch me!', 'Đố bắt được em!'],
+      ['I saw a golem once!', 'Em từng thấy golem rồi đó!'],
+    ],
+  },
+  {
+    id: 'bee', name: 'Bee', role: ['village kid', 'nhóc trong xóm'], x: 270, y: 1230, sprite: 'merchant', height: 38, speed: 54,
+    tint: [hair('#D2743A'), dress('#E0A33E')],
+    route: [[262, 1232], [366, 1240], [478, 1232], [488, 1140], [478, 1232], [366, 1240], [262, 1232], [244, 1144]],
+    lines: [
+      ['Wait for me, Timo!', 'Timo ơi chờ với!'],
+      ['Is your slime ticklish?', 'Slime của anh chị có nhột không?'],
+    ],
+  },
+  {
+    id: 'jun', name: 'Jun', role: ['traveller', 'lữ khách'], x: 372, y: 920, sprite: 'hero', speed: 34,
+    tint: [hood('#8A6A45'), tunic('#C7B48C')],
+    route: [[372, 860], [372, 1000], [346, 1096], [240, 1156], [300, 1262], [372, 1300], [372, 1500], [440, 1556], [372, 1500], [372, 1300], [500, 1262], [520, 1156], [398, 1096], [372, 1000]],
+    lines: [
+      ['Nice village. I may stay.', 'Làng này dễ thương ghê.'],
+      ['The frost cave goes deep.', 'Hang Băng còn sâu lắm.'],
+      ['The road was long.', 'Đi đường xa mệt quá.'],
+    ],
+  },
+];
+
+export interface House {
+  x: number;
+  y: number;
+  w: number;
+  roof?: string;
+}
+
+export const HOUSES: House[] = [
+  { x: 156, y: 962, w: 142, roof: '#5B7F95' },
+  { x: 576, y: 962, w: 146, roof: '#B98338' },
+  { x: 152, y: 1442, w: 138, roof: '#5F8455' },
+  { x: 586, y: 1442, w: 138, roof: '#77628F' },
+  { x: 148, y: 1660, w: 130 },
+  { x: 584, y: 1656, w: 118, roof: '#4F7F86' },
+];
+
+export const VILLAGE_STALLS = [
+  { x: 262, y: 1068, awning: '#4E7FA8' },
+  { x: 482, y: 1068, awning: '#B5483A' },
+];
+
+export const VILLAGE_PROPS: Array<{ kind: 'bench' | 'apples' | 'greens' | 'barrel' | 'pot'; x: number; y: number }> = [
+  { kind: 'bench', x: 300, y: 1190 },
+  { kind: 'bench', x: 444, y: 1190 },
+  { kind: 'bench', x: 470, y: 1566 },
+  { kind: 'apples', x: 206, y: 1078 },
+  { kind: 'greens', x: 540, y: 1078 },
+  { kind: 'barrel', x: 500, y: 968 },
+  { kind: 'barrel', x: 84, y: 1450 },
+  { kind: 'apples', x: 232, y: 1428 },
+  { kind: 'barrel', x: 520, y: 1654 },
+  { kind: 'pot', x: 112, y: 976 },
+  { kind: 'pot', x: 204, y: 976 },
+  { kind: 'pot', x: 544, y: 976 },
+  { kind: 'pot', x: 610, y: 976 },
+  { kind: 'pot', x: 324, y: 1306 },
+  { kind: 'pot', x: 420, y: 1306 },
+  { kind: 'pot', x: 554, y: 1456 },
+  { kind: 'pot', x: 618, y: 1456 },
+];
+
+export const LAKE = { x: 372, y: 1700, rx: 134, ry: 82 };
+
+/** Fence runs, drawn on the ground and used as walls. */
+export const VILLAGE_FENCES_H: Array<[x1: number, x2: number, y: number]> = [
+  [96, 132, 1724], [184, 228, 1724], [96, 228, 1836],
+];
+export const VILLAGE_FENCES_V: Array<[x: number, y1: number, y2: number]> = [
+  [656, 876, 1112], [656, 1204, 1846], [96, 1724, 1836], [228, 1724, 1836],
+];
+
+export const PEN_ANIMALS: Array<{ sprite: 'sheep' | 'slime' | 'fox'; x: number; y: number; h: number }> = [
+  { sprite: 'sheep', x: 132, y: 1766, h: 36 },
+  { sprite: 'sheep', x: 192, y: 1804, h: 36 },
+  { sprite: 'slime', x: 152, y: 1812, h: 26 },
+];

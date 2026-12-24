@@ -18,12 +18,11 @@ import {
   RelicWeaponId,
   WeatherType,
   WeaponType,
-  WorldNpc,
 } from './types';
 
 export const WORLD_MIN_X = -540;
 export const WORLD_WIDTH = 2160;
-export const WORLD_HEIGHT = 1240;
+export const WORLD_HEIGHT = 1900;
 export const MAX_COMBO_SLOTS = 10;
 export const MAX_CARD_LEVEL = 10;
 export const MAX_WEAPON_LEVEL = 5;
@@ -793,12 +792,6 @@ export const COTTAGE_UPGRADES = [
   { level: 2, name: 'Timber Lodge', cost: 160, plots: 8, bonus: '+28 Max HP · +2 farm plots' },
   { level: 3, name: 'Blossom Manor', cost: 340, plots: 10, bonus: '+56 Max HP · +4 farm plots' },
   { level: 4, name: 'Hearth Keep', cost: 620, plots: 12, bonus: '+84 Max HP · +6 farm plots' },
-];
-
-export const TOWN_NPCS: WorldNpc[] = [
-  { id: 'merchant', name: 'Mina', role: 'Town Market', x: 248, y: 230, color: '#D96B52', hair: '#4A2C2A' },
-  { id: 'blacksmith', name: 'Bram', role: 'Forge & Cards', x: 492, y: 224, color: '#4F6D7A', hair: '#2E3138' },
-  { id: 'farmer', name: 'Rowan', role: 'Farm Guild', x: 196, y: 530, color: '#6C8E53', hair: '#7A5438' },
 ];
 
 export function getFarmPlotPosition(index: number): { x: number; y: number } {

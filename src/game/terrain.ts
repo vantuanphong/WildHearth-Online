@@ -1,6 +1,7 @@
 import { getZoneLabel } from './i18n';
 import type { LanguageCode } from './types';
 import { getLoadedTile } from './assetLoader';
+import { HOUSES, LAKE, VILLAGE_FENCES_H, VILLAGE_FENCES_V } from './village';
 import { WORLD_HEIGHT, WORLD_MIN_X, WORLD_WIDTH } from './data';
 import { drawFenceSegmentH, drawFenceSegmentV, getCobbleTile, getGrassTile } from './sprites';
 
@@ -50,7 +51,7 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D, language: Langua
     }
   }
 
-  for (let i = 0; i < 48; i += 1) {
+  for (let i = 0; i < 74; i += 1) {
     const dx = (i * 173) % 780;
     const dy = (i * 257) % WORLD_HEIGHT;
     ctx.fillStyle = i % 2 === 0 ? 'rgba(218, 244, 128, 0.18)' : 'rgba(142, 216, 98, 0.14)';
@@ -227,7 +228,7 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D, language: Langua
   ctx.drawImage(oceanLayer, WORLD_MIN_X, 0);
 
   // Shells, starfish, pebbles & driftwood along the sunlit golden beach
-  for (let i = 0; i < 42; i += 1) {
+  for (let i = 0; i < 64; i += 1) {
     const sy = 55 + hash(i * 6.7 + 1) * (WORLD_HEIGHT - 110);
     if (sy > 314 && sy < 402) continue;
     const shore = getShorelineX(sy);
@@ -346,7 +347,7 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D, language: Langua
     ctx.drawImage(patchCanvas, Math.round(px - rx), Math.round(py - ry), Math.round(rx * 2), Math.round(ry * 2));
   }
 
-  for (let i = 0; i < 84; i += 1) {
+  for (let i = 0; i < 128; i += 1) {
     const ty = hash(i * 3.1) * WORLD_HEIGHT;
     const tx = getForestBorderX(ty) + (hash(i * 7.3) - 0.5) * 210;
     const r = 8 + hash(i * 11.7) * 14;
@@ -724,6 +725,19 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D, language: Langua
   drawSoftDirtPath(232, 574, 286, 224, 28);
   drawSoftDirtPath(500, 622, 102, 152, 24);
 
+  // Lakeside quarter: main street, side roads and the yards in front of the houses
+  drawSoftDirtPath(338, 780, 68, 250, 20);
+  drawSoftDirtPath(338, 1276, 68, 330, 20);
+  drawSoftDirtPath(536, 1126, 236, 60, 22);
+  drawSoftDirtPath(96, 1130, 112, 52, 22);
+  drawSoftDirtPath(214, 1548, 320, 44, 20);
+  for (const house of HOUSES) {
+    const inner = house.x < LAKE.x ? house.x - 30 : LAKE.x + 20;
+    const length = house.x < LAKE.x ? LAKE.x - 20 - inner : house.x + 30 - inner;
+    if (house.y < 1500) drawSoftDirtPath(inner, house.y + 2, length, 34, 15);
+    else drawSoftDirtPath(house.x - 36, house.y - 2, 72, 40, 16);
+  }
+
   // Stepping stones along the west beach road
   for (let sx = -126; sx <= 136; sx += 32) {
     const py = 350 + ((Math.abs(sx) * 7) % 16);
@@ -886,6 +900,45 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D, language: Langua
     ctx.fillRect(sx + 1, sy - 2, 2, 2);
   }
 
+  // 3b. Lakeside square, with a ring of earth left open for the old cherry tree
+  const paintCobbles = (x: number, y: number, w: number, h: number, r: number) => {
+    ctx.fillStyle = '#6B5844';
+    ctx.beginPath();
+    ctx.roundRect(x - 5, y - 5, w + 10, h + 10, r + 4);
+    ctx.fill();
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    ctx.clip();
+    for (let ty = y; ty < y + h; ty += cobbleStep) {
+      for (let tx = x; tx < x + w; tx += cobbleStep) ctx.drawImage(cobbleImg ?? cobbleFallback, tx, ty);
+    }
+    ctx.restore();
+    ctx.strokeStyle = '#EFE3CC';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    ctx.stroke();
+  };
+  paintCobbles(196, 1020, 352, 268, 40);
+  paintGatewayApron(346, 1008, 52, 24);
+  paintGatewayApron(346, 1276, 52, 24);
+  paintGatewayApron(184, 1132, 24, 48);
+  paintGatewayApron(536, 1130, 24, 52);
+  ctx.fillStyle = '#5F5142';
+  ctx.beginPath();
+  ctx.ellipse(372, 1180, 50, 30, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#6E9C48';
+  ctx.beginPath();
+  ctx.ellipse(372, 1180, 42, 24, 0, 0, Math.PI * 2);
+  ctx.fill();
+  for (let i = 0; i < 22; i += 1) {
+    const a = (i / 22) * Math.PI * 2;
+    ctx.fillStyle = i % 2 === 0 ? '#CFC2AC' : '#B3A58E';
+    ctx.fillRect(Math.round(372 + Math.cos(a) * 46 - 4), Math.round(1180 + Math.sin(a) * 27 - 3), 8, 6);
+  }
+
   // 4. Cobblestone spur leading to cottage doorway
   ctx.save();
   ctx.beginPath();
@@ -953,6 +1006,57 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D, language: Langua
   drawLily(pondX + 38, pondY - 16, false);
   drawLily(pondX + 22, pondY + 24, true);
 
+  // 5b. Village lake with a fishing dock on the north bank
+  const lakeRing = (grow: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i <= 72; i += 1) {
+      const a = (i / 72) * Math.PI * 2;
+      const wobble = 1 + Math.sin(a * 3 + 0.7) * 0.03 + Math.sin(a * 5) * 0.018;
+      ctx.lineTo(LAKE.x + Math.cos(a) * (LAKE.rx + grow) * wobble, LAKE.y + Math.sin(a) * (LAKE.ry + grow) * wobble);
+    }
+    ctx.fill();
+  };
+  lakeRing(20, '#4E7D42');
+  lakeRing(11, '#BFA070');
+  lakeRing(2, '#2A5C7F');
+  lakeRing(-7, '#4EA6D8');
+  ctx.fillStyle = '#85D4F7';
+  ctx.beginPath();
+  ctx.ellipse(LAKE.x - 40, LAKE.y - 18, 52, 20, -0.15, 0, Math.PI * 2);
+  ctx.fill();
+  drawLily(LAKE.x - 82, LAKE.y + 22, true);
+  drawLily(LAKE.x - 60, LAKE.y + 38);
+  drawLily(LAKE.x + 84, LAKE.y - 8);
+  drawLily(LAKE.x + 66, LAKE.y + 34, true);
+  // Reeds along the bank
+  for (let i = 0; i < 26; i += 1) {
+    const a = 0.25 + (i / 26) * Math.PI * 1.02;
+    const rx = Math.round(LAKE.x + Math.cos(a) * (LAKE.rx + 8 + hash(i) * 8));
+    const ry = Math.round(LAKE.y + Math.sin(a) * (LAKE.ry + 8 + hash(i + 40) * 8));
+    const tall = 8 + Math.round(hash(i * 2.3) * 8);
+    ctx.fillStyle = '#3E7A3A';
+    ctx.fillRect(rx, ry - tall, 2, tall);
+    ctx.fillStyle = '#6FAE4E';
+    ctx.fillRect(rx + 3, ry - tall + 4, 2, tall - 4);
+    if (i % 3 === 0) {
+      ctx.fillStyle = '#7A4A26';
+      ctx.fillRect(rx - 1, ry - tall - 5, 4, 6);
+    }
+  }
+  const dockTop = LAKE.y - LAKE.ry - 18;
+  ctx.fillStyle = '#2A1A12';
+  ctx.fillRect(LAKE.x - 30, dockTop, 60, 74);
+  for (let by = dockTop + 2; by < dockTop + 70; by += 8) {
+    ctx.fillStyle = (by - dockTop) % 16 === 2 ? '#B57B48' : '#966135';
+    ctx.fillRect(LAKE.x - 27, by, 54, 6);
+    ctx.fillStyle = '#D19963';
+    ctx.fillRect(LAKE.x - 27, by, 54, 1.5);
+  }
+  ctx.fillStyle = '#5E381E';
+  ctx.fillRect(LAKE.x - 30, dockTop + 18, 6, 56);
+  ctx.fillRect(LAKE.x + 24, dockTop + 18, 6, 56);
+
   ctx.fillStyle = 'rgba(20, 32, 42, 0.35)';
   ctx.fillRect(pondX - 28, pondY - 58, 60, 48);
   ctx.fillStyle = '#2A1A12';
@@ -972,7 +1076,10 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D, language: Langua
   drawFenceSegmentH(ctx, 514, 594, 194, 40);
   drawFenceSegmentH(ctx, 238, 336, 576, 35);
   drawFenceSegmentH(ctx, 408, 520, 576, 38);
-  drawFenceSegmentH(ctx, 238, 520, 798, 36);
+  drawFenceSegmentH(ctx, 238, 336, 798, 36);
+  drawFenceSegmentH(ctx, 408, 520, 798, 36);
+  for (const [x1, x2, y] of VILLAGE_FENCES_H) drawFenceSegmentH(ctx, x1, x2, y, 36);
+  for (const [x, y1, y2] of VILLAGE_FENCES_V) drawFenceSegmentV(ctx, x, y1, y2, 46);
   drawFenceSegmentV(ctx, 238, 576, 798, 42);
   drawFenceSegmentV(ctx, 656, 152, 294, 46);
   drawFenceSegmentV(ctx, 656, 412, 876, 46);
@@ -1007,6 +1114,8 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D, language: Langua
   drawSign(82, 310, `← ${getZoneLabel('beach', language)}`);
   drawSign(625, 310, `→ ${getZoneLabel('forest', language)}`);
   drawSign(426, 524, `↓ ${getZoneLabel('farm', language)}`);
+  drawSign(282, 850, `↓ ${getZoneLabel('lakeside', language)}`);
+  drawSign(712, 1100, `→ ${getZoneLabel('forest', language)}`);
   drawSign(1496, 312, `→ ${getZoneLabel('cavern', language)}`);
   drawSign(1348, 845, `↓ ${getZoneLabel('frost_cavern', language)}`);
 }

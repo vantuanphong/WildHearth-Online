@@ -15,7 +15,6 @@ import {
   PET_EVOLVED_META,
   PET_EVOLUTION_REQUIREMENTS,
   RELIC_WEAPONS,
-  TOWN_NPCS,
   WEATHER_META,
   WEAPON_META,
   WORLD_HEIGHT,
@@ -40,7 +39,9 @@ import {
   isPassiveCardAction,
 } from './data';
 import { localize } from './content';
-import { getNpcRoleLabel, getQuestTitle, getWeaponLabel, getWeatherLabel, t } from './i18n';
+import { HOUSES, LAKE, NpcService, TOWN_NPCS, VILLAGE_FENCES_H, VILLAGE_FENCES_V, VILLAGE_PROPS, VILLAGE_STALLS, WorldNpc } from './village';
+import { getHouseImage, getNpcImage, getStallImage, getVillageItems } from './villageScene';
+import { getQuestTitle, getWeaponLabel, getWeatherLabel, t } from './i18n';
 import { SLAM_IMPACT_DELAY, drawVfx, isVfxKind, prewarmVfx, vfxDuration } from './vfx';
 import { getMinimapRect, isTouchLayout } from './layout';
 import { drawWorldMinimap } from './minimap';
@@ -62,7 +63,6 @@ import {
   getHeroSprite,
   getLanternHalo,
   getMonsterSprite,
-  getNpcSprite,
 } from './sprites';
 import { writeSave } from './storage';
 import { getShorelineX, paintWorldGround } from './terrain';
@@ -97,6 +97,16 @@ import { NightLightSource, drawWeatherAndLightingOverlay } from './weather';
 const GROUND_SQUASH = 0.75;
 
 /** Open cobbles beside the fountain, clear of the benches and lamps. */
+/** A villager as they are right now: where they stand and where their walk is taking them. */
+interface Villager extends WorldNpc {
+  stop: number;
+  rest: number;
+  walking: boolean;
+  facingLeft: boolean;
+}
+
+const NPC_REACH = 76;
+
 const TOWN_SPAWN = { x: 418, y: 412 };
 
 const treeHeight = (kind: (typeof TREES)[number]['kind']) =>
@@ -105,7 +115,7 @@ const treeHeight = (kind: (typeof TREES)[number]['kind']) =>
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: LiveHudSnapshot) => void;
   onSaveChange: (save: PlayerSave) => void;
-  onOpenModal: (modal: 'deck' | 'pets' | 'shop' | 'blacksmith' | 'farm' | 'quests' | 'map') => void;
+  onOpenModal: (modal: NpcService) => void;
 }
 
 export class WildHearthEngine {
@@ -223,6 +233,7 @@ export class WildHearthEngine {
   private heroIdleTime = 0;
   private petEmote: null | { glyph: string; color: string; life: number; maxLife: number } = null;
   private petEmoteCooldown = 2.0;
+  private npcs: Villager[] = TOWN_NPCS.map((npc, i) => ({ ...npc, stop: 0, rest: 1 + (i % 4), walking: false, facingLeft: false }));
   private npcSpeech: Record<string, { text: string; timer: number }> = {};
   private npcSpeechCooldown = 2.6;
   private lastBobSign = 0;
@@ -333,9 +344,10 @@ export class WildHearthEngine {
 
     // Deterministic cozy wildflowers (with springy sway when brushed past)
     const flowerPalette = ['#FFE066', '#FF9EC6', '#FFFFFF', '#A3E4D7', '#C5B4E3'];
-    for (let i = 0; i < 65; i += 1) {
-      const fx = 660 + ((i * 197) % 830);
-      const fy = 80 + ((i * 313) % 820);
+    for (let i = 0; i < 110; i += 1) {
+      const fy = 80 + ((i * 313) % 1760);
+      // South of the frost cave's rim the woods are narrower
+      const fx = 670 + ((i * 197) % (fy < 860 ? 820 : 420));
       this.flowers.push({ x: fx, y: fy, color: flowerPalette[i % flowerPalette.length], sway: 0 });
     }
     // Add extra meadow wildflowers around town plaza & farm edges for lively butterflies
@@ -352,6 +364,7 @@ export class WildHearthEngine {
     const bAnchors: Array<[number, number]> = [
       [180, 260], [560, 290], [285, 515], [460, 510], [340, 660],
       [480, 740], [135, 760], [740, 530], [880, 590], [1040, 380],
+      [330, 1150], [430, 1190], [150, 1500], [250, 1780], [500, 1620],
     ];
     bAnchors.forEach(([bx, by], i) => {
       this.butterflies.push({
@@ -365,6 +378,7 @@ export class WildHearthEngine {
     // Cute pecking village sparrows that startle and flutter away when approached
     const birdSpots: Array<[number, number]> = [
       [330, 305], [435, 395], [225, 420], [520, 445], [372, 540], [635, 355],
+      [260, 1200], [480, 1250], [350, 1420], [470, 1540],
     ];
     birdSpots.forEach(([bx, by], i) => {
       this.birds.push({
@@ -974,13 +988,10 @@ export class WildHearthEngine {
       this.pushHud();
       return;
     }
-    for (const npc of TOWN_NPCS) {
-      if (Math.hypot(npc.x - this.px, npc.y - this.py) < 76) {
-        if (npc.id === 'merchant') this.callbacks.onOpenModal('shop');
-        else if (npc.id === 'blacksmith') this.callbacks.onOpenModal('deck');
-        else this.callbacks.onOpenModal('farm');
-        return;
-      }
+    const npc = this.getNearestNpc();
+    if (npc) {
+      this.talkTo(npc);
+      return;
     }
     const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
     let bestPlotIdx = -1;
@@ -1002,10 +1013,70 @@ export class WildHearthEngine {
       return;
     }
     if (Math.hypot(136 - this.px, 720 - this.py) < 105) {
-      this.callbacks.onOpenModal('shop');
+      this.callbacks.onOpenModal('home');
       return;
     }
     this.showToast(this.tr('Nothing to do here', 'Ở đây không có gì để làm'), 'info');
+  }
+
+  private getNearestNpc(): Villager | null {
+    let nearest: Villager | null = null;
+    let best = NPC_REACH;
+    for (const npc of this.npcs) {
+      const distance = Math.hypot(npc.x - this.px, npc.y - this.py);
+      if (distance >= NPC_REACH) continue;
+      // A child running past should not get between the hero and a shopkeeper
+      const d = npc.service ? distance - NPC_REACH : distance;
+      if (d < best) {
+        best = d;
+        nearest = npc;
+      }
+    }
+    return nearest;
+  }
+
+  private say(npc: Villager) {
+    const [en, vi] = npc.lines[Math.floor(Math.random() * npc.lines.length)];
+    this.npcSpeech[npc.id] = { text: this.tr(en, vi), timer: 3.8 };
+  }
+
+  private talkTo(npc: Villager) {
+    if (npc.service) {
+      this.callbacks.onOpenModal(npc.service);
+      return;
+    }
+    this.say(npc);
+    sfx.pickup();
+  }
+
+  private updateNpcs(dt: number) {
+    for (const npc of this.npcs) {
+      if (!npc.route) continue;
+      const nearHero = Math.hypot(npc.x - this.px, npc.y - this.py) < 58;
+      npc.walking = false;
+      if (nearHero) continue;
+      if (npc.rest > 0) {
+        npc.rest -= dt;
+        continue;
+      }
+      const [tx, ty] = npc.route[npc.stop];
+      const dx = tx - npc.x;
+      const dy = ty - npc.y;
+      const left = Math.hypot(dx, dy);
+      const step = (npc.speed ?? 30) * dt;
+      if (left <= step) {
+        npc.x = tx;
+        npc.y = ty;
+        npc.stop = (npc.stop + 1) % npc.route.length;
+        // Mostly keep going, sometimes stop to look around
+        npc.rest = Math.random() < 0.4 ? 1.5 + Math.random() * 3 : 0;
+        continue;
+      }
+      npc.x += (dx / left) * step;
+      npc.y += (dy / left) * step;
+      npc.walking = true;
+      if (Math.abs(dx) > 2) npc.facingLeft = dx < 0;
+    }
   }
 
   public sleepUntilMorning() {
@@ -1047,8 +1118,12 @@ export class WildHearthEngine {
     return this.px <= -185 && this.px >= -295 && this.py >= 325 && this.py <= 390;
   }
 
+  private isOnLakeDock(): boolean {
+    return Math.abs(this.px - LAKE.x) < 40 && this.py > LAKE.y - LAKE.ry - 26 && this.py < LAKE.y - LAKE.ry + 60;
+  }
+
   private isNearPondBridge(): boolean {
-    return Math.hypot(this.px - 810, this.py - 518) < 62 || this.isNearFrostSpringBridge() || this.isNearBeachPier();
+    return Math.hypot(this.px - 810, this.py - 518) < 62 || this.isOnLakeDock() || this.isNearFrostSpringBridge() || this.isNearBeachPier();
   }
 
   private completeFishingCatch() {
@@ -1194,6 +1269,9 @@ export class WildHearthEngine {
     } else if (zone === 'farm') {
       this.px = 370;
       this.py = 595;
+    } else if (zone === 'lakeside') {
+      this.px = 372;
+      this.py = 1050;
     } else if (zone === 'cavern') {
       this.px = 1630;
       this.py = 365;
@@ -1289,6 +1367,7 @@ export class WildHearthEngine {
     if (this.px >= 1120 && this.py >= 865) return 'frost_cavern';
     if (this.px >= 1560) return 'cavern';
     if (this.px >= 660) return 'forest';
+    if (this.py >= 825) return 'lakeside';
     if (this.py >= 520) return 'farm';
     return 'town';
   }
@@ -1386,7 +1465,7 @@ export class WildHearthEngine {
     }
     const { x: worldX, y: worldY } = this.screenToWorld(this.mouseX, this.mouseY);
     let nextHover: typeof this.hoveredTarget = null;
-    for (const npc of TOWN_NPCS) {
+    for (const npc of this.npcs) {
       if (Math.hypot(npc.x - worldX, npc.y - worldY) < 34 && Math.hypot(npc.x - this.px, npc.y - this.py) < 140) {
         nextHover = { kind: 'npc', x: npc.x, y: npc.y + 13, rx: 19, ry: 8 };
         break;
@@ -1426,11 +1505,9 @@ export class WildHearthEngine {
     if (e.button === 0) {
       // Allow clicking directly on nearby NPCs, noticeboard, cottage door, or farm plots!
       const { x: worldX, y: worldY } = this.screenToWorld(this.mouseX, this.mouseY);
-      for (const npc of TOWN_NPCS) {
+      for (const npc of this.npcs) {
         if (Math.hypot(npc.x - worldX, npc.y - worldY) < 34 && Math.hypot(npc.x - this.px, npc.y - this.py) < 140) {
-          if (npc.id === 'merchant') this.callbacks.onOpenModal('shop');
-          else if (npc.id === 'blacksmith') this.callbacks.onOpenModal('deck');
-          else this.callbacks.onOpenModal('farm');
+          this.talkTo(npc);
           return;
         }
       }
@@ -1439,9 +1516,9 @@ export class WildHearthEngine {
         this.callbacks.onOpenModal('quests');
         return;
       }
-      // Click directly on Cottage Door to open Village Hub
+      // The hero's own front door
       if (Math.abs(worldX - 136) < 62 && Math.abs(worldY - 686) < 52 && Math.hypot(136 - this.px, 720 - this.py) < 145) {
-        this.callbacks.onOpenModal('shop');
+        this.callbacks.onOpenModal('home');
         return;
       }
       const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
@@ -3472,30 +3549,41 @@ export class WildHearthEngine {
     pushRect(514, 188, 594, 200);
     pushRect(238, 570, 336, 582);
     pushRect(408, 570, 520, 582);
-    pushRect(238, 792, 520, 804);
+    pushRect(238, 792, 336, 804);
+    pushRect(408, 792, 520, 804);
+    for (const h of HOUSES) pushRect(h.x - h.w * 0.44, h.y - 62, h.x + h.w * 0.44, h.y - 4);
+    for (const stall of VILLAGE_STALLS) pushRect(stall.x - 50, stall.y - 24, stall.x + 50, stall.y + 4);
+    for (const [x1, x2, y] of VILLAGE_FENCES_H) pushRect(x1, y - 6, x2, y + 6);
+    for (const [x, y1, y2] of VILLAGE_FENCES_V) pushRect(x - 6, y1, x + 6, y2);
     pushRect(232, 576, 244, 798);
     pushRect(650, 152, 662, 294);
     pushRect(650, 412, 662, 876);
 
-    // Pond ellipse collider (allow smooth walking right across the wooden footbridge!)
-    const onBridge = rx >= 780 && rx <= 840 && ry >= 492 && ry <= 546;
-    if (!onBridge) {
-      const pondX = 810;
-      const pondY = 560;
-      const erx = 78 + radius;
-      const ery = 48 + radius;
-      const nx = (rx - pondX) / erx;
-      const ny = (ry - pondY) / ery;
+    // Ponds: solid water, except where a dock crosses the bank
+    const pushWater = (cx: number, cy: number, halfW: number, halfH: number, onDock: boolean) => {
+      if (onDock) return;
+      const erx = halfW + radius;
+      const ery = halfH + radius;
+      const nx = (rx - cx) / erx;
+      const ny = (ry - cy) / ery;
       const n2 = nx * nx + ny * ny;
-      if (n2 < 1) {
-        if (n2 < 0.0001) {
-          ry = pondY - ery;
-        } else {
-          const inv = 1 / Math.sqrt(n2);
-          rx = pondX + nx * inv * erx;
-          ry = pondY + ny * inv * ery;
-        }
+      if (n2 >= 1) return;
+      if (n2 < 0.0001) {
+        ry = cy - ery;
+        return;
       }
+      const inv = 1 / Math.sqrt(n2);
+      rx = cx + nx * inv * erx;
+      ry = cy + ny * inv * ery;
+    };
+    pushWater(810, 560, 78, 48, rx >= 780 && rx <= 840 && ry >= 492 && ry <= 546);
+    const dockEnd = LAKE.y - LAKE.ry + 48;
+    if (ry > LAKE.y - LAKE.ry - 6 && ry < dockEnd + 14 && Math.abs(rx - LAKE.x) < 32) {
+      // Stay on the planks once past the bank
+      rx = Math.max(LAKE.x - 20, Math.min(LAKE.x + 20, rx));
+      ry = Math.min(ry, dockEnd);
+    } else {
+      pushWater(LAKE.x, LAKE.y, LAKE.rx - 6, LAKE.ry - 6, false);
     }
 
     // Beach shoreline barrier (allow walking right out onto the wooden ocean pier!)
@@ -4059,6 +4147,7 @@ export class WildHearthEngine {
     const nearWater =
       this.px < 0 ||
       Math.hypot(this.px - 810, this.py - 560) < 250 ||
+      Math.hypot(this.px - LAKE.x, this.py - LAKE.y) < 260 ||
       Math.hypot(this.px - 372, this.py - 368) < 160;
     sfx.updateAmbience(this.getEveningGlow(), nearWater, this.save.weather);
 
@@ -4928,13 +5017,10 @@ export class WildHearthEngine {
     );
 
     let hint: string | null = null;
-    for (const npc of TOWN_NPCS) {
-      if (Math.hypot(npc.x - this.px, npc.y - this.py) < 76) {
-        hint = this.tr(`${npc.name}, ${npc.role}`, `${npc.name}, ${getNpcRoleLabel(npc.id)}`);
-        break;
-      }
-    }
-    if (!hint) {
+    const npc = this.getNearestNpc();
+    if (npc) {
+      hint = `${npc.name}, ${this.tr(npc.role[0], npc.role[1])}`;
+    } else {
       const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
       for (let i = 0; i < unlockedPlots; i += 1) {
         const pos = getFarmPlotPosition(i);
@@ -5385,6 +5471,14 @@ export class WildHearthEngine {
     }
 
     // Tiny animated pond sparkles & dynamic skill water ripples when visible
+    if (isVisible(LAKE.x, LAKE.y)) {
+      // Same carp and glints as the forest pond, spread over the wider water
+      ctx.save();
+      ctx.translate(LAKE.x - 810 * 1.4, LAKE.y - 560 * 1.4 + 12);
+      ctx.scale(1.4, 1.4);
+      this.drawPondSparkles(ctx);
+      ctx.restore();
+    }
     if (isVisible(810, 560)) {
       this.drawPondSparkles(ctx);
       for (const rip of this.waterRipples) {
@@ -5494,7 +5588,7 @@ export class WildHearthEngine {
       });
     }
 
-    const stallSprite = getLoadedSprite('stall');
+    const stallSprite = getStallImage();
     const greenhouseSprite = getLoadedSprite('greenhouse');
     const wellSprite = getLoadedSprite('well');
     // Cozy front-facing market stalls grounded flat behind town NPCs
@@ -5910,6 +6004,24 @@ export class WildHearthEngine {
       { x: 318, y: 500, draw: () => drawPot(318, 500, '#FF9EC6') },
       { x: 426, y: 500, draw: () => drawPot(426, 500, '#FFE07D') },
     ];
+    for (const p of VILLAGE_PROPS) {
+      const draw =
+        p.kind === 'bench'
+          ? () => drawBench(p.x, p.y)
+          : p.kind === 'pot'
+            ? () => drawPot(p.x, p.y, '#FF9EC6')
+            : () => drawCrateOrBarrel(p.x, p.y, p.kind as 'apples' | 'greens' | 'barrel');
+      props.push({ x: p.x, y: p.y, draw });
+    }
+    renderList.push(
+      ...getVillageItems(ctx, {
+        elapsed: this.elapsed,
+        evening,
+        sunShift: (this.save.timeOfDay - 0.38) * 10,
+        hero: { x: this.px, y: this.py },
+        isVisible,
+      })
+    );
     for (const p of props) {
       if (isVisible(p.x, p.y)) renderList.push({ y: p.y, draw: p.draw });
     }
@@ -6059,84 +6171,56 @@ export class WildHearthEngine {
       });
     }
 
-    for (const npc of TOWN_NPCS) {
+    for (const npc of this.npcs) {
       if (!isVisible(npc.x, npc.y)) continue;
+      const x = Math.round(npc.x);
+      const y = Math.round(npc.y);
+      const height = npc.height ?? 50;
       renderList.push({
-        y: npc.y,
+        y,
         draw: () => {
-          const distHero = Math.hypot(this.px - npc.x, this.py - npc.y);
-          const lookLeft = distHero < 145 && this.px < npc.x - 6;
-          const bob = Math.sin(this.elapsed * 2.5 + npc.x) * 1.2;
-          ctx.fillStyle = 'rgba(24, 20, 12, 0.22)';
+          const near = Math.hypot(this.px - npc.x, this.py - npc.y) < 145;
+          const lookLeft = npc.walking ? npc.facingLeft : near ? this.px < npc.x - 6 : npc.facingLeft;
+          ctx.fillStyle = 'rgba(20, 16, 10, 0.32)';
           ctx.beginPath();
-          ctx.ellipse(npc.x + (this.save.timeOfDay - 0.38) * 9, npc.y + 13, 14, 5.5, 0, 0, Math.PI * 2);
+          ctx.ellipse(x, y + 13, height * 0.23, 4.5, 0, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = 'rgba(16, 12, 8, 0.36)';
-          ctx.beginPath();
-          ctx.ellipse(npc.x, npc.y + 13, 10, 3.8, 0, 0, Math.PI * 2);
-          ctx.fill();
-          let labelTop = npc.y - 38;
-          const npcSprite = getLoadedSprite(npc.id);
-          if (npcSprite) {
-            const targetH = 50;
-            const dw = Math.round((npcSprite.width / npcSprite.height) * targetH);
-            const breath = 1 + Math.sin(this.elapsed * 2.8 + npc.x) * 0.018;
+          const sprite = getNpcImage(npc);
+          if (sprite) {
+            const width = Math.round((sprite.width / sprite.height) * height);
+            const stride = this.elapsed * (npc.speed ?? 30) * 0.24;
+            const breath = npc.walking ? 1 : 1 + Math.sin(this.elapsed * 2.8 + npc.y) * 0.015;
             ctx.save();
-            ctx.translate(Math.round(npc.x), Math.round(npc.y + 14));
+            ctx.translate(x, y + 14 - (npc.walking ? Math.round(Math.abs(Math.sin(stride)) * 3) : 0));
+            if (npc.walking) ctx.rotate(Math.sin(stride) * 0.05);
             if (lookLeft) ctx.scale(-1, 1);
-            ctx.scale(2 - breath, breath);
-            ctx.drawImage(npcSprite, Math.round(-dw / 2), Math.round(-targetH + bob * 0.3), dw, targetH);
+            ctx.scale(1, breath);
+            ctx.drawImage(sprite, Math.round(-width / 2), -height, width, height);
             ctx.restore();
-            labelTop = npc.y - targetH - 4;
-          } else {
-            const sp = getNpcSprite(npc.color, npc.hair, 2);
-            ctx.drawImage(sp, Math.round(npc.x - 16), Math.round(npc.y - 20 + bob));
           }
-          // Sleek rounded brass-trimmed nameplate
-          ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
-          ctx.textAlign = 'center';
-          const ntw = Math.max(54, ctx.measureText(npc.name).width + 14);
-          ctx.fillStyle = distHero < 120 ? 'rgba(42, 23, 12, 0.94)' : 'rgba(42, 23, 12, 0.72)';
-          ctx.beginPath();
-          ctx.roundRect(npc.x - ntw / 2, labelTop, ntw, 15, 5);
-          ctx.fill();
-          ctx.strokeStyle = distHero < 120 ? '#E5B44C' : 'rgba(229, 180, 76, 0.5)';
-          ctx.lineWidth = 1.2;
-          ctx.stroke();
-          ctx.fillStyle = '#FFF3CE';
-          ctx.fillText(npc.name, npc.x, labelTop + 10.5);
 
-          // Cozy warm parchment speech bubble floating softly above speaking NPC
           const speech = this.npcSpeech[npc.id];
-          if (speech && speech.timer > 0) {
-            const fade = Math.min(1, speech.timer / 0.45);
-            ctx.save();
-            ctx.globalAlpha = fade;
-            ctx.font = '600 9.5px "Plus Jakarta Sans", sans-serif';
-            const tw = Math.min(176, Math.max(84, ctx.measureText(speech.text).width + 16));
-            const bh = 20;
-            const bx = npc.x - tw / 2;
-            const by = labelTop - bh - 7 - Math.sin(this.elapsed * 3) * 1.2;
+          if (!speech && !near) return;
+          const text = speech ? speech.text : npc.name;
+          ctx.save();
+          ctx.globalAlpha = speech ? Math.min(1, speech.timer / 0.3) : 1;
+          ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
+          ctx.textAlign = 'center';
+          const w = Math.ceil(ctx.measureText(text).width) + 14;
+          const top = y + 14 - height - 22;
+          ctx.fillStyle = '#2A170C';
+          ctx.fillRect(x - Math.round(w / 2) - 2, top - 2, w + 4, 20);
+          ctx.fillStyle = speech ? '#FFF6E0' : '#6B4123';
+          ctx.fillRect(x - Math.round(w / 2), top, w, 16);
+          if (speech) {
             ctx.fillStyle = '#2A170C';
-            ctx.beginPath();
-            ctx.roundRect(bx - 1.5, by - 1.5, tw + 3, bh + 3, 6);
-            ctx.fill();
-            ctx.fillStyle = '#FFF6DE';
-            ctx.beginPath();
-            ctx.roundRect(bx, by, tw, bh, 5);
-            ctx.fill();
-            // Tiny speech tail
-            ctx.beginPath();
-            ctx.moveTo(npc.x - 4, by + bh);
-            ctx.lineTo(npc.x + 4, by + bh);
-            ctx.lineTo(npc.x, by + bh + 5);
-            ctx.closePath();
-            ctx.fill();
-            ctx.fillStyle = '#3B2311';
-            ctx.textAlign = 'center';
-            ctx.fillText(speech.text, npc.x, by + 13);
-            ctx.restore();
+            ctx.fillRect(x - 4, top + 18, 8, 3);
+            ctx.fillStyle = '#FFF6E0';
+            ctx.fillRect(x - 2, top + 15, 4, 4);
           }
+          ctx.fillStyle = speech ? '#2A170C' : '#FFF1D0';
+          ctx.fillText(text, x, top + 11.5);
+          ctx.restore();
         },
       });
     }
@@ -6357,6 +6441,7 @@ export class WildHearthEngine {
         pushLightSrc(l.x, l.y - 12, 118, '#FFC970', 0.95);
       }
       pushLightSrc(136, 700, 145, '#FFAE52', 1.0); // Cottage hearth glow
+      for (const h of HOUSES) pushLightSrc(h.x, h.y - 24, 128, '#FFAE52', 0.9);
       for (const cr of CAVERN_CRYSTALS) {
         pushLightSrc(cr.x, cr.y - cr.h * 0.4, 98, cr.color, 0.72);
       }
@@ -6426,6 +6511,7 @@ export class WildHearthEngine {
     drawWorldMinimap(ctx, {
       rect: getMinimapRect(vw, this.touchLayout),
       ground: this.minimapGround,
+      npcs: this.npcs,
       px: this.px,
       py: this.py,
       camX: this.camX,
@@ -6447,18 +6533,20 @@ export class WildHearthEngine {
     ctx.drawImage(this.groundCanvas, 0, 0, target.width, target.height);
     ctx.setTransform(scale, 0, 0, scale, -WORLD_MIN_X * scale, 0);
 
-    const props: Array<{ key: Parameters<typeof getLoadedSprite>[0]; x: number; y: number; h: number }> = [
+    const props: Array<{ key?: Parameters<typeof getLoadedSprite>[0]; image?: HTMLCanvasElement | null; x: number; y: number; h: number }> = [
       ...TREES.map((tree) => ({ key: `${tree.kind}Tree` as const, x: tree.x, y: tree.y, h: treeHeight(tree.kind) })),
       ...PALM_TREES.map((palm) => ({ key: 'palmTree' as const, x: palm.x, y: palm.y, h: 142 * palm.scale })),
       { key: 'fountain', x: 372, y: 380, h: 100 },
       { key: 'cottage', x: 136, y: 706, h: 190 },
-      { key: 'stall', x: 248, y: 206, h: 110 },
-      { key: 'stall', x: 492, y: 202, h: 110 },
+      { image: getStallImage(), x: 248, y: 206, h: 110 },
+      { image: getStallImage(), x: 492, y: 202, h: 110 },
       { key: 'greenhouse', x: 572, y: 656, h: 150 },
+      ...HOUSES.map((h) => ({ image: getHouseImage(h.roof), x: h.x, y: h.y, h: h.w * 0.9 })),
+      ...VILLAGE_STALLS.map((stall) => ({ image: getStallImage(stall.awning), x: stall.x, y: stall.y, h: 100 })),
     ];
     props.sort((a, b) => a.y - b.y);
     for (const prop of props) {
-      const sprite = getLoadedSprite(prop.key);
+      const sprite = prop.key ? getLoadedSprite(prop.key) : prop.image;
       if (!sprite) continue;
       const width = (sprite.width / sprite.height) * prop.h;
       ctx.drawImage(sprite, prop.x - width / 2, prop.y + 10 - prop.h, width, prop.h);
@@ -6544,50 +6632,18 @@ export class WildHearthEngine {
       }
     }
 
-    // NPC friendly time-of-day chatter bubbles
+    this.updateNpcs(dt);
+    // Someone within earshot says something now and then
     for (const key of Object.keys(this.npcSpeech)) {
       this.npcSpeech[key].timer -= dt;
       if (this.npcSpeech[key].timer <= 0) delete this.npcSpeech[key];
     }
     this.npcSpeechCooldown -= dt;
     if (this.npcSpeechCooldown <= 0) {
-      const tod = this.save.timeOfDay;
-      const nearby = TOWN_NPCS.find((n) => Math.hypot(n.x - this.px, n.y - this.py) < 165);
-      const speaker = nearby ?? TOWN_NPCS[Math.floor(Math.random() * TOWN_NPCS.length)];
-      const period = tod < 0.44 ? 'morning' : tod < 0.64 ? 'afternoon' : 'evening';
-      const lines: Record<string, Record<string, string[]>> = {
-        merchant: {
-          morning: ['Sweet morning sunshine!', 'Fresh apples right off the cart!'],
-          afternoon: ['Take a breather with some tea!', 'Market square is lively today!'],
-          evening: ['Lanterns are lit — feels so cozy!', 'Getting late, take care out there!'],
-        },
-        blacksmith: {
-          morning: ['Early hours are best for forging!', 'A fine blade needs a steady hand!'],
-          afternoon: ['Ready to upgrade your combo deck?', 'Forge fire burns bright this afternoon!'],
-          evening: ['Steel stays warm even at night...', 'Stop by to forge before you rest!'],
-        },
-        farmer: {
-          morning: ['Morning dew keeps the crops happy!', 'Soil is soft — great day to plant!'],
-          afternoon: ['Afternoon already — remember to water!', 'The garden is looking lush today!'],
-          evening: ['Even the sprouts rest at night.', 'Watching the fireflies is so peaceful.'],
-        },
-      };
-      const pool = lines[speaker.id]?.[period] ?? ['Hope you have a wonderful day!'];
-      const weatherLines: Partial<Record<WeatherType, string>> = {
-        rain: 'Gentle rain helps the crops grow fast!',
-        snow: 'Snow is falling — stay warm out there!',
-        fog: 'Thick fog today, watch out in the woods!',
-      };
-      const wLine = weatherLines[this.save.weather];
-      const text =
-        wLine && Math.random() < 0.45
-          ? wLine
-          : pool[Math.floor(Math.random() * pool.length)];
-      this.npcSpeech[speaker.id] = {
-        text,
-        timer: 3.8,
-      };
-      this.npcSpeechCooldown = nearby ? 6.5 : 8.5;
+      const audience = this.npcs.filter((n) => Math.hypot(n.x - this.px, n.y - this.py) < 220);
+      const speaker = audience[Math.floor(Math.random() * audience.length)];
+      if (speaker) this.say(speaker);
+      this.npcSpeechCooldown = 5 + Math.random() * 3;
     }
   }
 
