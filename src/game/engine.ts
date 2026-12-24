@@ -91,7 +91,12 @@ import {
   WorldDrop,
   ZoneId,
 } from './types';
-import { NightLightSource, drawWeatherAndLightingOverlay } from './weather';
+import { CAVE_X, LAVA_POOLS, eachCaveBlock, escapeRock, getCave, getShelter } from './caves';
+import { Caster, drawGroundCover, drawSnowCap, drawSunShadows } from './groundCover';
+import { Light, drawLighting, getDarkness, getSkyColor, getSun } from './lighting';
+import { hash2 } from './noise';
+import { SCENERY, drawFlame, drawProp, getCrystalImage, getPropImage } from './scenery';
+import { drawCloudShadows, drawWeather } from './weather';
 
 /** Ground areas are seen at an angle: their height on screen relative to their width. */
 const GROUND_SQUASH = 0.75;
@@ -142,6 +147,8 @@ export class WildHearthEngine {
   // Offscreen cached layers for zero-lag 60 FPS rendering
   private groundCanvas: HTMLCanvasElement | null = null;
   private bakedTileRev = -1;
+  private seenTileRev = -1;
+  private tilesSettleAt = 0;
   private minimapGround: HTMLCanvasElement | null = null;
   private touchLayout = false;
   private vignetteCanvas: HTMLCanvasElement | null = null;
@@ -260,6 +267,9 @@ export class WildHearthEngine {
   private weatherShiftTimer = 58;
   private prevWeather: WeatherType = 'sunny';
   private weatherBlend = 1;
+  /** How wet and how snowed-in the ground is, 0 to 1. Both lag behind the sky. */
+  private wetness = 0;
+  private snowCover = 0;
   private weatherRippleTimer = 0;
   private nightSpawnTimer = 8;
   private auraTickTimer = 0;
@@ -530,6 +540,8 @@ export class WildHearthEngine {
     this.weatherShiftTimer = 58;
     this.prevWeather = this.save.weather;
     this.weatherBlend = 1;
+    this.wetness = this.save.weather === 'rain' ? 1 : 0;
+    this.snowCover = this.save.weather === 'snow' ? 1 : 0;
     this.nightSpawnTimer = 8;
     this.auraTickTimer = 0;
     this.fishingState = 'idle';
@@ -3531,9 +3543,9 @@ export class WildHearthEngine {
     for (const c of FROST_CRYSTALS) {
       pushCircle(c.x, c.y + 4, 14);
     }
-    // Cavern archway pillars (open passage between y=318 and y=418)
-    pushRect(1542, 232, 1574, 314);
-    pushRect(1542, 420, 1574, 510);
+    for (const prop of SCENERY) {
+      if (prop.solid) pushCircle(prop.x, prop.y - 2, prop.solid);
+    }
 
     // Building AABBs (cottage scales with level, stalls, greenhouse)
     const cottageScale = 1 + (this.save.cottageLevel - 1) * 0.065;
@@ -3594,6 +3606,10 @@ export class WildHearthEngine {
       const shoreLimit = getShorelineX(ry) + 14 + radius;
       if (rx < shoreLimit) rx = shoreLimit;
     }
+    const freed = escapeRock(rx, ry);
+    rx = freed.x;
+    ry = freed.y;
+    eachCaveBlock(rx, ry, radius, pushRect);
     // Keep monsters out of the peaceful beach/town west side
     if (_isMonster && rx < 640) rx = 640;
 
@@ -3766,6 +3782,10 @@ export class WildHearthEngine {
     if (this.weatherBlend < 1) {
       this.weatherBlend = Math.min(1, this.weatherBlend + dt * 0.45);
     }
+    const settle = (now: number, active: boolean, rise: number, fall: number) =>
+      Math.max(0, Math.min(1, now + (active ? dt / rise : -dt / fall)));
+    this.wetness = settle(this.wetness, this.save.weather === 'rain', 7, 22);
+    this.snowCover = settle(this.snowCover, this.save.weather === 'snow', 14, 18);
 
     // Gentle day/night cycle (~180s full cycle)
     this.save.timeOfDay += dt / 180;
@@ -5212,9 +5232,12 @@ export class WildHearthEngine {
     ctx.translate(Math.round(-this.camX + sx), Math.round(-this.camY + sy));
 
     // Re-bake ground once whenever seamless AI terrain tiles finish loading
-    if (getTileRevision() !== this.bakedTileRev) {
-      this.bakeGround();
+    // (they arrive in a burst, so wait for a short lull instead of baking for each one)
+    if (getTileRevision() !== this.seenTileRev) {
+      this.seenTileRev = getTileRevision();
+      this.tilesSettleAt = performance.now() + 250;
     }
+    if (this.seenTileRev !== this.bakedTileRev && performance.now() > this.tilesSettleAt) this.bakeGround();
 
     // 1. Baked static ground layer (1 single GPU blit for the visible viewport, including west ocean & beach!)
     if (this.groundCanvas) {
@@ -5230,8 +5253,15 @@ export class WildHearthEngine {
       paintWorldGround(ctx, this.save.language);
     }
 
+    const view = { x: this.camX, y: this.camY, w: viewW, h: viewH };
+    drawGroundCover(ctx, 'puddles', this.wetness, view);
+    drawGroundCover(ctx, 'snow', this.snowCover, view);
+    this.drawLavaBubbles(ctx, isVisible);
+
     // 1a. Live animated ocean waves, rolling foam, sunset/moonlight sea shimmer, swaying palms & beach bonfire
-    const eveningGlow = this.getEveningGlow();
+    const sky = getSkyColor(this.save.timeOfDay, this.save.weather, this.prevWeather, this.weatherBlend);
+    // How brightly lamps and windows should burn
+    const eveningGlow = getDarkness(sky);
     if (this.camX < 180) {
       this.drawAnimatedOceanAndBeach(ctx, eveningGlow);
     }
@@ -5530,8 +5560,27 @@ export class WildHearthEngine {
     }
 
     // 4. Depth-sorted draw list with frustum culling (trees, cottage, NPCs, monsters, player, pet, lanterns)
-    const evening = this.getEveningGlow();
+    const evening = eveningGlow;
+    const snow = this.snowCover;
+    drawSunShadows(ctx, this.getShadowCasters(isVisible), getSun(this.save.timeOfDay, this.save.weather), view);
     const renderList: Array<{ y: number; draw: () => void }> = [];
+    for (const prop of SCENERY) {
+      if (!isVisible(prop.x, prop.y)) continue;
+      const image = getPropImage(prop);
+      renderList.push({
+        // Shells lie flat, so everything else walks over them
+        y: prop.kind === 'shell' ? -1 : prop.y,
+        draw: () => {
+          drawProp(ctx, image, prop.x, prop.y);
+          if (!getCave(prop.x, prop.y) && prop.kind !== 'brazier' && prop.kind !== 'shell') {
+            const w = image.width * 2;
+            const h = image.height * 2;
+            drawSnowCap(ctx, image, Math.round(prop.x - w / 2), Math.round(prop.y + 4 - h), w, h, snow);
+          }
+          if (prop.kind === 'brazier') drawFlame(ctx, prop.x, prop.y - 38, this.elapsed);
+        },
+      });
+    }
 
     const cottageSprite = getLoadedSprite('cottage');
     const cottageX = 136;
@@ -5547,10 +5596,9 @@ export class WildHearthEngine {
             const dx = Math.round(cottageX - cottageW / 2);
             const dy = Math.round(cottageY - cottageH);
             // Grounded flat-foundation contact shadow flush under the stone base
-            const sunOffX = (this.save.timeOfDay - 0.38) * 18;
             ctx.fillStyle = 'rgba(24, 18, 10, 0.22)';
             ctx.beginPath();
-            ctx.roundRect(dx + 2 + sunOffX * 0.4, cottageY - 4, cottageW - 4, 15 * cottageScale, 7);
+            ctx.roundRect(dx + 2, cottageY - 4, cottageW - 4, 15 * cottageScale, 7);
             ctx.fill();
             ctx.fillStyle = 'rgba(18, 12, 8, 0.34)';
             ctx.beginPath();
@@ -5570,6 +5618,7 @@ export class WildHearthEngine {
               ctx.fill();
             }
             ctx.drawImage(cottageSprite, dx, dy, cottageW, cottageH);
+            drawSnowCap(ctx, cottageSprite, dx, dy, cottageW, cottageH, snow, 0.56);
             // Cozy level badge plaque above cottage roof
             if (this.save.cottageLevel >= 2) {
               ctx.fillStyle = '#2A170C';
@@ -5610,6 +5659,7 @@ export class WildHearthEngine {
             ctx.roundRect(sdx + 10, baseY - 4, sw - 20, 7, 3);
             ctx.fill();
             ctx.drawImage(stallSprite, sdx, Math.round(baseY - sh), sw, sh);
+            drawSnowCap(ctx, stallSprite, sdx, Math.round(baseY - sh), sw, sh, snow, 0.34);
           } else {
             drawMarketStallPixel(ctx, 248, 206, '#D9534F');
           }
@@ -5637,6 +5687,7 @@ export class WildHearthEngine {
             ctx.translate(492, 0);
             ctx.scale(-1, 1);
             ctx.drawImage(stallSprite, Math.round(-sw / 2), Math.round(baseY - sh), sw, sh);
+            drawSnowCap(ctx, stallSprite, Math.round(-sw / 2), Math.round(baseY - sh), sw, sh, snow, 0.34);
             ctx.restore();
           } else {
             drawMarketStallPixel(ctx, 492, 202, '#4A89A8');
@@ -5663,6 +5714,7 @@ export class WildHearthEngine {
             ctx.roundRect(gdx + 8, baseY - 4, gw - 16, 8, 4);
             ctx.fill();
             ctx.drawImage(greenhouseSprite, gdx, Math.round(baseY - gh), gw, gh);
+            drawSnowCap(ctx, greenhouseSprite, gdx, Math.round(baseY - gh), gw, gh, snow, 0.5);
           } else {
             drawGreenhousePixel(ctx, 572, 652);
           }
@@ -5681,6 +5733,7 @@ export class WildHearthEngine {
           ctx.ellipse(558, 758, 28, 11, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.drawImage(wellSprite, Math.round(558 - ww / 2), Math.round(766 - wh), ww, wh);
+          drawSnowCap(ctx, wellSprite, Math.round(558 - ww / 2), Math.round(766 - wh), ww, wh, snow, 0.45);
         },
       });
     }
@@ -5699,7 +5752,7 @@ export class WildHearthEngine {
             const bw = Math.round((bushSprite.width / bushSprite.height) * bh);
             ctx.fillStyle = 'rgba(18, 26, 18, 0.24)';
             ctx.beginPath();
-            ctx.ellipse(bx + (this.save.timeOfDay - 0.38) * 10, by + 6, bw * 0.44, 8, 0, 0, Math.PI * 2);
+            ctx.ellipse(bx, by + 6, bw * 0.44, 8, 0, 0, Math.PI * 2);
             ctx.fill();
             ctx.save();
             ctx.translate(Math.round(bx), Math.round(by + 10));
@@ -5708,6 +5761,7 @@ export class WildHearthEngine {
               ctx.filter = `brightness(${1 - burnedAmt * 0.45}) sepia(${burnedAmt * 0.7})`;
             }
             ctx.drawImage(bushSprite, Math.round(-bw / 2), Math.round(-bh), bw, bh);
+            drawSnowCap(ctx, bushSprite, Math.round(-bw / 2), Math.round(-bh), bw, bh, snow);
             ctx.filter = 'none';
             ctx.restore();
           } else {
@@ -5739,20 +5793,6 @@ export class WildHearthEngine {
           if (sp) {
             const targetH = treeHeight(t.kind);
             const dw = Math.round((sp.width / sp.height) * targetH);
-            const sunOffX = (this.save.timeOfDay - 0.38) * 34;
-            const sunStretch = 1 + Math.abs(this.save.timeOfDay - 0.4) * 0.55;
-            ctx.fillStyle = evening > 0.25 ? 'rgba(22, 24, 42, 0.28)' : 'rgba(28, 22, 14, 0.22)';
-            ctx.beginPath();
-            ctx.ellipse(
-              t.x + 4 + sunOffX,
-              t.y + 11,
-              (t.kind === 'pine' ? 32 : 38) * sunStretch,
-              12,
-              0,
-              0,
-              Math.PI * 2
-            );
-            ctx.fill();
             // Tight dark root-anchor contact shadow right under trunk base
             ctx.fillStyle = 'rgba(18, 12, 8, 0.36)';
             ctx.beginPath();
@@ -5767,6 +5807,7 @@ export class WildHearthEngine {
             ctx.transform(1, 0, sway, 1, 0, 0);
             ctx.globalAlpha = this.treeAlpha[ti];
             ctx.drawImage(sp, Math.round(-dw / 2), Math.round(-targetH), dw, targetH);
+            drawSnowCap(ctx, sp, Math.round(-dw / 2), Math.round(-targetH), dw, targetH, snow, 0.8);
             ctx.restore();
           } else {
             drawTreePixel(ctx, t.x, t.y, t.kind === 'autumn' ? 'oak' : t.kind);
@@ -5785,12 +5826,6 @@ export class WildHearthEngine {
           if (!palmSprite) return;
           const targetH = Math.round(142 * p.scale);
           const dw = Math.round((palmSprite.width / palmSprite.height) * targetH);
-          const sunOffX = (this.save.timeOfDay - 0.38) * 30;
-          // Soft sun shadow on golden beach sand
-          ctx.fillStyle = evening > 0.25 ? 'rgba(18, 24, 48, 0.28)' : 'rgba(116, 86, 42, 0.26)';
-          ctx.beginPath();
-          ctx.ellipse(p.x + 8 + sunOffX * 0.8, p.y + 8, 36 * p.scale, 11 * p.scale, 0, 0, Math.PI * 2);
-          ctx.fill();
           // Grounded trunk base contact shadow
           ctx.fillStyle = 'rgba(72, 46, 22, 0.38)';
           ctx.beginPath();
@@ -5803,6 +5838,7 @@ export class WildHearthEngine {
           ctx.transform(p.flip ? -1 : 1, 0, sway, 1, 0, 0);
           ctx.globalAlpha = this.palmAlpha[pi];
           ctx.drawImage(palmSprite, Math.round(-dw / 2), Math.round(-targetH), dw, targetH);
+          drawSnowCap(ctx, palmSprite, Math.round(-dw / 2), Math.round(-targetH), dw, targetH, snow, 0.5);
           ctx.restore();
         },
       });
@@ -6017,7 +6053,7 @@ export class WildHearthEngine {
       ...getVillageItems(ctx, {
         elapsed: this.elapsed,
         evening,
-        sunShift: (this.save.timeOfDay - 0.38) * 10,
+        snow,
         hero: { x: this.px, y: this.py },
         isVisible,
       })
@@ -6026,149 +6062,9 @@ export class WildHearthEngine {
       if (isVisible(p.x, p.y)) renderList.push({ y: p.y, draw: p.draw });
     }
 
-    // Hang Đá Lửa: Glowing Crystal Pillars & Basalt Archway Portal (depth-sorted!)
-    for (const cr of CAVERN_CRYSTALS) {
+    for (const cr of [...CAVERN_CRYSTALS, ...FROST_CRYSTALS]) {
       if (!isVisible(cr.x, cr.y)) continue;
-      renderList.push({
-        y: cr.y,
-        draw: () => {
-          const pulse = 0.68 + Math.sin(this.elapsed * 2.6 + cr.x) * 0.22;
-          // Contact shadow
-          ctx.fillStyle = 'rgba(10, 6, 12, 0.45)';
-          ctx.beginPath();
-          ctx.ellipse(cr.x, cr.y + 6, 22, 8, 0, 0, Math.PI * 2);
-          ctx.fill();
-          // Ground crystal glow
-          ctx.save();
-          ctx.globalAlpha = 0.22 * pulse;
-          ctx.fillStyle = cr.glow;
-          ctx.beginPath();
-          ctx.ellipse(cr.x, cr.y + 2, 34, 15, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-          // Rock base
-          ctx.fillStyle = '#241B29';
-          ctx.beginPath();
-          ctx.ellipse(cr.x, cr.y + 2, 16, 8, 0, 0, Math.PI * 2);
-          ctx.fill();
-          // Main crystal spire
-          ctx.fillStyle = '#2A1812';
-          ctx.beginPath();
-          ctx.moveTo(cr.x - 11, cr.y);
-          ctx.lineTo(cr.x - 4, cr.y - cr.h);
-          ctx.lineTo(cr.x + 8, cr.y - cr.h * 0.78);
-          ctx.lineTo(cr.x + 12, cr.y + 1);
-          ctx.closePath();
-          ctx.fill();
-          ctx.fillStyle = cr.color;
-          ctx.beginPath();
-          ctx.moveTo(cr.x - 8, cr.y);
-          ctx.lineTo(cr.x - 3, cr.y - cr.h + 5);
-          ctx.lineTo(cr.x + 6, cr.y - cr.h * 0.76 + 3);
-          ctx.lineTo(cr.x + 9, cr.y);
-          ctx.closePath();
-          ctx.fill();
-          // Bright crystal highlight facet
-          ctx.fillStyle = cr.glow;
-          ctx.beginPath();
-          ctx.moveTo(cr.x - 5, cr.y - 4);
-          ctx.lineTo(cr.x - 3, cr.y - cr.h + 9);
-          ctx.lineTo(cr.x + 1, cr.y - cr.h * 0.55);
-          ctx.closePath();
-          ctx.fill();
-          // Secondary side shard
-          ctx.fillStyle = cr.color;
-          ctx.beginPath();
-          ctx.moveTo(cr.x + 5, cr.y + 1);
-          ctx.lineTo(cr.x + 15, cr.y - cr.h * 0.52);
-          ctx.lineTo(cr.x + 16, cr.y + 2);
-          ctx.closePath();
-          ctx.fill();
-        },
-      });
-    }
-
-    // Frost Cavern: Glowing Cyan Ice Crystal Pillars (depth-sorted!)
-    for (const cr of FROST_CRYSTALS) {
-      if (!isVisible(cr.x, cr.y)) continue;
-      renderList.push({
-        y: cr.y,
-        draw: () => {
-          const pulse = 0.72 + Math.sin(this.elapsed * 2.2 + cr.x) * 0.2;
-          ctx.fillStyle = 'rgba(8, 18, 32, 0.42)';
-          ctx.beginPath();
-          ctx.ellipse(cr.x, cr.y + 6, 22, 8, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.save();
-          ctx.globalAlpha = 0.24 * pulse;
-          ctx.fillStyle = cr.glow;
-          ctx.beginPath();
-          ctx.ellipse(cr.x, cr.y + 2, 36, 16, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-          ctx.fillStyle = '#18324A';
-          ctx.beginPath();
-          ctx.moveTo(cr.x - 10, cr.y);
-          ctx.lineTo(cr.x - 4, cr.y - cr.h);
-          ctx.lineTo(cr.x + 8, cr.y - cr.h * 0.76);
-          ctx.lineTo(cr.x + 11, cr.y + 1);
-          ctx.closePath();
-          ctx.fill();
-          ctx.fillStyle = cr.color;
-          ctx.beginPath();
-          ctx.moveTo(cr.x - 7, cr.y);
-          ctx.lineTo(cr.x - 3, cr.y - cr.h + 5);
-          ctx.lineTo(cr.x + 6, cr.y - cr.h * 0.74 + 3);
-          ctx.lineTo(cr.x + 8, cr.y);
-          ctx.closePath();
-          ctx.fill();
-          ctx.fillStyle = cr.glow;
-          ctx.beginPath();
-          ctx.moveTo(cr.x - 4, cr.y - 4);
-          ctx.lineTo(cr.x - 3, cr.y - cr.h + 9);
-          ctx.lineTo(cr.x + 1, cr.y - cr.h * 0.52);
-          ctx.closePath();
-          ctx.fill();
-          ctx.fillStyle = cr.color;
-          ctx.beginPath();
-          ctx.moveTo(cr.x + 5, cr.y + 1);
-          ctx.lineTo(cr.x + 14, cr.y - cr.h * 0.48);
-          ctx.lineTo(cr.x + 15, cr.y + 2);
-          ctx.closePath();
-          ctx.fill();
-        },
-      });
-    }
-
-    if (isVisible(1558, 370)) {
-      renderList.push({
-        y: 300,
-        draw: () => {
-          // Upper basalt pillar of Hang Đá archway
-          ctx.fillStyle = '#1E1520';
-          ctx.fillRect(1542, 232, 32, 82);
-          ctx.fillStyle = '#3B2C42';
-          ctx.fillRect(1546, 236, 24, 74);
-          ctx.fillStyle = '#FF6B4A';
-          ctx.fillRect(1554, 250, 8, 28);
-          ctx.fillStyle = '#FFD166';
-          ctx.fillRect(1556, 254, 4, 16);
-        },
-      });
-      renderList.push({
-        y: 500,
-        draw: () => {
-          // Lower basalt pillar of Hang Đá archway
-          ctx.fillStyle = '#1E1520';
-          ctx.fillRect(1542, 420, 32, 88);
-          ctx.fillStyle = '#3B2C42';
-          ctx.fillRect(1546, 424, 24, 80);
-          ctx.fillStyle = '#FF6B4A';
-          ctx.fillRect(1554, 444, 8, 28);
-          ctx.fillStyle = '#FFD166';
-          ctx.fillRect(1556, 448, 4, 16);
-        },
-      });
+      renderList.push({ y: cr.y, draw: () => drawProp(ctx, getCrystalImage(cr.color, cr.glow, cr.h), cr.x, cr.y + 4) });
     }
 
     for (const npc of this.npcs) {
@@ -6308,11 +6204,7 @@ export class WildHearthEngine {
       ctx.restore();
     }
 
-    // Slashes, Projectiles, Particles, Floating Text
-    this.drawSlashes(ctx);
-    this.drawProjectiles(ctx);
     this.drawParticles(ctx);
-    this.drawTexts(ctx);
 
     // Drifting pink cherry blossom petals in Town (culled!)
     if (this.camX < 680 && this.camY < 560) {
@@ -6324,31 +6216,6 @@ export class WildHearthEngine {
         ctx.fillRect(Math.round(px), Math.round(py), 4, 3);
       }
     }
-    // Glowing fireflies in Forest (culled!)
-    if (this.camX + viewW > 640) {
-      for (let i = 0; i < 18; i += 1) {
-        const fx = 660 + ((i * 83 + Math.sin(this.elapsed * 0.8 + i) * 28) % 860);
-        const fy = 90 + ((i * 71 + Math.cos(this.elapsed * 0.7 + i * 2) * 24) % 800);
-        if (!isVisible(fx, fy)) continue;
-        const twinkle = 0.35 + Math.abs(Math.sin(this.elapsed * 2.4 + i * 1.7)) * 0.65;
-        ctx.fillStyle = evening > 0.15
-          ? `rgba(255, 235, 130, ${twinkle * 0.9})`
-          : `rgba(255, 252, 200, ${twinkle * 0.55})`;
-        ctx.fillRect(Math.round(fx), Math.round(fy), 3, 3);
-      }
-    }
-    // Rising molten embers in Hang Đá Lửa cavern (culled!)
-    if (this.camX + viewW > 1550) {
-      for (let i = 0; i < 20; i += 1) {
-        const ex = 1585 + ((i * 79 + Math.sin(this.elapsed * 0.9 + i) * 24) % 540);
-        const ey = WORLD_HEIGHT - ((i * 67 + this.elapsed * (24 + (i % 4) * 6)) % WORLD_HEIGHT);
-        if (!isVisible(ex, ey)) continue;
-        const glow = 0.45 + Math.abs(Math.sin(this.elapsed * 3.2 + i)) * 0.55;
-        ctx.fillStyle = i % 3 === 0 ? `rgba(255, 110, 145, ${glow})` : `rgba(255, 168, 72, ${glow})`;
-        ctx.fillRect(Math.round(ex), Math.round(ey), i % 4 === 0 ? 4 : 3, i % 4 === 0 ? 4 : 3);
-      }
-    }
-
     // Reactive swaying meadow/forest wildflowers (bend away smoothly when walked through)
     for (const f of this.flowers) {
       if (!isVisible(f.x, f.y)) continue;
@@ -6367,12 +6234,12 @@ export class WildHearthEngine {
     }
 
     // Twinkling morning-dew star glints scattered across sunlit grass & flowers
-    if (evening < 0.65) {
+    if (evening < 0.65 && snow < 0.2) {
       const dewFade = Math.max(0, 1 - evening * 1.45);
       for (let i = 0; i < 16; i += 1) {
         const sx2 = (i * 97 + 41) % (WORLD_WIDTH - 80) + 40;
         const sy2 = (i * 131 + 57) % (WORLD_HEIGHT - 120) + 60;
-        if (!isVisible(sx2, sy2)) continue;
+        if (!isVisible(sx2, sy2) || getCave(sx2, sy2)) continue;
         const pulse = Math.pow(Math.max(0, Math.sin(this.elapsed * (2.2 + (i % 4) * 0.5) + i * 2.1)), 3);
         if (pulse < 0.12) continue;
         const arm = 2 + pulse * 4;
@@ -6384,6 +6251,19 @@ export class WildHearthEngine {
         ctx.restore();
       }
     }
+
+    const air = {
+      camX: this.camX,
+      camY: this.camY,
+      viewW,
+      viewH,
+      elapsed: this.elapsed,
+      shelter: getShelter(this.px, this.py),
+      daylight: 1 - evening,
+    };
+    if (this.save.weather === 'sunny' || this.save.weather === 'autumn') drawCloudShadows(ctx, air, this.weatherBlend);
+    if (this.prevWeather !== this.save.weather) drawWeather(ctx, this.prevWeather, 1 - this.weatherBlend, air);
+    drawWeather(ctx, this.save.weather, this.weatherBlend, air);
 
     ctx.restore();
 
@@ -6427,70 +6307,17 @@ export class WildHearthEngine {
       ctx.restore();
     }
 
-    // Collect screen-space light sources so village lanterns, hearth & crystals carve glowing pools out of the dark moonlit night!
-    const nightLights: NightLightSource[] = [];
-    if (evening > 0.08) {
-      const pushLightSrc = (wx: number, wy: number, r: number, color: string, strength = 1) => {
-        const sx = (wx - this.camX) * this.camZoom;
-        const sy = (wy - this.camY) * this.camZoom;
-        const sr = r * this.camZoom;
-        if (sx + sr < 0 || sx - sr > vw || sy + sr < 0 || sy - sr > vh) return;
-        nightLights.push({ x: sx, y: sy, radius: sr, color, strength });
-      };
-      for (const l of LANTERNS) {
-        pushLightSrc(l.x, l.y - 12, 118, '#FFC970', 0.95);
-      }
-      pushLightSrc(136, 700, 145, '#FFAE52', 1.0); // Cottage hearth glow
-      for (const h of HOUSES) pushLightSrc(h.x, h.y - 24, 128, '#FFAE52', 0.9);
-      for (const cr of CAVERN_CRYSTALS) {
-        pushLightSrc(cr.x, cr.y - cr.h * 0.4, 98, cr.color, 0.72);
-      }
-      for (const cr of FROST_CRYSTALS) {
-        pushLightSrc(cr.x, cr.y - cr.h * 0.4, 108, cr.color, 0.78);
-      }
-      pushLightSrc(1320, 1070, 128, '#5CE1C9', 0.65); // Underground spring bioluminescence
-      pushLightSrc(BEACH_BONFIRE.x, BEACH_BONFIRE.y - 8, 138, '#FF9E44', 0.96); // Cozy beach bonfire glow
-    }
+    drawLighting(ctx, { vw, vh, camX: this.camX, camY: this.camY, zoom: this.camZoom, sky, lights: this.getLights() });
 
-    drawWeatherAndLightingOverlay(ctx, {
-      vw,
-      vh,
-      elapsed: this.elapsed,
-      evening,
-      timeOfDay: this.save.timeOfDay,
-      weather: this.save.weather,
-      prevWeather: this.prevWeather,
-      weatherBlend: this.weatherBlend,
-      heroScreenX: (this.px - this.camX) * this.camZoom,
-      heroScreenY: (this.py - this.camY) * this.camZoom,
-      petScreenX: (this.petX - this.camX) * this.camZoom,
-      petScreenY: (this.petY - this.camY) * this.camZoom,
-      lightSources: nightLights,
-    });
-    // Dynamic screen-space combat point lights (dramatic illumination at dusk/night, subtle punch in daylight!)
-    if (this.dynamicLights.length > 0) {
-      const eveBoost = 1 + evening * 1.15;
-      ctx.save();
-      ctx.globalCompositeOperation = 'screen';
-      for (const dl of this.dynamicLights) {
-        const sx = (dl.x - this.camX) * this.camZoom;
-        const sy = (dl.y - this.camY) * this.camZoom;
-        const sr = dl.radius * this.camZoom;
-        if (sx + sr < 0 || sx - sr > vw || sy + sr < 0 || sy - sr > vh) continue;
-        const fade = Math.max(0, dl.life / dl.maxLife);
-        const alpha = Math.min(0.62, dl.intensity * fade * eveBoost);
-        const hex = Math.round(alpha * 255).toString(16).padStart(2, '0');
-        const g = ctx.createRadialGradient(sx, sy, 2, sx, sy, sr);
-        g.addColorStop(0, `${dl.color}${hex}`);
-        g.addColorStop(0.55, `${dl.color}${Math.round(alpha * 0.42 * 255).toString(16).padStart(2, '0')}`);
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
+    // Magic, sparks and numbers give off their own light, so they go on top of the shading
+    ctx.save();
+    ctx.scale(this.camZoom, this.camZoom);
+    ctx.translate(Math.round(-this.camX + sx), Math.round(-this.camY + sy));
+    this.drawFloatingLights(ctx, evening, isVisible);
+    this.drawSlashes(ctx);
+    this.drawProjectiles(ctx);
+    this.drawTexts(ctx);
+    ctx.restore();
 
     if (this.vignetteCanvas) {
       ctx.drawImage(this.vignetteCanvas, 0, 0);
@@ -6701,6 +6528,122 @@ export class WildHearthEngine {
       ctx.fillRect(Math.round(b.x + 4), Math.round(by - 1), 2, 1.5);
       ctx.restore();
     }
+  }
+
+  private getShadowCasters(isVisible: (x: number, y: number) => boolean): Caster[] {
+    const casters: Caster[] = [];
+    const add = (sprite: HTMLCanvasElement | null, x: number, y: number, size: { w?: number; h?: number }) => {
+      if (!sprite || !isVisible(x, y)) return;
+      const ratio = sprite.width / sprite.height;
+      const h = size.h ?? size.w! / ratio;
+      casters.push({ sprite, x, y, w: size.w ?? h * ratio, h });
+    };
+    for (const tree of TREES) add(getLoadedSprite(`${tree.kind}Tree`), tree.x, tree.y + 10, { h: treeHeight(tree.kind) });
+    for (const palm of PALM_TREES) add(getLoadedSprite('palmTree'), palm.x, palm.y + 8, { h: 142 * palm.scale });
+    for (const lantern of LANTERNS) add(getLoadedSprite('lanternPost'), lantern.x, lantern.y + 7, { h: 64 });
+    for (const house of HOUSES) add(getHouseImage(house.roof), house.x, house.y - 3, { w: house.w });
+    for (const stall of VILLAGE_STALLS) add(getStallImage(stall.awning), stall.x, stall.y + 5, { w: 120 });
+    add(getStallImage(), 248, 213, { w: 128 });
+    add(getStallImage(), 492, 211, { w: 128 });
+    add(getLoadedSprite('greenhouse'), 572, 665, { w: 148 });
+    add(getLoadedSprite('cottage'), 136, 717, { w: 142 * (1 + (this.save.cottageLevel - 1) * 0.065) });
+    for (const prop of SCENERY) {
+      if (prop.kind === 'shell' || getCave(prop.x, prop.y)) continue;
+      const image = getPropImage(prop);
+      add(image, prop.x, prop.y + 2, { h: image.height * 2 });
+    }
+    return casters;
+  }
+
+  private getLights(): Light[] {
+    const lights: Light[] = [];
+    const flicker = (seed: number) => 0.92 + Math.sin(this.elapsed * 9 + seed) * 0.04 + Math.sin(this.elapsed * 14.3 + seed * 2) * 0.04;
+    for (const l of LANTERNS) lights.push({ x: l.x, y: l.y - 14, radius: 135, color: '#FFB059', power: 0.6 });
+    lights.push({ x: 136, y: 706, radius: 170, color: '#FFA24D', power: 0.9 * flicker(3) });
+    for (const h of HOUSES) lights.push({ x: h.x, y: h.y - 14, radius: 150, color: '#FFA24D', power: 0.66 });
+    for (const stall of VILLAGE_STALLS) lights.push({ x: stall.x, y: stall.y - 20, radius: 110, color: '#FFB765', power: 0.55 });
+    lights.push({ x: BEACH_BONFIRE.x, y: BEACH_BONFIRE.y - 8, radius: 210, color: '#FF8A3C', power: flicker(1) });
+    // A little lantern light around the hero, so nobody walks blind
+    const inCave = getShelter(this.px, this.py);
+    lights.push({ x: this.px, y: this.py - 8, radius: 150, color: '#E8C79A', power: 0.3 });
+    if (inCave > 0) lights.push({ x: this.px, y: this.py - 8, radius: 170, color: '#C9B09A', power: 0.42 * inCave, constant: true });
+
+    if (this.camX + this.canvas.width / this.camZoom > CAVE_X - 200) {
+      for (const prop of SCENERY) {
+        if (prop.kind === 'brazier') lights.push({ x: prop.x, y: prop.y - 36, radius: 170, color: '#FF9440', power: 0.8 * flicker(prop.x), constant: true });
+      }
+      for (const cr of CAVERN_CRYSTALS) lights.push({ x: cr.x, y: cr.y - cr.h * 0.35, radius: 120, color: cr.color, power: 0.55, constant: true });
+      for (const cr of FROST_CRYSTALS) lights.push({ x: cr.x, y: cr.y - cr.h * 0.35, radius: 130, color: cr.color, power: 0.5, constant: true });
+      for (const pool of LAVA_POOLS) {
+        const heat = 0.86 + Math.sin(this.elapsed * 1.7 + pool.x) * 0.08;
+        lights.push({ x: pool.x, y: pool.y, radius: Math.max(pool.rx, pool.ry) * 2.1 + 40, color: '#FF6A2A', power: heat, constant: true });
+      }
+      lights.push({ x: 1320, y: 1070, radius: 210, color: '#4FD9C4', power: 0.62, constant: true });
+    }
+    for (const dl of this.dynamicLights) {
+      const fade = Math.max(0, dl.life / dl.maxLife);
+      lights.push({ x: dl.x, y: dl.y, radius: dl.radius * 1.3, color: dl.color, power: Math.min(1, dl.intensity * fade * 1.8), constant: true });
+    }
+    return lights;
+  }
+
+  private drawLavaBubbles(ctx: CanvasRenderingContext2D, isVisible: (x: number, y: number) => boolean) {
+    for (const pool of LAVA_POOLS) {
+      if (!isVisible(pool.x, pool.y)) continue;
+      for (let i = 0; i < 7; i += 1) {
+        const clock = this.elapsed * (0.45 + (i % 3) * 0.12) + i * 0.37;
+        const turn = Math.floor(clock);
+        const age = clock - turn;
+        const a = hash2(i + pool.x, turn) * Math.PI * 2;
+        const reach = Math.sqrt(hash2(turn, i + pool.y)) * 0.66;
+        const x = Math.round(pool.x + Math.cos(a) * pool.rx * reach);
+        const y = Math.round(pool.y + Math.sin(a) * pool.ry * reach);
+        const size = 2 + Math.floor(age * 4) * 2;
+        ctx.fillStyle = age > 0.82 ? '#FFF0B8' : '#FFB44E';
+        if (age > 0.82) {
+          ctx.fillRect(x - size, y - 2, 2, 2);
+          ctx.fillRect(x + size - 2, y - 2, 2, 2);
+          ctx.fillRect(x - 1, y - size, 2, 2);
+        } else {
+          ctx.fillRect(x - size / 2, y - size / 2, size, size);
+          ctx.fillStyle = '#FFE39A';
+          ctx.fillRect(x - size / 2, y - size / 2, 2, 2);
+        }
+      }
+    }
+  }
+
+  /** Fireflies on dry nights, embers and frost dust in the caves. */
+  private drawFloatingLights(ctx: CanvasRenderingContext2D, evening: number, isVisible: (x: number, y: number) => boolean) {
+    const dry = this.save.weather !== 'rain' && this.save.weather !== 'snow';
+    if (evening > 0.45 && dry) {
+      const amount = (evening - 0.45) / 0.55;
+      for (let i = 0; i < 90; i += 1) {
+        const x = 90 + hash2(i, 1) * 1400 + Math.sin(this.elapsed * 0.6 + i) * 26;
+        const y = 90 + hash2(i, 2) * 1740 + Math.cos(this.elapsed * 0.5 + i * 2) * 20;
+        if (!isVisible(x, y) || getCave(x, y)) continue;
+        const pulse = Math.max(0, Math.sin(this.elapsed * 1.5 + i * 2.4)) * amount;
+        if (pulse < 0.05) continue;
+        ctx.globalAlpha = pulse * 0.28;
+        ctx.fillStyle = '#C9F06A';
+        ctx.fillRect(Math.round(x) - 3, Math.round(y) - 3, 8, 8);
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = '#F3FFB4';
+        ctx.fillRect(Math.round(x), Math.round(y), 2, 2);
+      }
+    }
+    if (this.camX + this.canvas.width / this.camZoom > CAVE_X) {
+      for (let i = 0; i < 110; i += 1) {
+        const x = CAVE_X + hash2(i, 5) * 1090 + Math.sin(this.elapsed * 0.9 + i) * 16;
+        const y = WORLD_HEIGHT - ((hash2(i, 6) * WORLD_HEIGHT + this.elapsed * (14 + (i % 4) * 6)) % WORLD_HEIGHT);
+        const cave = getCave(x, y);
+        if (!cave || !isVisible(x, y)) continue;
+        ctx.globalAlpha = 0.35 + Math.abs(Math.sin(this.elapsed * 2.4 + i)) * 0.55;
+        ctx.fillStyle = cave === 'ember' ? (i % 3 ? '#FFA648' : '#FF6B3D') : i % 3 ? '#BFEBFF' : '#FFFFFF';
+        ctx.fillRect(Math.round(x), Math.round(y), i % 5 ? 2 : 3, i % 5 ? 2 : 3);
+      }
+    }
+    ctx.globalAlpha = 1;
   }
 
   private drawPondSparkles(ctx: CanvasRenderingContext2D) {

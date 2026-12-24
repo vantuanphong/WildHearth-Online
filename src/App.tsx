@@ -8,6 +8,7 @@ import { TOWN_TAB, TownModal } from './components/TownModal';
 import { WorldMapModal } from './components/WorldMapModal';
 import { sfx } from './game/audio';
 import { WildHearthEngine } from './game/engine';
+import { prepareGround } from './game/groundCover';
 import {
   AudioPrefs,
   hasSavedGame,
@@ -41,6 +42,8 @@ export default function App() {
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<WildHearthEngine | null>(null);
+
+  useEffect(prepareGround, []);
 
   useEffect(() => {
     if (screen !== 'playing' || !canvasRef.current) return;

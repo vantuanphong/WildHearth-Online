@@ -1,4 +1,5 @@
 import { LoadedSpriteKey, getLoadedSprite } from './assetLoader';
+import { drawSnowCap } from './groundCover';
 import { SpriteTint, tintSprite } from './spriteTint';
 import { HOUSES, PEN_ANIMALS, VILLAGE_STALLS, WorldNpc } from './village';
 
@@ -39,19 +40,20 @@ export interface SceneItem {
 interface SceneView {
   elapsed: number;
   evening: number;
-  sunShift: number;
+  /** Snow lying on roofs, 0 to 1. */
+  snow: number;
   hero: { x: number; y: number };
   isVisible: (x: number, y: number) => boolean;
 }
 
 /** Houses, stalls and pen animals of the lakeside quarter, ready to be depth-sorted. */
 export function getVillageItems(ctx: CanvasRenderingContext2D, view: SceneView): SceneItem[] {
-  const { elapsed, evening, sunShift, hero, isVisible } = view;
+  const { elapsed, evening, snow, hero, isVisible } = view;
   const items: SceneItem[] = [];
 
   const shadow = (x: number, y: number, w: number) => {
     ctx.fillStyle = 'rgba(24, 18, 10, 0.24)';
-    ctx.fillRect(Math.round(x - w / 2 + sunShift), y - 4, w, 12);
+    ctx.fillRect(Math.round(x - w / 2), y - 4, w, 12);
   };
 
   HOUSES.forEach((house, i) => {
@@ -72,6 +74,7 @@ export function getVillageItems(ctx: CanvasRenderingContext2D, view: SceneView):
         const hidesHero = hero.y < house.y - 8 && hero.y > house.y - h && Math.abs(hero.x - house.x) < house.w / 2;
         ctx.globalAlpha = hidesHero ? 0.45 : 1;
         ctx.drawImage(sprite, Math.round(house.x - house.w / 2), house.y - h, house.w, h);
+        drawSnowCap(ctx, sprite, Math.round(house.x - house.w / 2), house.y - h, house.w, h, snow, 0.56);
         ctx.globalAlpha = 1;
         for (let puff = 0; puff < 3; puff += 1) {
           const rise = (elapsed * 0.3 + puff / 3 + i * 0.17) % 1;
@@ -99,6 +102,7 @@ export function getVillageItems(ctx: CanvasRenderingContext2D, view: SceneView):
       draw: () => {
         shadow(stall.x, stall.y + 6, w - 14);
         ctx.drawImage(sprite, stall.x - w / 2, stall.y + 8 - h, w, h);
+        drawSnowCap(ctx, sprite, stall.x - w / 2, stall.y + 8 - h, w, h, snow, 0.34);
       },
     });
   });

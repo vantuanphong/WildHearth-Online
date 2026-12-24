@@ -1,6 +1,9 @@
 import { getZoneLabel } from './i18n';
 import type { LanguageCode } from './types';
 import { getLoadedTile } from './assetLoader';
+import { CAVE_ART, CAVE_X, getCaveGround } from './caves';
+import { POND, SPRING, paintArena, paintTrail, paintWater } from './groundPaint';
+import { noiseTexture } from './noise';
 import { HOUSES, LAKE, VILLAGE_FENCES_H, VILLAGE_FENCES_V } from './village';
 import { WORLD_HEIGHT, WORLD_MIN_X, WORLD_WIDTH } from './data';
 import { drawFenceSegmentH, drawFenceSegmentV, getCobbleTile, getGrassTile } from './sprites';
@@ -29,6 +32,14 @@ export function getShorelineX(y: number): number {
     Math.cos(y * 0.019 + 0.3) * 16 +
     Math.sin(y * 0.041) * 7
   );
+}
+
+/** Footpaths through the woods. Without a context they are only made ready. */
+export function paintWoodTrails(ctx: CanvasRenderingContext2D | null): void {
+  paintTrail(ctx, [[700, 1156], [850, 1176], [955, 1240], [975, 1370], [905, 1530], [975, 1730]], 34);
+  paintTrail(ctx, [[925, 370], [985, 480], [975, 640], [905, 800], [935, 960], [850, 1176]], 32);
+  paintTrail(ctx, [[1290, 366], [1390, 470], [1385, 640], [1335, 760], [1350, 910]], 34);
+  paintTrail(ctx, [[1250, 362], [1420, 366], [1600, 368]], 44);
 }
 
 /** Pre-bakes the entire world ground layer to an offscreen canvas for 60 FPS blitting. */
@@ -270,14 +281,28 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D, language: Langua
       fctx.drawImage(forestImg ?? forestFallback, x, y);
     }
   }
-  for (let i = 0; i < 24; i += 1) {
-    const dx = 180 + ((i * 197) % 860);
-    const dy = (i * 223) % WORLD_HEIGHT;
-    fctx.fillStyle = i % 2 === 0 ? 'rgba(186, 232, 118, 0.12)' : 'rgba(116, 188, 92, 0.1)';
-    fctx.beginPath();
-    fctx.ellipse(dx, dy, 54 + (i % 3) * 20, 32 + (i % 2) * 14, 0, 0, Math.PI * 2);
-    fctx.fill();
+  // The tile is busy up close: pull it towards its own average, then add slow light and dark patches
+  const average = document.createElement('canvas');
+  average.width = 1;
+  average.height = 1;
+  const actx = average.getContext('2d')!;
+  actx.imageSmoothingQuality = 'high';
+  actx.drawImage(forestImg ?? forestFallback, 0, 0, 1, 1);
+  const [ar, ag, ab] = actx.getImageData(0, 0, 1, 1).data;
+  fctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, 0.46)`;
+  fctx.fillRect(0, 0, fLayer.width, WORLD_HEIGHT);
+  const sunlit = noiseTexture([150, 190, 84], 0.52, 0.86);
+  const shaded = noiseTexture([16, 46, 40], 0.5, 0.88);
+  for (let y = 0; y < WORLD_HEIGHT; y += 512) {
+    for (let x = 0; x < fLayer.width; x += 512) {
+      fctx.globalAlpha = 0.3;
+      fctx.drawImage(sunlit, x, y, 512, 512);
+      fctx.globalAlpha = 0.42;
+      fctx.drawImage(shaded, 0, 0, 256, 256, x - 170, y - 230, 512, 512);
+      fctx.drawImage(shaded, 0, 0, 256, 256, x + 342, y - 230, 512, 512);
+    }
   }
+  fctx.globalAlpha = 1;
 
   // Build forest edge mask in source-over, then apply ONCE via destination-in!
   const forestMask = document.createElement('canvas');
@@ -375,282 +400,20 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D, language: Langua
     }
   }
 
-  // 1d. Ember Cavern dark basalt floor with craggy feathered left edge
-  const cavStartX = 1410;
-  const cavLayer = document.createElement('canvas');
-  cavLayer.width = WORLD_WIDTH - cavStartX;
-  cavLayer.height = WORLD_HEIGHT;
-  const cctx = cavLayer.getContext('2d')!;
-  const cavGrad = cctx.createLinearGradient(0, 0, cavLayer.width, 0);
-  cavGrad.addColorStop(0, '#3D3540');
-  cavGrad.addColorStop(0.18, '#2D2633');
-  cavGrad.addColorStop(0.55, '#221B28');
-  cavGrad.addColorStop(1, '#1B1421');
-  cctx.fillStyle = cavGrad;
-  cctx.fillRect(0, 0, cavLayer.width, WORLD_HEIGHT);
+  // 1d. Footpaths through the woods, then both caves on top
+  paintWoodTrails(ctx);
 
-  for (let ty = 0; ty < WORLD_HEIGHT; ty += 64) {
-    const rowOff = (Math.floor(ty / 64) % 2) * 32;
-    for (let tx = -32; tx < cavLayer.width + 32; tx += 64) {
-      const seed = hash((tx + 100) * 0.37 + ty * 0.91);
-      cctx.fillStyle =
-        seed > 0.55 ? 'rgba(255,255,255,0.032)' : seed < 0.25 ? 'rgba(0,0,0,0.1)' : 'rgba(120,96,138,0.025)';
-      cctx.beginPath();
-      cctx.roundRect(tx + rowOff + 3, ty + 3, 58, 58, 8);
-      cctx.fill();
-    }
-  }
+  const cave = getCaveGround();
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(cave, CAVE_X, 0, cave.width * CAVE_ART, cave.height * CAVE_ART);
+  ctx.restore();
+  paintArena(ctx, 1910, 470, 132, 88, ['#241920', '#4A363B', '#75595A'], '#E2582C');
+  paintArena(ctx, 1860, 1065, 134, 86, ['#24405C', '#6E9FC0', '#CFE6F3'], '#7FDCFF');
 
-  // Build craggy Ember Cavern edge mask in source-over, then apply ONCE via destination-in!
-  const cavMask = document.createElement('canvas');
-  cavMask.width = cavLayer.width;
-  cavMask.height = WORLD_HEIGHT;
-  const cmctx = cavMask.getContext('2d')!;
-  for (let y = 0; y < WORLD_HEIGHT; y += 2) {
-    const crag =
-      Math.sin(y * 0.021 + 0.5) * 24 +
-      Math.cos(y * 0.053) * 14 +
-      Math.sin(y * 0.11 + 2.1) * 7;
-    const inMouth = Math.max(0, 1 - Math.abs(y - 368) / 110);
-    const leftEdge = Math.max(10, 82 + crag - inMouth * 24);
-    const rightEdge = Math.min(cavLayer.width, leftEdge + 124 + inMouth * 24);
-    const cg = cmctx.createLinearGradient(leftEdge, y, rightEdge, y);
-    cg.addColorStop(0, 'rgba(0,0,0,0)');
-    cg.addColorStop(0.32, 'rgba(0,0,0,0.4)');
-    cg.addColorStop(0.68, 'rgba(0,0,0,0.88)');
-    cg.addColorStop(1, 'rgba(0,0,0,1)');
-    cmctx.fillStyle = cg;
-    cmctx.fillRect(leftEdge, y, rightEdge - leftEdge + 1, 2);
-    cmctx.fillStyle = 'rgba(0,0,0,1)';
-    cmctx.fillRect(rightEdge, y, cavLayer.width - rightEdge, 2);
-  }
-  cctx.globalCompositeOperation = 'destination-in';
-  cctx.drawImage(cavMask, 0, 0);
-  cctx.globalCompositeOperation = 'source-over';
-  ctx.drawImage(cavLayer, cavStartX, 0);
-
-  for (let i = 0; i < 42; i += 1) {
-    const ty = hash(i * 5.7 + 19) * WORLD_HEIGHT;
-    const crag =
-      Math.sin(ty * 0.021 + 0.5) * 24 +
-      Math.cos(ty * 0.053) * 14 +
-      Math.sin(ty * 0.11 + 2.1) * 7;
-    const tx = 1545 + crag + (hash(i * 9.3 + 4) - 0.5) * 95;
-    if (ty > 316 && ty < 420 && i % 3 !== 0) continue;
-    const w = 10 + hash(i * 4.1) * 14;
-    const h = 6 + hash(i * 2.9) * 8;
-    ctx.fillStyle = 'rgba(20, 16, 22, 0.35)';
-    ctx.beginPath();
-    ctx.ellipse(tx + 1, ty + 2, w * 0.56, h * 0.56, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = i % 3 === 0 ? '#5C5863' : i % 3 === 1 ? '#4E4A47' : '#3E3A46';
-    ctx.beginPath();
-    ctx.ellipse(tx, ty, w * 0.5, h * 0.48, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = i % 3 === 0 ? '#8B8591' : '#736E6A';
-    ctx.beginPath();
-    ctx.ellipse(tx - w * 0.1, ty - h * 0.12, w * 0.28, h * 0.22, 0, 0, Math.PI * 2);
-    ctx.fill();
-    if (tx < 1558 && i % 2 === 0) {
-      ctx.fillStyle = '#528A46';
-      ctx.fillRect(Math.round(tx - w * 0.35), Math.round(ty - h * 0.2), 4, 3);
-    }
-  }
-
-  const drawLavaFissure = (points: Array<[number, number]>, width: number) => {
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(255, 82, 48, 0.35)';
-    ctx.lineWidth = width + 10;
-    ctx.beginPath();
-    points.forEach(([px, py], idx) => (idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
-    ctx.stroke();
-    ctx.strokeStyle = '#E8452C';
-    ctx.lineWidth = width;
-    ctx.stroke();
-    ctx.strokeStyle = '#FFD166';
-    ctx.lineWidth = Math.max(2, width * 0.35);
-    ctx.stroke();
-    ctx.restore();
-  };
-  drawLavaFissure([[1680, 320], [1740, 360], [1795, 345], [1845, 405]], 7);
-  drawLavaFissure([[1970, 560], [2020, 610], [2085, 595]], 6);
-  drawLavaFissure([[1780, 645], [1850, 625], [1925, 675], [2010, 660]], 7);
-
-  ctx.fillStyle = '#33263B';
-  ctx.beginPath();
-  ctx.ellipse(1910, 470, 128, 86, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 118, 72, 0.45)';
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  // 1e. Frost Cavern & Underground Spring (Southeast) with organic curved top & left cavern edges (NO straight cuts!)
-  const frostX = 1040;
-  const frostY = 785;
-  const frostLayer = document.createElement('canvas');
-  frostLayer.width = WORLD_WIDTH - frostX;
-  frostLayer.height = WORLD_HEIGHT - frostY;
-  const frctx = frostLayer.getContext('2d')!;
-  const frGrad = frctx.createLinearGradient(0, 0, frostLayer.width, frostLayer.height);
-  frGrad.addColorStop(0, '#243C54');
-  frGrad.addColorStop(0.45, '#192D44');
-  frGrad.addColorStop(1, '#102034');
-  frctx.fillStyle = frGrad;
-  frctx.fillRect(0, 0, frostLayer.width, frostLayer.height);
-
-  // Subtle crystalline slate tiles
-  for (let ty = 0; ty < frostLayer.height; ty += 56) {
-    const rowOff = (Math.floor(ty / 56) % 2) * 28;
-    for (let tx = -28; tx < frostLayer.width + 28; tx += 56) {
-      const seed = hash(tx * 0.41 + ty * 0.87 + 7);
-      frctx.fillStyle =
-        seed > 0.6 ? 'rgba(155, 224, 255, 0.07)' : seed < 0.25 ? 'rgba(6, 14, 24, 0.14)' : 'rgba(92, 180, 224, 0.035)';
-      frctx.beginPath();
-      frctx.roundRect(tx + rowOff + 3, ty + 3, 50, 50, 7);
-      frctx.fill();
-    }
-  }
-  // Soft frost cracks
-  frctx.strokeStyle = 'rgba(130, 220, 255, 0.28)';
-  frctx.lineWidth = 2;
-  frctx.beginPath();
-  frctx.moveTo(470, 150);
-  frctx.lineTo(530, 205);
-  frctx.lineTo(610, 195);
-  frctx.moveTo(810, 210);
-  frctx.lineTo(870, 265);
-  frctx.lineTo(940, 250);
-  frctx.stroke();
-
-  // Compute organic combined 2D radial/wavy mask so top & left borders NEVER form a straight line!
-  const maskCanvas = document.createElement('canvas');
-  maskCanvas.width = frostLayer.width;
-  maskCanvas.height = frostLayer.height;
-  const fmctx = maskCanvas.getContext('2d')!;
-  const getFrostTopYLocal = (lx: number): number => {
-    const wx = lx + frostX;
-    return (
-      86 +
-      Math.sin(wx * 0.009 + 0.4) * 28 +
-      Math.cos(wx * 0.023 + 1.8) * 16 +
-      Math.sin(wx * 0.048) * 7
-    );
-  };
-  const getFrostLeftXLocal = (ly: number): number => {
-    const wy = ly + frostY;
-    return (
-      92 +
-      Math.sin(wy * 0.011 + 1.1) * 26 +
-      Math.cos(wy * 0.029) * 14 +
-      Math.sin(wy * 0.062) * 6
-    );
-  };
-  // Fill interior softly using organic rounded curve along both west & north rims
-  fmctx.fillStyle = '#000';
-  fmctx.beginPath();
-  fmctx.moveTo(frostLayer.width, frostLayer.height);
-  for (let ly = frostLayer.height; ly >= 132; ly -= 10) {
-    fmctx.lineTo(getFrostLeftXLocal(ly), ly);
-  }
-  fmctx.quadraticCurveTo(getFrostLeftXLocal(100) + 12, getFrostTopYLocal(100) + 12, 136, getFrostTopYLocal(136));
-  for (let lx = 140; lx <= frostLayer.width; lx += 10) {
-    fmctx.lineTo(lx, getFrostTopYLocal(lx));
-  }
-  fmctx.lineTo(frostLayer.width, frostLayer.height);
-  fmctx.closePath();
-  fmctx.filter = 'blur(34px)';
-  fmctx.fill();
-  fmctx.filter = 'none';
-  frctx.globalCompositeOperation = 'destination-in';
-  frctx.drawImage(maskCanvas, 0, 0);
-  frctx.globalCompositeOperation = 'source-over';
-  ctx.drawImage(frostLayer, frostX, frostY);
-
-  // Scatter frosted & mossy transition stones along the organic Frost Cavern rim
-  for (let i = 0; i < 28; i += 1) {
-    const alongTop = i < 19;
-    const tx = alongTop ? 1140 + i * 54 + (hash(i * 3.1) - 0.5) * 26 : 1122 + (hash(i * 4.7) - 0.5) * 34;
-    if (alongTop && ((tx > 1295 && tx < 1405) || (tx > 1830 && tx < 1945))) continue; // Keep entrances open!
-    const ty = alongTop
-      ? frostY + getFrostTopYLocal(tx - frostX) + (hash(i * 5.9) - 0.5) * 22
-      : 875 + (i - 19) * 38 + (hash(i * 2.7) - 0.5) * 16;
-    const rx = 10 + hash(i * 2.3) * 12;
-    const ry = 6 + hash(i * 6.1) * 7;
-    ctx.fillStyle = 'rgba(10, 20, 34, 0.32)';
-    ctx.beginPath();
-    ctx.ellipse(tx + 1, ty + 2, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = tx > 1520 ? '#4B556B' : '#586E7D';
-    ctx.beginPath();
-    ctx.ellipse(tx, ty, rx * 0.88, ry * 0.85, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#A8D4EC';
-    ctx.beginPath();
-    ctx.ellipse(tx - rx * 0.12, ty - ry * 0.15, rx * 0.45, ry * 0.35, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Soft feathered stone stepping trails from southern woods & Ember Cavern into Frost Cavern
-  const drawSoftTrail = (x1: number, y1: number, x2: number, y2: number, color: string, stoneColor: string) => {
-    const steps = Math.max(4, Math.round(Math.hypot(x2 - x1, y2 - y1) / 28));
-    for (let i = 0; i <= steps; i += 1) {
-      const f = i / steps;
-      const sx = x1 + (x2 - x1) * f + Math.sin(f * Math.PI * 2.5) * 9;
-      const sy = y1 + (y2 - y1) * f;
-      const g = ctx.createRadialGradient(sx, sy, 4, sx, sy, 36);
-      g.addColorStop(0, color);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(sx, sy, 36, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(18, 28, 42, 0.3)';
-      ctx.beginPath();
-      ctx.ellipse(sx, sy + 2, 10, 5.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = stoneColor;
-      ctx.beginPath();
-      ctx.ellipse(sx, sy, 9, 4.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  };
-  drawSoftTrail(1348, 795, 1326, 965, 'rgba(116, 178, 214, 0.24)', '#8DB8CF');
-  drawSoftTrail(1885, 795, 1870, 955, 'rgba(110, 146, 192, 0.2)', '#7E9FB8');
-
-  // Glowing Frost Arena ring
-  ctx.fillStyle = '#1E3650';
-  ctx.beginPath();
-  ctx.ellipse(1860, 1065, 132, 84, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(110, 214, 255, 0.55)';
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  // Luminous Underground Spring Pool & fishing dock (for Frost Koi!)
   const spX = 1320;
   const spY = 1070;
-  ctx.fillStyle = 'rgba(92, 225, 201, 0.16)';
-  ctx.beginPath();
-  ctx.ellipse(spX, spY, 122, 82, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#335E7A';
-  ctx.beginPath();
-  ctx.ellipse(spX, spY, 102, 66, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#1E6D8C';
-  ctx.beginPath();
-  ctx.ellipse(spX, spY, 90, 58, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#4FD2C2';
-  ctx.beginPath();
-  ctx.ellipse(spX, spY + 2, 78, 48, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#9EFFF0';
-  ctx.beginPath();
-  ctx.ellipse(spX - 18, spY - 12, 34, 14, -0.2, 0, Math.PI * 2);
-  ctx.fill();
+  paintWater(ctx, spX, spY, 92, 58, SPRING);
   // Frost dock on north bank
   ctx.fillStyle = '#2A1E1B';
   ctx.fillRect(spX - 28, spY - 68, 56, 42);
@@ -670,7 +433,7 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D, language: Langua
   ridgeGrad.addColorStop(0.55, 'rgba(168, 224, 122, 0.1)');
   ridgeGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = ridgeGrad;
-  ctx.fillRect(110, 0, WORLD_WIDTH - 110, 126);
+  ctx.fillRect(110, 0, 1420, 126);
 
   // 2. Painterly soft-edged dirt paths & farm soil pad (NO boxy dark outline borders!)
   const drawSoftDirtPath = (x: number, y: number, w: number, h: number, r = 22) => {
@@ -783,23 +546,9 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D, language: Langua
     ctx.fillRect(px + 1, 376, 5, 2);
   }
 
-  ctx.save();
-  ctx.filter = 'blur(8px)';
-  const caveRoadGrad = ctx.createLinearGradient(1270, 362, 1705, 362);
-  caveRoadGrad.addColorStop(0, 'rgba(186, 143, 89, 0.85)');
-  caveRoadGrad.addColorStop(0.45, 'rgba(130, 108, 86, 0.65)');
-  caveRoadGrad.addColorStop(0.75, 'rgba(78, 70, 82, 0.48)');
-  caveRoadGrad.addColorStop(1, 'rgba(42, 34, 48, 0)');
-  ctx.fillStyle = caveRoadGrad;
-  ctx.beginPath();
-  ctx.roundRect(1265, 338, 445, 48, 22);
-  ctx.fill();
-  ctx.filter = 'none';
-  ctx.restore();
-
-  for (let sx = 602; sx < 1648; sx += 34) {
+  for (let sx = 602; sx < 1500; sx += 34) {
     const py = 352 + ((sx * 13) % 18);
-    const stoneBlend = sx > 1320;
+    const stoneBlend = sx > 1400;
     ctx.fillStyle = stoneBlend ? '#3D3742' : '#9C7346';
     ctx.beginPath();
     ctx.ellipse(sx, py + 2, 9, 5.5, 0, 0, Math.PI * 2);
@@ -957,26 +706,7 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D, language: Langua
   // 5. Forest pond & timber footbridge
   const pondX = 810;
   const pondY = 560;
-  ctx.fillStyle = '#4E7D42';
-  ctx.beginPath();
-  ctx.ellipse(pondX, pondY, 102, 70, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#BFA070';
-  ctx.beginPath();
-  ctx.ellipse(pondX, pondY, 92, 62, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#2A5C7F';
-  ctx.beginPath();
-  ctx.ellipse(pondX, pondY, 82, 54, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#4EA6D8';
-  ctx.beginPath();
-  ctx.ellipse(pondX, pondY + 2, 74, 46, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#85D4F7';
-  ctx.beginPath();
-  ctx.ellipse(pondX - 18, pondY - 10, 34, 16, -0.2, 0, Math.PI * 2);
-  ctx.fill();
+  paintWater(ctx, pondX, pondY, 84, 55, POND);
 
   const drawLily = (lx: number, ly: number, flower = false) => {
     ctx.fillStyle = '#2A552F';
@@ -1007,24 +737,7 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D, language: Langua
   drawLily(pondX + 22, pondY + 24, true);
 
   // 5b. Village lake with a fishing dock on the north bank
-  const lakeRing = (grow: number, color: string) => {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    for (let i = 0; i <= 72; i += 1) {
-      const a = (i / 72) * Math.PI * 2;
-      const wobble = 1 + Math.sin(a * 3 + 0.7) * 0.03 + Math.sin(a * 5) * 0.018;
-      ctx.lineTo(LAKE.x + Math.cos(a) * (LAKE.rx + grow) * wobble, LAKE.y + Math.sin(a) * (LAKE.ry + grow) * wobble);
-    }
-    ctx.fill();
-  };
-  lakeRing(20, '#4E7D42');
-  lakeRing(11, '#BFA070');
-  lakeRing(2, '#2A5C7F');
-  lakeRing(-7, '#4EA6D8');
-  ctx.fillStyle = '#85D4F7';
-  ctx.beginPath();
-  ctx.ellipse(LAKE.x - 40, LAKE.y - 18, 52, 20, -0.15, 0, Math.PI * 2);
-  ctx.fill();
+  paintWater(ctx, LAKE.x, LAKE.y, LAKE.rx + 2, LAKE.ry + 2, POND);
   drawLily(LAKE.x - 82, LAKE.y + 22, true);
   drawLily(LAKE.x - 60, LAKE.y + 38);
   drawLily(LAKE.x + 84, LAKE.y - 8);
@@ -1116,6 +829,6 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D, language: Langua
   drawSign(426, 524, `↓ ${getZoneLabel('farm', language)}`);
   drawSign(282, 850, `↓ ${getZoneLabel('lakeside', language)}`);
   drawSign(712, 1100, `→ ${getZoneLabel('forest', language)}`);
-  drawSign(1496, 312, `→ ${getZoneLabel('cavern', language)}`);
+  drawSign(1424, 312, `→ ${getZoneLabel('cavern', language)}`);
   drawSign(1348, 845, `↓ ${getZoneLabel('frost_cavern', language)}`);
 }

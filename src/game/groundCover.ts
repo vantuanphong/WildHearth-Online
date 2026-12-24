@@ -1,0 +1,191 @@
+import { getCave, getCaveAir, getCaveGround } from './caves';
+import { WORLD_HEIGHT, WORLD_MIN_X, WORLD_WIDTH } from './data';
+import { hash2, noise } from './noise';
+import { getShorelineX, paintWoodTrails } from './terrain';
+import { LAKE } from './village';
+
+/** What weather leaves behind: puddles, snow on the ground, snow on trees and roofs. */
+const SCALE = 2;
+type Cover = 'snow' | 'puddles';
+const covers = new Map<Cover, HTMLCanvasElement>();
+
+const inWater = (x: number, y: number) =>
+  x < getShorelineX(y) + 34 ||
+  Math.hypot((x - 810) / 92, (y - 560) / 62) < 1 ||
+  Math.hypot((x - LAKE.x) / (LAKE.rx + 8), (y - LAKE.y) / (LAKE.ry + 8)) < 1;
+
+function getCover(kind: Cover): HTMLCanvasElement {
+  const known = covers.get(kind);
+  if (known) return known;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil((WORLD_WIDTH - WORLD_MIN_X) / SCALE);
+  canvas.height = Math.ceil(WORLD_HEIGHT / SCALE);
+  const ctx = canvas.getContext('2d')!;
+  const image = ctx.createImageData(canvas.width, canvas.height);
+  const px = image.data;
+  for (let y = 0; y < canvas.height; y += 1) {
+    const wy = y * SCALE;
+    for (let x = 0; x < canvas.width; x += 1) {
+      const wx = WORLD_MIN_X + x * SCALE;
+      if (wx < -260 || getCave(wx, wy) || inWater(wx, wy)) continue;
+      const i = (y * canvas.width + x) * 4;
+      if (kind === 'snow') {
+        const n = noise(wx * 0.62, wy * 0.8);
+        const depth = n + (hash2(x, y) - 0.5) * 0.16;
+        if (depth < 0.36) continue;
+        const shade = n < 0.4 ? 0 : n > 0.62 ? 2 : 1;
+        px[i] = [196, 222, 240][shade];
+        px[i + 1] = [214, 232, 246][shade];
+        px[i + 2] = [234, 243, 250][shade];
+        px[i + 3] = depth < 0.45 ? 160 : 226;
+      } else {
+        const n = noise(wx * 0.85 + 90, wy * 1.7 + 40);
+        if (n < 0.79) continue;
+        const rim = n < 0.808;
+        const shine = noise(wx * 0.5, wy * 3) > 0.62;
+        px[i] = rim ? 58 : shine ? 178 : 108;
+        px[i + 1] = rim ? 70 : shine ? 204 : 142;
+        px[i + 2] = rim ? 82 : shine ? 226 : 176;
+        px[i + 3] = rim ? 120 : 176;
+      }
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  covers.set(kind, canvas);
+  return canvas;
+}
+
+export function drawGroundCover(
+  ctx: CanvasRenderingContext2D,
+  kind: Cover,
+  amount: number,
+  view: { x: number; y: number; w: number; h: number }
+) {
+  if (amount <= 0.01) return;
+  const cover = getCover(kind);
+  const sx = Math.max(0, Math.floor((view.x - WORLD_MIN_X) / SCALE) - 4);
+  const sy = Math.max(0, Math.floor(view.y / SCALE) - 4);
+  const sw = Math.min(cover.width - sx, Math.ceil(view.w / SCALE) + 8);
+  const sh = Math.min(cover.height - sy, Math.ceil(view.h / SCALE) + 8);
+  if (sw <= 0 || sh <= 0) return;
+  ctx.globalAlpha = amount;
+  ctx.drawImage(cover, sx, sy, sw, sh, WORLD_MIN_X + sx * SCALE, sy * SCALE, sw * SCALE, sh * SCALE);
+  ctx.globalAlpha = 1;
+}
+
+type Sprite = HTMLCanvasElement;
+const caps = new WeakMap<Sprite, HTMLCanvasElement>();
+
+/** White that settles wherever a sprite's outline or its highlights face the sky. */
+function getSnowCap(sprite: Sprite, reach: number): HTMLCanvasElement {
+  const known = caps.get(sprite);
+  if (known) return known;
+  const h = 110;
+  const w = Math.max(1, Math.round((sprite.width / sprite.height) * h));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(sprite, 0, 0, w, h);
+  const image = ctx.getImageData(0, 0, w, h);
+  const src = new Uint8ClampedArray(image.data);
+  const solid = (x: number, y: number) => y >= 0 && src[(y * w + x) * 4 + 3] > 120;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const i = (y * w + x) * 4;
+      image.data[i + 3] = 0;
+      if (!solid(x, y) || y > h * reach) continue;
+      const light = (src[i] * 0.3 + src[i + 1] * 0.55 + src[i + 2] * 0.15) / 255;
+      let edge = 0;
+      while (edge < 6 && solid(x, y - edge - 1)) edge += 1;
+      const settled = edge < 2 + noise(x * 7, 4) * 3;
+      const lit = light > 0.36 + (y / h) * 0.2 && noise(x * 5, y * 6) > 0.46;
+      if (!settled && !lit) continue;
+      const bright = settled ? 1 : 0.86 + light * 0.14;
+      image.data[i] = 236 * bright;
+      image.data[i + 1] = 244 * bright;
+      image.data[i + 2] = 252;
+      image.data[i + 3] = settled ? 245 : 205;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  caps.set(sprite, canvas);
+  return canvas;
+}
+
+export function drawSnowCap(ctx: CanvasRenderingContext2D, sprite: Sprite, x: number, y: number, w: number, h: number, amount: number, reach = 0.86) {
+  if (amount <= 0.03) return;
+  const alpha = ctx.globalAlpha;
+  ctx.globalAlpha = alpha * amount;
+  ctx.drawImage(getSnowCap(sprite, reach), x, y, w, h);
+  ctx.globalAlpha = alpha;
+}
+
+export interface Caster {
+  sprite: Sprite;
+  x: number;
+  /** Where the sprite touches the ground. */
+  y: number;
+  w: number;
+  h: number;
+}
+
+const silhouettes = new WeakMap<Sprite, HTMLCanvasElement>();
+
+function getSilhouette(sprite: Sprite): HTMLCanvasElement {
+  const known = silhouettes.get(sprite);
+  if (known) return known;
+  const canvas = document.createElement('canvas');
+  canvas.height = 80;
+  canvas.width = Math.max(1, Math.round((sprite.width / sprite.height) * 80));
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(sprite, 0, 0, canvas.width, canvas.height);
+  ctx.globalCompositeOperation = 'source-in';
+  ctx.fillStyle = '#141A30';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  silhouettes.set(sprite, canvas);
+  return canvas;
+}
+
+let layer: HTMLCanvasElement | null = null;
+
+/** Long shadows that swing round with the sun. Overlapping ones merge instead of doubling up. */
+export function drawSunShadows(
+  ctx: CanvasRenderingContext2D,
+  casters: Caster[],
+  sun: { lean: number; alpha: number },
+  view: { x: number; y: number; w: number; h: number }
+) {
+  if (sun.alpha <= 0.01 || !casters.length) return;
+  layer ??= document.createElement('canvas');
+  const w = Math.ceil(view.w / SCALE) + 4;
+  const h = Math.ceil(view.h / SCALE) + 4;
+  if (layer.width !== w || layer.height !== h) {
+    layer.width = w;
+    layer.height = h;
+  }
+  const l = layer.getContext('2d')!;
+  l.setTransform(1, 0, 0, 1, 0, 0);
+  l.clearRect(0, 0, w, h);
+  const x0 = Math.floor(view.x / SCALE) * SCALE - SCALE;
+  const y0 = Math.floor(view.y / SCALE) * SCALE - SCALE;
+  for (const c of casters) {
+    l.setTransform(1 / SCALE, 0, -sun.lean / SCALE, 0.42 / SCALE, (c.x - x0) / SCALE, (c.y - y0) / SCALE);
+    l.drawImage(getSilhouette(c.sprite), -c.w / 2, -c.h, c.w, c.h);
+  }
+  ctx.globalAlpha = sun.alpha;
+  ctx.drawImage(layer, x0, y0, w * SCALE, h * SCALE);
+  ctx.globalAlpha = 1;
+}
+
+/** Paints the slow one-off pieces while the title screen is up, a bit at a time. */
+export function prepareGround(): () => void {
+  const jobs = [() => getCaveGround(), () => paintWoodTrails(null), () => getCover('snow'), () => getCover('puddles'), () => getCaveAir()];
+  let timer = 0;
+  const next = () => {
+    jobs.shift()?.();
+    if (jobs.length) timer = window.setTimeout(next, 60);
+  };
+  timer = window.setTimeout(next, 300);
+  return () => window.clearTimeout(timer);
+}
