@@ -128,6 +128,10 @@ export interface Caster {
   y: number;
   w: number;
   h: number;
+  /** Half the width of the shade right under it, for what has leaves overhead or sits heavy on the ground. */
+  shade?: number;
+  /** Leaves let spots of sun through. */
+  leafy?: boolean;
 }
 
 /** Bars standing on a line, such as the posts and rails of a fence: x from the foot, bottom and top height. */
@@ -154,6 +158,35 @@ function getSilhouette(sprite: Sprite): HTMLCanvasElement {
   return canvas;
 }
 
+const POOL_W = 64;
+const POOL_H = 28;
+const pools = new Map<string, HTMLCanvasElement>();
+
+/** A patch of shade with a ragged rim, in a few shapes so a row of trees does not repeat itself. */
+function getPool(shape: number, leafy: boolean): HTMLCanvasElement {
+  const key = `${shape}${leafy}`;
+  const known = pools.get(key);
+  if (known) return known;
+  const canvas = document.createElement('canvas');
+  canvas.width = POOL_W;
+  canvas.height = POOL_H;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#141A30';
+  for (let y = 0; y < POOL_H; y += 1) {
+    for (let x = 0; x < POOL_W; x += 1) {
+      const dx = (x + 0.5) / (POOL_W / 2) - 1;
+      const dy = (y + 0.5) / (POOL_H / 2) - 1;
+      const far = Math.hypot(dx, dy);
+      const rim = leafy ? 0.72 + noise(x * 9 + shape * 90, y * 15) * 0.42 : 0.9 + noise(x * 6, y * 9) * 0.1;
+      if (far > rim) continue;
+      if (leafy && far > 0.3 && noise(x * 17 + 40, y * 26 + shape * 70) > 0.71) continue;
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  pools.set(key, canvas);
+  return canvas;
+}
+
 let layer: HTMLCanvasElement | null = null;
 
 /** Long shadows that swing round with the sun. Overlapping ones merge instead of doubling up. */
@@ -163,7 +196,7 @@ export function drawSunShadows(
   sun: { lean: number; alpha: number },
   view: { x: number; y: number; w: number; h: number }
 ) {
-  if (sun.alpha <= 0.01 || !casters.length) return;
+  if (!casters.length) return;
   layer ??= document.createElement('canvas');
   const w = Math.ceil(view.w / SCALE) + 4;
   const h = Math.ceil(view.h / SCALE) + 4;
@@ -176,6 +209,26 @@ export function drawSunShadows(
   l.clearRect(0, 0, w, h);
   const x0 = Math.floor(view.x / SCALE) * SCALE - SCALE;
   const y0 = Math.floor(view.y / SCALE) * SCALE - SCALE;
+  const drawPools = (lean: number) => {
+    l.setTransform(1 / SCALE, 0, 0, 1 / SCALE, -x0 / SCALE, -y0 / SCALE);
+    for (const c of casters) {
+      if ('bars' in c || !c.shade) continue;
+      const tall = c.shade * (c.leafy ? 0.44 : 0.3);
+      const x = c.x + lean * c.h * (c.leafy ? 0.3 : 0);
+      l.drawImage(getPool(Math.abs(Math.round(c.x + c.y)) % 4, Boolean(c.leafy)), x - c.shade, c.y - 4 - tall, c.shade * 2, tall * 2);
+    }
+  };
+  // Shade right under things is there in any weather, or they would seem to float
+  l.imageSmoothingEnabled = false;
+  drawPools(0);
+  ctx.globalAlpha = 0.27;
+  ctx.drawImage(layer, x0, y0, w * SCALE, h * SCALE);
+  ctx.globalAlpha = 1;
+  if (sun.alpha <= 0.01) return;
+  l.setTransform(1, 0, 0, 1, 0, 0);
+  l.clearRect(0, 0, w, h);
+  drawPools(sun.lean);
+  l.imageSmoothingEnabled = true;
   for (const c of casters) {
     l.setTransform(1 / SCALE, 0, -sun.lean / SCALE, 0.42 / SCALE, (c.x - x0) / SCALE, (c.y - y0) / SCALE);
     if ('bars' in c) {

@@ -118,7 +118,7 @@ import {
 import { takeItem } from './petFood';
 import { MOUNTS, whyNotRide } from './riding';
 import {
-  BRIDGE, CAMPS, CLIFF_Y, FALLS, HOP_END, HOP_START, HOP_STONES, NORTH_CHESTS, NORTH_TOP, UNDER_FALLS, VALLEY_TOP, getFlow, getRiverDepth, getWhirl, isOnBridge, isOnLedge, getLyingSnow, keepInValley,
+  BRIDGE, CAMPS, CLIFF_Y, FALLS, HOP_END, HOP_START, HOP_STONES, NORTH_CHESTS, NORTH_TOP, UNDER_FALLS, VALLEY_TOP, WALL_TREES, getFlow, getRiverDepth, getWhirl, isOnBridge, isOnLedge, getLyingSnow, keepInValley,
 } from './north';
 import { drawNorthCover, drawNorthGround, getNorthOverview } from './northGround';
 import { drawDragonflies, getNorthLife, updateNorthLife } from './northLife';
@@ -8827,14 +8827,16 @@ export class WildHearthEngine {
 
   private getShadowCasters(isVisible: (x: number, y: number) => boolean): Array<Caster | BarCaster> {
     const casters: Array<Caster | BarCaster> = getStructureCasters(isVisible);
-    const add = (sprite: HTMLCanvasElement | null, x: number, y: number, size: { w?: number; h?: number }) => {
+    const add = (sprite: HTMLCanvasElement | null, x: number, y: number, size: { w?: number; h?: number }, shade?: number, leafy?: boolean) => {
       if (!sprite || !isVisible(x, y)) return;
       const ratio = sprite.width / sprite.height;
       const h = size.h ?? size.w! / ratio;
-      casters.push({ sprite, x, y, w: size.w ?? h * ratio, h });
+      const w = size.w ?? h * ratio;
+      casters.push({ sprite, x, y, w, h, shade: shade && w * shade, leafy });
     };
-    for (const tree of TREES) add(getLoadedSprite(`${tree.kind}Tree`), tree.x, tree.y + 10, { h: treeHeight(tree.kind) });
-    for (const palm of PALM_TREES) add(getLoadedSprite('palmTree'), palm.x, palm.y + 8, { h: 142 * palm.scale });
+    for (const tree of TREES) add(getLoadedSprite(`${tree.kind}Tree`), tree.x, tree.y + 10, { h: treeHeight(tree.kind) }, 0.5, true);
+    for (const tree of WALL_TREES) add(getLoadedSprite(`${tree.kind}Tree`), tree.x, tree.y + 10, { h: tree.h }, 0.5, true);
+    for (const palm of PALM_TREES) add(getLoadedSprite('palmTree'), palm.x, palm.y + 8, { h: 142 * palm.scale }, 0.4, true);
     for (const lantern of LANTERNS) add(getLoadedSprite('lanternPost'), lantern.x, lantern.y + 7, { h: 64 });
     for (const house of HOUSES) add(getHouseImage(house.roof), house.x, house.y - 3, { w: house.w });
     for (const stall of VILLAGE_STALLS) add(getStallImage(stall.awning), stall.x, stall.y + 5, { w: 120 });
@@ -8845,16 +8847,17 @@ export class WildHearthEngine {
     for (const prop of SCENERY) {
       if (prop.kind === 'shell' || getCave(prop.x, prop.y)) continue;
       const image = getPropImage(prop);
-      add(image, prop.x, prop.y + 2, { h: image.height * 2 });
+      add(image, prop.x, prop.y + 2, { h: image.height * 2 }, 0.5);
     }
     for (const [x, y] of BENCHES) add(getLoadedSprite('bench'), x, y + 4, { w: 64 });
     for (const p of VILLAGE_PROPS) {
       const sprite = p.kind === 'pot' ? 'flowerPot' : p.kind === 'bench' ? 'bench' : p.kind === 'barrel' ? 'barrel' : 'crate';
       add(getLoadedSprite(sprite), p.x, p.y + 4, { w: p.kind === 'bench' ? 64 : p.kind === 'pot' ? 24 : p.kind === 'barrel' ? 30 : 36 });
     }
-    add(getLoadedSprite('well'), 558, 772, { h: 70 });
-    for (const [x, y] of BUSHES) add(getLoadedSprite('bush'), x, y + 8, { h: 36 });
-    for (const plant of FRUIT_PLANTS) if (plant.kind === 'bush') add(getLoadedSprite('bush'), plant.x, plant.y + 8, { h: 38 });
+    add(getLoadedSprite('well'), 558, 772, { h: 70 }, 0.5);
+    if (isVisible(HEARTH.x, HEARTH.y)) add(getLoadedSprite('hearth'), HEARTH.x, HEARTH.y + 26, { w: 104 });
+    for (const [x, y] of BUSHES) add(getLoadedSprite('bush'), x, y + 8, { h: 36 }, 0.52);
+    for (const plant of FRUIT_PLANTS) if (plant.kind === 'bush') add(getLoadedSprite('bush'), plant.x, plant.y + 8, { h: 38 }, 0.52);
 
     // Everyone on their feet; caves have no sun
     const outside = (x: number, y: number) => !getCave(x, y);
