@@ -1,11 +1,12 @@
 import { ReactNode, useEffect, useState, useSyncExternalStore } from 'react';
 import { localize } from '../game/content';
 import { CARD_ACTIONS, PASSIVE_SKILLS, TIER_META, isPassiveCardAction } from '../game/data';
-import { getDayPhaseLabel, getQuestTitle, getWeaponLabel, getWeatherLabel, getZoneLabel, t } from '../game/i18n';
+import { formatHour, getHour } from '../game/clock';
+import { getQuestTitle, getWeaponLabel, getWeatherLabel, getZoneLabel, t } from '../game/i18n';
 import { TOUCH_LAYOUT_QUERY, getMinimapRect, isTouchLayout } from '../game/layout';
 import { getTutorialText } from '../game/tutorial';
 import { ComboCard, LiveHudSnapshot, PlayerSave, WeaponType } from '../game/types';
-import { CardSkillGlyph, PassiveSkillGlyph, PixelItemIcon, WeaponGlyph } from './CardArt';
+import { CardSkillGlyph, PixelItemIcon, WeaponGlyph } from './CardArt';
 import { HeroPortrait } from './HeroPortrait';
 import { HudIcon } from './HudIcons';
 import { PixelPortrait } from './PixelPortrait';
@@ -220,7 +221,7 @@ export function HudOverlay({
         onClick={() => onManualCard(slot)}
       >
         <span className="absolute inset-x-1 bottom-0.5 h-[3px]" style={{ background: TIER_META[card.tier].border }} />
-        <CardSkillGlyph actionId={card.actionId} className="hud-glyph" color={action.accent} />
+        <CardSkillGlyph actionId={card.actionId} className="skill-art" />
       </Slot>
     );
   });
@@ -371,7 +372,7 @@ export function HudOverlay({
           </span>
           {aura && (
             <span title={localize(aura.name, lang)}>
-              <PassiveSkillGlyph id={aura.id} className="h-4 w-4" color={aura.color} />
+              <CardSkillGlyph actionId={aura.id} className="h-5 w-5" />
             </span>
           )}
           {hud.activeMealBuff && (
@@ -436,8 +437,7 @@ export function HudOverlay({
       />
       <div className="absolute flex flex-col items-end" style={{ top: hud.indoors ? 10 : minimap.y + minimap.h + 14, right: minimap.y - 8 }}>
         <p className="hud-outline text-[13px] font-semibold">
-          {t(lang, 'Day', 'Ngày')} {hud.dayCount}, {getWeatherLabel(hud.weather, lang).toLowerCase()}
-          {!touch && `, ${getDayPhaseLabel(hud.dayPhaseLabel, lang).toLowerCase()}`}
+          {t(lang, 'Day', 'Ngày')} {hud.dayCount}, <span className="tabular-nums">{formatHour(getHour(hud.timeOfDay))}</span>, {getWeatherLabel(hud.weather, lang).toLowerCase()}
         </p>
         <div className={`pointer-events-auto mt-1.5 flex flex-wrap justify-end gap-1 ${touch ? 'w-[156px]' : ''}`}>
           <Slot label={t(lang, 'Bag', 'Túi đồ')} hotkey={key('I')} onClick={() => onOpenModal('bag')}>

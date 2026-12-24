@@ -152,6 +152,8 @@ export interface PlayerSave {
   tutorial?: number;
   /** The day seeds were last gathered in the greenhouse. */
   greenhouseDay?: number;
+  /** Decides the weather of every day to come. */
+  weatherSeed?: number;
   plots: FarmPlot[];
   monstersDefeated: number;
   petsCaught: number;

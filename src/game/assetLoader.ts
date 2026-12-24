@@ -20,7 +20,7 @@ export type DrawnPlantKey =
 /** Things inside the houses, cut by tools/cut_furniture.py. */
 export type FurnitureSpriteKey =
   | 'inBed' | 'inStove' | 'inTable' | 'inChair' | 'inShelf' | 'inChest' | 'inWardrobe' | 'inWorkbench' | 'inCardtable'
-  | 'inBasket' | 'inRack' | 'inCounter' | 'inPlant' | 'inWindow' | 'inWheel' | 'inBarrels';
+  | 'inBasket' | 'inRack' | 'inCounter' | 'inPlant' | 'inWindow' | 'inWheel' | 'inBarrels' | 'inTv';
 
 export type LoadedSpriteKey =
   | FurnitureSpriteKey

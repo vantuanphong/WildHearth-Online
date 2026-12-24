@@ -1,6 +1,7 @@
 import { CSSProperties, useState } from 'react';
 import cottageUrl from '../assets/sprites/cottage.png';
 import { sfx } from '../game/audio';
+import { formatHour, getHour } from '../game/clock';
 import { localize } from '../game/content';
 import {
   BOSS_MATERIAL_META, CARD_ACTIONS, COOKING_RECIPES, COTTAGE_UPGRADES, CROP_META, CookingRecipe, FISH_META,
@@ -10,6 +11,7 @@ import { FRUITS, FRUIT_META } from '../game/fruit';
 import { getQuestTitle, getWeaponLabel, t } from '../game/i18n';
 import { FoodChoice, takeItem } from '../game/petFood';
 import { BossMaterialId, CookingRecipeId, CropId, DailyQuestKind, FishId, PlayerSave, RelicWeaponId, WeaponType } from '../game/types';
+import { TOWN_NPCS, WorldNpc } from '../game/village';
 import { PixelItemIcon, PixelItemKind, WeaponGlyph } from './CardArt';
 import { Keeper, Needs, Shelf } from './Counter';
 import { Detail, Panel, Price, Section, useNotice } from './Panel';
@@ -26,6 +28,7 @@ interface TownModalProps {
   initialTab?: TownTab;
   /** The villager being talked to, if any. */
   host?: string | null;
+  timeOfDay: number;
   onUpdate: (next: PlayerSave) => void;
   onSleep: () => void;
   onClose: () => void;
@@ -51,7 +54,7 @@ const QUEST_ICON: Record<DailyQuestKind, PixelItemKind | 'sword'> = {
 };
 
 export function TownModal({
-  save, initialTab = 'market', host, onUpdate, onSleep, onClose, onClaimQuest, onUpgradeWeapon, onCookRecipe, onCraftRelic, onEquipRelic,
+  save, initialTab = 'market', host, timeOfDay, onUpdate, onSleep, onClose, onClaimQuest, onUpgradeWeapon, onCookRecipe, onCraftRelic, onEquipRelic,
 }: TownModalProps) {
   const lang = save.language ?? 'en';
   const tr = (en: string, vi: string) => t(lang, en, vi);
@@ -98,6 +101,13 @@ export function TownModal({
       id, need, name: FISH_META[id].name, have: save.fishCaught[id] ?? 0,
     })),
   ];
+
+  const keeper = TOWN_NPCS.find((n) => n.id === (host && tab === initialTab ? host : KEEPER[tab])) ?? TOWN_NPCS[0];
+  const hour = getHour(timeOfDay);
+  const isOpen = (n: WorldNpc) => !n.hours || (hour >= n.hours[0] && hour < n.hours[1]);
+  // Cooking, building and quests go on at any hour; buying, selling and smithing do not
+  const closed = (tab === 'market' || tab === 'forge') && !isOpen(keeper);
+  const stillOpen = tab === 'market' ? TOWN_NPCS.find((n) => n.service === 'shop' && isOpen(n)) : undefined;
 
   const nextHome = COTTAGE_UPGRADES[save.cottageLevel] ?? null;
   const readyQuests = save.dailyQuests.filter((q) => q.progress >= q.target && !q.claimed).length;
@@ -150,9 +160,22 @@ export function TownModal({
       counter
       onClose={onClose}
     >
-      <Keeper key={tab} id={host && tab === initialTab ? host : KEEPER[tab]} lang={lang} />
+      <Keeper key={tab} npc={keeper} lang={lang}>
+        {closed && tr('We are closed for today.', 'Hôm nay nghỉ bán rồi.')}
+      </Keeper>
 
-      {tab === 'market' && (
+      {closed && keeper.hours && (
+        <div className="note closed-sign">
+          <h3 className="font-display text-3xl leading-none">{tr('Closed', 'Đóng cửa')}</h3>
+          <p className="mt-2">{tr(`Open from ${keeper.hours[0]}:00 to ${keeper.hours[1]}:00.`, `Mở từ ${keeper.hours[0]}:00 đến ${keeper.hours[1]}:00.`)}</p>
+          <p className="text-soft mt-1">
+            {tr(`It is ${formatHour(hour)} now.`, `Bây giờ là ${formatHour(hour)}.`)}
+            {stillOpen && ` ${tr(`${stillOpen.name} is still selling until ${stillOpen.hours?.[1]}:00.`, `${stillOpen.name} còn bán tới ${stillOpen.hours?.[1]}:00.`)}`}
+          </p>
+        </div>
+      )}
+
+      {tab === 'market' && !closed && (
         <>
             <Section title={tr('Buy', 'Mua')}>
               <div className="note-row" style={{ '--note': '116px' } as CSSProperties}>
@@ -219,7 +242,7 @@ export function TownModal({
         </>
       )}
 
-      {tab === 'forge' && (
+      {tab === 'forge' && !closed && (
         <>
           <Section title={tr('Weapons', 'Vũ khí')}>
             <div className="note-row">

@@ -65,6 +65,26 @@ def bow(limb: list[str], grip: list[str], tip: str, string: str) -> Image.Image:
     return im
 
 
+def fog() -> Image.Image:
+    """Three rolling bands of mist."""
+    im = Image.new('RGBA', (48, 48))
+    for top, left, right, tones in ((8, 9, 43, ['#F4F7F8', '#CBD5DA', '#9FAEB6']), (21, 3, 38, ['#E6ECEE', '#B9C6CD', '#8D9DA7']), (34, 10, 45, ['#D5DEE2', '#A7B6BE', '#7C8D98'])):
+        body = {}
+        for x in range(left, right):
+            end = min(x - left, right - 1 - x)
+            thick = 3 + min(4, end)
+            mid = top + 3 + round(math.sin(x * 0.42 + top) * 1.7)
+            for y in range(mid - thick // 2, mid - thick // 2 + thick):
+                body[x, y] = tones[0 if y < mid - 1 else 1 if y < mid + 2 else 2]
+        for x, y in body:
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                if (x + dx, y + dy) not in body:
+                    im.putpixel((x + dx, y + dy), INK)
+        for (x, y), c in body.items():
+            im.paste(c, (x, y, x + 1, y + 1))
+    return im
+
+
 OUT.mkdir(parents=True, exist_ok=True)
 for path in sorted(SRC.glob('*.webp')):
     if path.stem != 'seed_bag':
@@ -76,3 +96,4 @@ for crop in CROPS:
     bag.save(OUT / f'seed_{crop}.png', optimize=True)
 bow(['#C98F50', '#96622F', '#6B4123'], ['#8FC06A', '#5E9447', '#3F6E32'], '#E9D09C', '#8A6A42').save(OUT / 'bow.png', optimize=True)
 bow(['#E6FBFF', '#86D4F2', '#3F8FC4'], ['#F1F3F6', '#B4BAC6', '#737A8A'], '#FFFFFF', '#6F9FBF').save(OUT / 'relic_bow.png', optimize=True)
+fog().save(OUT / 'weather_fog.png', optimize=True)

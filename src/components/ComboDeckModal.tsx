@@ -28,8 +28,6 @@ type Kind = 'attack' | 'support' | 'passive';
 const KINDS: Kind[] = ['attack', 'support', 'passive'];
 const kindOf = (id: CardActionId): Kind =>
   isPassiveCardAction(id) ? 'passive' : CARD_ACTIONS[id].role === 'attack' ? 'attack' : 'support';
-/** Tier colours dark enough to read on paper. */
-const TIER_INK: Record<CardTier, string> = { common: '#6B5A48', rare: '#245F96', epic: '#7034AE', legend: '#8A5A06' };
 
 const byStrength = (a: ComboCard, b: ComboCard) =>
   TIER_ORDER[b.tier] - TIER_ORDER[a.tier] || b.level - a.level || a.actionId.localeCompare(b.actionId);
@@ -216,7 +214,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
               pick(c.uid);
             }}
           >
-            <CardSkillGlyph actionId={c.actionId} className="hud-glyph" color={CARD_ACTIONS[c.actionId].accent} />
+            <CardSkillGlyph actionId={c.actionId} className="skill-art" />
             <span className="hud-key">{i + 1}</span>
           </button>
         ) : (
@@ -243,22 +241,18 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
       key={c.uid}
       type="button"
       {...drag(c.uid)}
-      className="tile"
+      className={`skill-card tier-${c.tier}`}
       aria-pressed={c.uid === cardUid}
       title={fullName(c)}
       onClick={() => pick(c.uid)}
     >
-      <span className="panel-icon">
-        <CardSkillGlyph actionId={c.actionId} color={CARD_ACTIONS[c.actionId].accent} />
+      <span className="skill-card-art">
+        <CardSkillGlyph actionId={c.actionId} />
+        {slotOf(c.uid) >= 0 && <span className="tag-use">{tr('Slot', 'Ô')} {slotOf(c.uid) + 1}</span>}
+        {fusable.has(c.uid) && <span className="tag-fuse">{tr('Fuse', 'Ghép')}</span>}
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="block leading-tight font-bold">{loc(CARD_ACTIONS[c.actionId].name)}</span>
-        <span className="flex flex-wrap items-center gap-x-1.5 text-[13px]" style={{ color: TIER_INK[c.tier] }}>
-          {loc(TIER_META[c.tier].name)} +{c.level}
-          {slotOf(c.uid) >= 0 && <span className="tag-use">{tr('Slot', 'Ô')} {slotOf(c.uid) + 1}</span>}
-          {fusable.has(c.uid) && <span className="tag-fuse">{tr('Fuse', 'Ghép')}</span>}
-        </span>
-      </span>
+      <b>{loc(CARD_ACTIONS[c.actionId].name)}</b>
+      <span className="skill-card-tier">{loc(TIER_META[c.tier].name)} +{c.level}</span>
     </button>
   );
 
@@ -274,9 +268,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
     return (
       <>
         <div className="flex items-start gap-3 panel-detail-head">
-          <span className="panel-icon h-16 w-16">
-            <CardSkillGlyph actionId={c.actionId} className="h-11 w-11" color={meta.accent} />
-          </span>
+          <span className={`skill-frame tier-${c.tier}`}><CardSkillGlyph actionId={c.actionId} /></span>
           <div className="min-w-0 flex-1">
             <h3 className="font-display text-2xl leading-none">
               {loc(meta.name)} +{c.level}
@@ -421,10 +413,8 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
     const passive = PASSIVE_SKILLS.find((p) => p.id === id);
     return (
       <>
-        <div className="flex items-start gap-3">
-          <span className="panel-icon h-16 w-16">
-            <CardSkillGlyph actionId={id} className="h-11 w-11" color={meta.accent} />
-          </span>
+        <div className="flex items-start gap-3 panel-detail-head">
+          <span className="skill-frame"><CardSkillGlyph actionId={id} /></span>
           <div>
             <h3 className="font-display text-2xl leading-none">{loc(meta.name)}</h3>
             <p className="mt-1 text-sm font-bold" style={{ color: ELEMENT_META[meta.element].text }}>
@@ -492,6 +482,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
         setOpen(false);
       }}
       notice={notice}
+      counter
       onClose={onClose}
     >
       {tab === 'deck' && (
@@ -539,7 +530,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
                 ]}
                 onChange={setShow}
               />
-              <div className="tile-grid mt-3">{cards.map(cardTile)}</div>
+              <div className="skill-grid mt-3">{cards.map(cardTile)}</div>
               {cards.length === 0 && <p className="text-soft">{tr('No cards of this kind yet.', 'Chưa có thẻ loại này.')}</p>}
             </Section>
           </div>
@@ -556,14 +547,14 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
           <div className="min-w-0">
             {KINDS.map((k) => (
               <Section key={k} title={kindName[k]}>
-                <div className="tile-grid">
+                <div className="skill-grid">
                   {ACTIONS.filter((id) => kindOf(id) === k).map((id) => {
                     const count = save.cards.filter((c) => c.actionId === id).length;
                     return (
                       <button
                         key={id}
                         type="button"
-                        className={`tile ${count ? '' : 'tile-off'}`}
+                        className={`skill-card ${count ? '' : 'skill-card-off'}`}
                         aria-pressed={skillId === id}
                         aria-label={loc(CARD_ACTIONS[id].name)}
                         onClick={() => {
@@ -571,15 +562,9 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
                           setOpen(true);
                         }}
                       >
-                        <span className="panel-icon">
-                          <CardSkillGlyph actionId={id} color={CARD_ACTIONS[id].accent} />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block leading-tight font-bold">{loc(CARD_ACTIONS[id].name)}</span>
-                          <span className="text-soft block text-[13px]">
-                            {count ? tr(`You own ${count}`, `Có ${count} thẻ`) : tr('Not owned', 'Chưa có')}
-                          </span>
-                        </span>
+                        <span className="skill-card-art"><CardSkillGlyph actionId={id} /></span>
+                        <b>{loc(CARD_ACTIONS[id].name)}</b>
+                        <span className="text-soft text-[13px]">{count ? tr(`You own ${count}`, `Có ${count} thẻ`) : tr('Not owned', 'Chưa có')}</span>
                       </button>
                     );
                   })}

@@ -6,6 +6,7 @@ import { HudOverlay } from './components/HudOverlay';
 import { PetsModal } from './components/PetsModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TOWN_TAB, TownModal } from './components/TownModal';
+import { TvModal } from './components/TvModal';
 import { WorldMapModal } from './components/WorldMapModal';
 import { sfx } from './game/audio';
 import { WildHearthEngine } from './game/engine';
@@ -23,7 +24,7 @@ import {
 } from './game/storage';
 import { LanguageCode, LiveHudSnapshot, PlayerSave } from './game/types';
 
-type ActiveModal = null | 'bag' | 'deck' | 'pets' | 'shop' | 'forge' | 'kitchen' | 'home' | 'profile' | 'settings' | 'quests' | 'map';
+type ActiveModal = null | 'bag' | 'deck' | 'pets' | 'shop' | 'forge' | 'kitchen' | 'home' | 'profile' | 'settings' | 'quests' | 'map' | 'tv';
 
 export default function App() {
   const [screen, setScreen] = useState<'title' | 'playing'>('title');
@@ -222,12 +223,15 @@ export default function App() {
         />
       )}
 
+      {activeModal === 'tv' && <TvModal save={save} timeOfDay={hud?.timeOfDay ?? save.timeOfDay} onClose={() => setActiveModal(null)} />}
+
       {activeModal && activeModal in TOWN_TAB && (
         <TownModal
           key={activeModal}
           save={save}
           initialTab={TOWN_TAB[activeModal]}
           host={host}
+          timeOfDay={hud?.timeOfDay ?? save.timeOfDay}
           onUpdate={handleSaveUpdate}
           onSleep={() => engineRef.current?.sleepUntilMorning()}
           onClose={() => setActiveModal(null)}

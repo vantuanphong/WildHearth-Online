@@ -1,3 +1,4 @@
+import { getHour, getWeatherAt, passTime } from './clock';
 import { ensureSpritesLoaded, getLoadedSprite, getLoadedTile, getTileRevision } from './assetLoader';
 import { sfx } from './audio';
 import { BEACH_BONFIRE, BUSHES, CAVERN_CRYSTALS, FROST_CRYSTALS, LANTERNS, PALM_TREES, SPAWN_POINTS, TREES } from './constants';
@@ -282,7 +283,8 @@ export class WildHearthEngine {
   private frostBossRespawnTimer = 0;
   private nightMiniBossSpawnedNight = -1;
   private relicHitCounter = 0;
-  private weatherShiftTimer = 58;
+  /** What the forecast says for this hour. */
+  private dueWeather: WeatherType = 'sunny';
   private prevWeather: WeatherType = 'sunny';
   private weatherBlend = 1;
   /** Marked ground that is about to erupt. */
@@ -565,9 +567,11 @@ export class WildHearthEngine {
     this.frostBossRespawnTimer = 0;
     this.nightMiniBossSpawnedNight = -1;
     this.relicHitCounter = 0;
-    this.weatherShiftTimer = 58;
     this.prevWeather = this.save.weather;
     this.weatherBlend = 1;
+    this.save.weatherSeed ??= Math.floor(Math.random() * 1e9);
+    this.dueWeather = this.getDueWeather();
+    this.save.weather = this.prevWeather = this.dueWeather;
     this.wetness = this.save.weather === 'rain' ? 1 : 0;
     this.snowCover = this.save.weather === 'snow' ? 1 : 0;
     this.nightSpawnTimer = 8;
@@ -1016,7 +1020,9 @@ export class WildHearthEngine {
     this.settleNpcs();
     const room = getRoom(door.id, this.save.cottageLevel);
     const spots = getHomeSpots(room);
-    const people = this.npcs.filter((n) => n.asleep && n.home === door.id).map((n, i) => ({ ...n, ...spots[i], walking: false }));
+    const people = this.npcs.filter((n) => n.asleep && n.home === door.id)
+      .sort((a, b) => Number(b.id === door.id) - Number(a.id === door.id))
+      .map((n, i) => ({ ...n, ...spots[i], walking: false }));
     this.indoors = { room, door, people };
     this.npcSpeech = {};
     if (people[0]) this.npcSpeech[people[0].id] = { text: this.tr('Come in, come in.', 'Vào chơi đi.'), timer: 3.8 };
@@ -1067,7 +1073,7 @@ export class WildHearthEngine {
     if (!use) return;
     if ('sleep' in use) this.sleepUntilMorning();
     else if ('seeds' in use) this.gatherSeeds();
-    else if ('open' in use) this.callbacks.onOpenModal(use.open);
+    else if ('open' in use) this.callbacks.onOpenModal(use.open, this.indoors?.door.id);
     else {
       sfx.pickup();
       this.showToast(roomLabel(use.say, this.save.language), 'info');
@@ -1098,8 +1104,7 @@ export class WildHearthEngine {
 
   /** Life indoors: walk about, use the furniture. Outside, only the clock and the crops go on. */
   private updateIndoors(dt: number, { room }: { room: Room }) {
-    this.save.timeOfDay += dt / 180;
-    if (this.save.timeOfDay >= 1) this.advanceToNextDay(false);
+    this.passTime(dt);
     this.growCrops(dt);
     this.fadeSpeech(dt);
     if (this.sleepFade > 0) this.sleepFade = Math.max(0, this.sleepFade - dt * 0.62);
@@ -1413,7 +1418,7 @@ export class WildHearthEngine {
   /** From their post to their front door. */
   private getWayHome(npc: Villager): Array<[number, number]> | null {
     const door = npc.home && DOORS.find((d) => d.id === npc.home);
-    return door ? [[npc.post.x, npc.post.y], ...(npc.homeVia ? [npc.homeVia] : []), [door.x, door.y + 6]] : null;
+    return door ? [[npc.post.x, npc.post.y], ...(npc.homeVia ?? []), [door.x, door.y + 6]] : null;
   }
 
   /** Puts everybody where they belong at this hour, for when nobody was watching. */
@@ -1627,14 +1632,25 @@ export class WildHearthEngine {
     this.pushHud();
   }
 
+  private passTime(dt: number) {
+    this.save.timeOfDay = passTime(this.save.timeOfDay, dt);
+    if (this.save.timeOfDay >= 1) this.advanceToNextDay(false);
+    const due = this.getDueWeather();
+    if (due === this.dueWeather) return;
+    this.dueWeather = due;
+    this.setWeather(due, true);
+  }
+
+  private getDueWeather(): WeatherType {
+    return getWeatherAt(this.save.weatherSeed ?? 0, this.save.dayCount, getHour(this.save.timeOfDay));
+  }
+
   private advanceToNextDay(fromSleep: boolean) {
     this.save.dayCount += 1;
     // Wake at early dawn (0.14) so morning gradually brightens instead of snapping to full daylight!
     this.save.timeOfDay = fromSleep ? 0.14 : 0.0;
-    const weathers: WeatherType[] = ['sunny', 'sunny', 'autumn', 'rain', 'snow', 'fog'];
-    const nextWeather = weathers[Math.floor(Math.random() * weathers.length)];
-    this.setWeather(nextWeather, false);
-    this.weatherShiftTimer = 55 + Math.random() * 30;
+    this.dueWeather = this.getDueWeather();
+    this.setWeather(this.dueWeather, false);
     this.save.dailyQuests = createDailyQuests(this.save.dayCount);
 
     const maxHp = this.getEffectiveMaxHp();
@@ -4412,22 +4428,7 @@ export class WildHearthEngine {
     this.wetness = settle(this.wetness, this.save.weather === 'rain', 7, 22);
     this.snowCover = settle(this.snowCover, this.save.weather === 'snow', 14, 18);
 
-    // Gentle day/night cycle (~180s full cycle)
-    this.save.timeOfDay += dt / 180;
-    if (this.save.timeOfDay >= 1) {
-      this.advanceToNextDay(false);
-    }
-
-    // Dynamic mid-day weather shifts for living atmosphere
-    this.weatherShiftTimer -= dt;
-    if (this.weatherShiftTimer <= 0) {
-      this.weatherShiftTimer = 58 + Math.random() * 34;
-      const pool: WeatherType[] = (['sunny', 'sunny', 'autumn', 'rain', 'snow', 'fog'] as WeatherType[]).filter(
-        (w) => w !== this.save.weather
-      );
-      const next = pool[Math.floor(Math.random() * pool.length)];
-      this.setWeather(next, true);
-    }
+    this.passTime(dt);
 
     // Rain automatically keeps all crops happily watered & sparks gentle pond ripples
     if (this.save.weather === 'rain') {

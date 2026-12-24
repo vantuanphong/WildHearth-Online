@@ -154,6 +154,7 @@ function getHome(level: number): Omit<Room, 'id'> {
     at('inTable', w / 2 + 16, 116, 50),
     at('inChair', w / 2 - 32, 120, 40),
     at('inBasket', 36, 166, 34, ['Your pets', 'Thú cưng'], { open: 'pets' }),
+    at('inTv', w - 62, 150, 50, ['Watch the forecast', 'Xem dự báo thời tiết'], { open: 'tv' }),
   ];
   if (level >= 2) furniture.push(at('inShelf', 172, 16, 92, ['Skill cards', 'Thẻ kỹ năng'], { open: 'deck' }), at('inPlant', w - 22, 176, 44));
   if (level >= 3) furniture.push(at('inWardrobe', 232, 18, 80, ['Wardrobe', 'Tủ áo'], say('Red cloak, red cloak, red cloak.', 'Áo choàng đỏ, đỏ, và lại đỏ.')));
@@ -474,6 +475,21 @@ export function drawRoom(ctx: CanvasRenderingContext2D, room: Room, day: number,
         ctx.fillRect(x + 7, f.y + 3, w - 8, 2);
       } else if (f.sprite === 'inWindow') ctx.fillRect(x + 3, f.y - h + 5, w, h);
       ctx.drawImage(sprite, x, f.y - h, w, h);
+      if (f.sprite === 'inTv') {
+        // A picture rolls across the screen
+        const sx = x + Math.round(w * 0.14), sy = f.y - Math.round(h * 0.6), sw = Math.round(w * 0.5), sh = Math.round(h * 0.34);
+        ctx.fillStyle = '#7CC4DC';
+        ctx.fillRect(sx, sy, sw, sh);
+        ctx.fillStyle = '#6FAE72';
+        ctx.fillRect(sx, sy + sh - 5, sw, 5);
+        ctx.fillStyle = '#FFE07A';
+        ctx.fillRect(sx + 3, sy + 3, 5, 5);
+        ctx.fillStyle = '#FFFFFF';
+        const cloud = Math.floor(elapsed * 3) % (sw - 8);
+        ctx.fillRect(sx + cloud, sy + 5, 8, 3);
+        ctx.fillStyle = 'rgba(20, 40, 50, 0.22)';
+        for (let i = 1; i < sh; i += 3) ctx.fillRect(sx, sy + i, sw, 1);
+      }
       if (f === active) {
         const by = f.y - f.h - 12 + Math.round(Math.sin(elapsed * 4) * 2);
         ctx.fillStyle = '#2A170C';
@@ -490,6 +506,7 @@ export function getRoomLights(room: Room, elapsed: number): Light[] {
   const lights: Light[] = [{ x: room.w / 2, y: room.h * 0.45, radius: room.w * 0.62, color: '#FFC98A', power: 0.55 }];
   for (const f of room.furniture) {
     if (f.sprite === 'inStove') lights.push({ x: f.x, y: f.y - 14, radius: 130, color: '#FF9A4A', power: 0.5 + Math.sin(elapsed * 9) * 0.03 + Math.sin(elapsed * 14.3) * 0.03, constant: true });
+    if (f.sprite === 'inTv') lights.push({ x: f.x, y: f.y - 20, radius: 74, color: '#9FD8E8', power: 0.34 + Math.sin(elapsed * 11) * 0.02 + Math.sin(elapsed * 3.1) * 0.03, constant: true });
     if (f.sprite === 'inCardtable') lights.push({ x: f.x, y: f.y - 40, radius: 70, color: '#B08CFF', power: 0.4, constant: true });
   }
   return lights;

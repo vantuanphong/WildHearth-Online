@@ -3,7 +3,7 @@ import { ensureSpritesLoaded, getLoadedSprite, subscribeSpritesLoaded } from '..
 import { t } from '../game/i18n';
 import { tintSprite } from '../game/spriteTint';
 import { LanguageCode } from '../game/types';
-import { TOWN_NPCS, WorldNpc } from '../game/village';
+import { WorldNpc } from '../game/village';
 import { PixelItemIcon, PixelItemKind } from './CardArt';
 
 export interface ShelfItem {
@@ -61,8 +61,7 @@ function Face({ npc }: { npc: WorldNpc }) {
 }
 
 /** Whoever stands behind the counter, and what they have to say. */
-export function Keeper({ id, lang, children }: { id: string; lang: LanguageCode; children?: ReactNode }) {
-  const npc = TOWN_NPCS.find((n) => n.id === id) ?? TOWN_NPCS[0];
+export function Keeper({ npc, lang, children }: { npc: WorldNpc; lang: LanguageCode; children?: ReactNode }) {
   const [pick] = useState(() => Math.random());
   const line = npc.lines[Math.floor(pick * npc.lines.length)];
   return (
@@ -70,8 +69,8 @@ export function Keeper({ id, lang, children }: { id: string; lang: LanguageCode;
       <span className="keeper-face"><Face npc={npc} /></span>
       <div className="note keeper-says">
         <b>{npc.name}</b>
-        <span className="text-soft">, {t(lang, ...npc.role)}</span>
-        <p>{children ?? t(lang, ...line)}</p>
+        <span className="text-soft">, {t(lang, ...npc.role)}{npc.hours && `, ${npc.hours[0]}:00–${npc.hours[1]}:00`}</span>
+        <p>{children || t(lang, ...line)}</p>
       </div>
     </div>
   );

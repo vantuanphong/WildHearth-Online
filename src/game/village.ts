@@ -2,7 +2,7 @@ import { LoadedSpriteKey } from './assetLoader';
 import { SpriteTint } from './spriteTint';
 
 /** What opens when the hero talks to someone. Villagers without a service just chat. */
-export type NpcService = 'shop' | 'forge' | 'deck' | 'kitchen' | 'home' | 'quests' | 'pets' | 'map';
+export type NpcService = 'shop' | 'forge' | 'deck' | 'kitchen' | 'home' | 'quests' | 'pets' | 'map' | 'tv';
 
 export interface WorldNpc {
   id: string;
@@ -10,14 +10,16 @@ export interface WorldNpc {
   /** English, then Vietnamese. */
   role: [string, string];
   service?: NpcService;
+  /** When the counter is open. Without it, whenever they are found. */
+  hours?: [number, number];
   x: number;
   y: number;
   sprite: Extract<LoadedSpriteKey, 'merchant' | 'blacksmith' | 'farmer' | 'hero'>;
   tint?: SpriteTint[];
   height?: number;
-  /** Where they sleep: an id from HOUSE_IDS, and a corner to walk round on the way. The rest keep night hours outside. */
+  /** Where they sleep: an id from HOUSE_IDS, and the corners to walk round on the way. The rest keep night hours outside. */
   home?: string;
-  homeVia?: [number, number];
+  homeVia?: Array<[number, number]>;
   /** Stops on a walk around the village, visited in order. */
   route?: Array<[number, number]>;
   speed?: number;
@@ -33,7 +35,7 @@ const overalls = (to: string): SpriteTint => ({ hue: [85, 175], sat: 0.08, light
 
 export const TOWN_NPCS: WorldNpc[] = [
   {
-    id: 'mina', name: 'Mina', role: ['market', 'tạp hóa'], service: 'shop', x: 248, y: 230, sprite: 'merchant',
+    id: 'mina', home: 'hana', homeVia: [[300, 262], [300, 400], [372, 440], [372, 1092], [556, 1092]], hours: [6, 20], name: 'Mina', role: ['market', 'tạp hóa'], service: 'shop', x: 248, y: 230, sprite: 'merchant',
     lines: [
       ['Fresh apples, just picked!', 'Táo mới hái đây!'],
       ['I buy crops and fish.', 'Mình mua nông sản và cá đó.'],
@@ -41,7 +43,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
   {
-    id: 'bram', name: 'Bram', role: ['blacksmith', 'thợ rèn'], service: 'forge', x: 492, y: 224, sprite: 'blacksmith',
+    id: 'bram', home: 'otto', homeVia: [[448, 262], [448, 400], [372, 440], [372, 1092], [330, 1130], [330, 1494], [222, 1474]], hours: [8, 18], name: 'Bram', role: ['blacksmith', 'thợ rèn'], service: 'forge', x: 492, y: 224, sprite: 'blacksmith',
     lines: [
       ['That blade needs work.', 'Lưỡi kiếm đó cần mài lại rồi.'],
       ['Bring me boss cores.', 'Có lõi boss thì mang tới đây.'],
@@ -49,7 +51,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
   {
-    id: 'rowan', name: 'Rowan', role: ['farmer', 'nông dân'], service: 'shop', x: 196, y: 530, sprite: 'farmer',
+    id: 'rowan', home: 'finn', homeVia: [[372, 540], [372, 1092], [330, 1130], [330, 1584], [500, 1584], [515, 1600], [515, 1668]], hours: [6, 18], name: 'Rowan', role: ['farmer', 'nông dân'], service: 'shop', x: 196, y: 530, sprite: 'farmer',
     lines: [
       ['Water them and they grow.', 'Tưới đều là cây lớn nhanh.'],
       ['Rain does half my work.', 'Trời mưa là đỡ phải tưới.'],
@@ -66,7 +68,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
   {
-    id: 'poppy', name: 'Poppy', role: ['flower stall', 'quầy hoa'], service: 'shop', x: 262, y: 1084, sprite: 'merchant',
+    id: 'poppy', home: 'lila', homeVia: [[235, 1130], [235, 1584], [222, 1672]], hours: [8, 19], name: 'Poppy', role: ['flower stall', 'quầy hoa'], service: 'shop', x: 262, y: 1084, sprite: 'merchant',
     tint: [hair('#C98A2E'), dress('#D0668C')],
     lines: [
       ['Seeds are cheap today.', 'Hạt giống hôm nay rẻ lắm.'],
@@ -74,7 +76,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
   {
-    id: 'hana', home: 'hana', homeVia: [556, 1092], name: 'Hana', role: ['cook', 'đầu bếp'], service: 'kitchen', x: 482, y: 1084, sprite: 'merchant',
+    id: 'hana', home: 'hana', homeVia: [[556, 1092]], name: 'Hana', role: ['cook', 'đầu bếp'], service: 'kitchen', x: 482, y: 1084, sprite: 'merchant',
     tint: [hair('#33302F'), dress('#3F7F88')],
     lines: [
       ['Never fight hungry.', 'Đói bụng thì đừng đi đánh quái.'],
@@ -111,7 +113,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
   {
-    id: 'finn', home: 'finn', homeVia: [500, 1584], name: 'Finn', role: ['fisher', 'ngư dân'], service: 'shop', x: 286, y: 1562, sprite: 'farmer',
+    id: 'finn', home: 'finn', homeVia: [[500, 1584], [515, 1600], [515, 1668]], hours: [9, 23], name: 'Finn', role: ['fisher', 'ngư dân'], service: 'shop', x: 286, y: 1562, sprite: 'farmer',
     tint: [overalls('#47739C')],
     lines: [
       ['Quiet. You will scare the fish.', 'Khẽ thôi, cá chạy hết.'],
@@ -128,7 +130,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
   {
-    id: 'timo', home: 'maple', homeVia: [196, 1100], name: 'Timo', role: ['village kid', 'nhóc trong xóm'], x: 250, y: 1130, sprite: 'farmer', height: 38, speed: 58,
+    id: 'timo', home: 'maple', homeVia: [[196, 1100]], name: 'Timo', role: ['village kid', 'nhóc trong xóm'], x: 250, y: 1130, sprite: 'farmer', height: 38, speed: 58,
     tint: [overalls('#B5503C')],
     route: [[250, 1130], [262, 1240], [372, 1250], [488, 1240], [500, 1130], [488, 1240], [372, 1250], [262, 1240]],
     lines: [
@@ -137,7 +139,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
   {
-    id: 'bee', home: 'maple', homeVia: [196, 1100], name: 'Bee', role: ['village kid', 'nhóc trong xóm'], x: 270, y: 1230, sprite: 'merchant', height: 38, speed: 54,
+    id: 'bee', home: 'maple', homeVia: [[196, 1100]], name: 'Bee', role: ['village kid', 'nhóc trong xóm'], x: 270, y: 1230, sprite: 'merchant', height: 38, speed: 54,
     tint: [hair('#D2743A'), dress('#E0A33E')],
     route: [[262, 1232], [366, 1240], [478, 1232], [488, 1140], [478, 1232], [366, 1240], [262, 1232], [244, 1144]],
     lines: [
