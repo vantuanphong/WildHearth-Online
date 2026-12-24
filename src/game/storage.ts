@@ -1,7 +1,32 @@
 import { createInitialSave, MAX_COMBO_SLOTS } from './data';
-import { PlayerSave } from './types';
+import { LanguageCode, PlayerSave } from './types';
 
 const STORAGE_KEY = 'wildhearth_online_save_v1';
+
+const LANGUAGE_KEY = 'wildhearth_language_v1';
+
+/** The language is a player preference: it is picked before a save exists and outlives a reset. */
+export function saveLanguage(language: LanguageCode): void {
+  try {
+    localStorage.setItem(LANGUAGE_KEY, language);
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function loadLanguage(): LanguageCode | null {
+  try {
+    const stored = localStorage.getItem(LANGUAGE_KEY);
+    return stored === 'vi' || stored === 'en' ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+function createFreshSave(): PlayerSave {
+  const base = createInitialSave();
+  return { ...base, language: loadLanguage() ?? base.language };
+}
 
 export function hasSavedGame(): boolean {
   try {
@@ -14,9 +39,9 @@ export function hasSavedGame(): boolean {
 export function loadSave(): PlayerSave {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialSave();
+    if (!raw) return createFreshSave();
     const parsed = JSON.parse(raw) as Partial<PlayerSave>;
-    const base = createInitialSave();
+    const base = createFreshSave();
     if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) {
       return base;
     }
@@ -148,7 +173,7 @@ export function loadSave(): PlayerSave {
         bow: parsed.equippedRelic?.bow === 'glacier_bow' ? 'glacier_bow' : null,
         staff: parsed.equippedRelic?.staff === 'storm_staff' ? 'storm_staff' : null,
       },
-      language: parsed.language === 'vi' ? 'vi' : 'en',
+      language: loadLanguage() ?? (parsed.language === 'vi' ? 'vi' : 'en'),
       heroName: typeof parsed.heroName === 'string' && parsed.heroName.trim() ? parsed.heroName.trim().slice(0, 18) : base.heroName,
       heroTint: typeof parsed.heroTint === 'string' ? parsed.heroTint : base.heroTint,
       presetNames:
@@ -163,7 +188,7 @@ export function loadSave(): PlayerSave {
       pets,
     };
   } catch {
-    return createInitialSave();
+    return createFreshSave();
   }
 }
 
@@ -176,7 +201,7 @@ export function writeSave(save: PlayerSave): void {
 }
 
 export function resetSave(): PlayerSave {
-  const fresh = createInitialSave();
+  const fresh = createFreshSave();
   writeSave(fresh);
   return fresh;
 }
@@ -206,6 +231,24 @@ export function loadAudioPrefs(): AudioPrefs {
 export function saveAudioPrefs(prefs: AudioPrefs): void {
   try {
     localStorage.setItem(AUDIO_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+const SCREEN_SHAKE_KEY = 'wildhearth_screen_shake_v1';
+
+export function loadScreenShake(): boolean {
+  try {
+    return localStorage.getItem(SCREEN_SHAKE_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+export function saveScreenShake(enabled: boolean): void {
+  try {
+    localStorage.setItem(SCREEN_SHAKE_KEY, enabled ? 'on' : 'off');
   } catch {
     // ignore quota errors
   }

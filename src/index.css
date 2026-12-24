@@ -279,3 +279,136 @@
     0 2px 0 rgba(28, 10, 6, 0.5);
 }
 
+
+/* In-game HUD: flat timber and parchment, square corners, hard pixel edges */
+.hud-frame {
+  background: #6B4123;
+  border: 2px solid #2A170C;
+  box-shadow: inset 0 0 0 2px #A8713F;
+  border-radius: 3px;
+}
+
+.hud-outline {
+  text-shadow:
+    1px 0 #2A170C, -1px 0 #2A170C, 0 1px #2A170C, 0 -1px #2A170C,
+    1px 1px #2A170C, -1px 1px #2A170C, 1px -1px #2A170C, -1px -1px #2A170C;
+}
+
+.hud-bar {
+  background: #2A170C;
+  border: 2px solid #2A170C;
+}
+
+.hud-slot {
+  --slot: clamp(40px, 5vw, 52px);
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--slot);
+  height: var(--slot);
+  overflow: hidden;
+  background: #E3CB98;
+  border: 2px solid #2A170C;
+  box-shadow: inset 0 0 0 2px #B98A52;
+  border-radius: 3px;
+  touch-action: manipulation;
+}
+.hud-slot:hover { background: #F1DDB0; }
+.hud-slot:active { background: #CDB27C; }
+.hud-touch .hud-slot { --slot: 48px; }
+.hud-touch .hud-slot-attack { --slot: 72px; touch-action: none; }
+.hud-slot-next {
+  background: #FFF0C9;
+  box-shadow: inset 0 0 0 3px #D9822B;
+}
+.hud-slot-passive { background: #B79C6C; }
+.hud-slot-empty { background: rgba(42, 23, 12, 0.55); box-shadow: inset 0 0 0 2px #7D5733; }
+.hud-glyph { width: 60%; height: 60%; }
+.hud-slot-keyed .hud-glyph { margin-top: 9px; }
+
+.hud-key,
+.hud-count {
+  position: absolute;
+  z-index: 5;
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 700;
+  color: #4A2C12;
+}
+.hud-key { top: 3px; left: 4px; }
+.hud-slot-empty .hud-key { color: #D9BE8C; }
+.hud-count { right: 5px; bottom: 4px; font-size: 13px; }
+.hud-cooldown {
+  position: absolute;
+  inset: auto 0 0 0;
+  background: rgba(42, 23, 12, 0.72);
+}
+
+.hud-kbd {
+  min-width: 20px;
+  padding: 1px 5px;
+  background: #F1DDB0;
+  border-bottom: 2px solid #B98A52;
+  border-radius: 2px;
+  color: #2A170C;
+  font: 700 12px/1.3 var(--font-sans);
+  text-align: center;
+}
+
+.hud-note,
+.hud-tag {
+  background: #F1DDB0;
+  border: 2px solid #2A170C;
+  border-radius: 3px;
+  color: #2A170C;
+  font-size: 14px;
+  font-weight: 700;
+}
+.hud-note { padding: 5px 12px; text-align: center; }
+.hud-tag { min-height: 36px; padding: 0 12px; white-space: nowrap; }
+.hud-tag:hover { background: #FFF6E0; }
+.hud-tag-current { background: #D9822B; color: #FFF6E0; }
+.hud-tag-current:hover { background: #E5923C; }
+@media (pointer: coarse) {
+  .hud-tag { min-height: 44px; }
+}
+
+.hud-hurt {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(circle, transparent 52%, rgba(178, 32, 24, 0.7) 100%);
+}
+
+@keyframes hudZoneTitle {
+  0% { opacity: 0; }
+  12%, 65% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.hud-zone-title { animation: hudZoneTitle 2.8s linear forwards; }
+
+.hud-skill-strip { scrollbar-width: none; justify-content: safe center; }
+.hud-joystick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 116px;
+  height: 116px;
+  border: 2px solid #2A170C;
+  border-radius: 50%;
+  background: rgba(107, 65, 35, 0.55);
+  touch-action: none;
+}
+.hud-joystick-knob {
+  width: 48px;
+  height: 48px;
+  border: 2px solid #2A170C;
+  border-radius: 50%;
+  background: #E3CB98;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rpg-pop, .rpg-hurt-shake, .rpg-low-hp-pulse { animation: none; }
+}

@@ -39,7 +39,8 @@ import {
   getXpForNextLevel,
   isPassiveCardAction,
 } from './data';
-import { t } from './i18n';
+import { getBonusLabel, getNpcRoleLabel, getQuestTitle, getWeaponLabel, getWeatherLabel, t } from './i18n';
+import { getMinimapRect, isTouchLayout } from './layout';
 import { drawWorldMinimap } from './minimap';
 import {
   drawBenchPixel,
@@ -90,10 +91,23 @@ import {
 } from './types';
 import { NightLightSource, drawWeatherAndLightingOverlay } from './weather';
 
+/** Seconds between casting a ground slam and the blow landing. The meteor, hero jump and damage all use it. */
+const SLAM_IMPACT_DELAY = 0.18;
+/** Share of the 'meteor' effect spent falling, before it hits the ground. */
+const METEOR_FALL_SHARE = 0.34;
+/** Ground areas are seen at an angle: their height on screen relative to their width. */
+const GROUND_SQUASH = 0.75;
+
+/** Open cobbles beside the fountain, clear of the benches and lamps. */
+const TOWN_SPAWN = { x: 418, y: 412 };
+
+const treeHeight = (kind: (typeof TREES)[number]['kind']) =>
+  kind === 'pine' ? 152 : kind === 'cherry' ? 144 : kind === 'autumn' ? 146 : 140;
+
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: LiveHudSnapshot) => void;
   onSaveChange: (save: PlayerSave) => void;
-  onOpenModal: (modal: 'deck' | 'pets' | 'shop' | 'blacksmith' | 'farm' | 'quests') => void;
+  onOpenModal: (modal: 'deck' | 'pets' | 'shop' | 'blacksmith' | 'farm' | 'quests' | 'map') => void;
 }
 
 export class WildHearthEngine {
@@ -108,6 +122,8 @@ export class WildHearthEngine {
   private hitstop = 0;
   private shakeTime = 0;
   private shakePower = 0;
+  private shakeDuration = 0;
+  private shakeEnabled = true;
   private saveTimer = 0;
   private hudTimer = 0;
   private entityId = 1;
@@ -117,12 +133,14 @@ export class WildHearthEngine {
   // Offscreen cached layers for zero-lag 60 FPS rendering
   private groundCanvas: HTMLCanvasElement | null = null;
   private bakedTileRev = -1;
+  private minimapGround: HTMLCanvasElement | null = null;
+  private touchLayout = false;
   private vignetteCanvas: HTMLCanvasElement | null = null;
   private flashCache = new Map<string, HTMLCanvasElement>();
 
   // Player live state (spawned cleanly on the sunlit plaza in front of the fountain)
-  private px = 372;
-  private py = 424;
+  private px = TOWN_SPAWN.x;
+  private py = TOWN_SPAWN.y;
   private pFacing = 0;
   private pBob = 0;
   private pMoveAmp = 0;
@@ -178,6 +196,9 @@ export class WildHearthEngine {
   private keys = new Set<string>();
   private mouseX = 0;
   private mouseY = 0;
+  // False while playing by touch or keyboard alone: aim then follows movement and the nearest monster
+  private pointerAim = false;
+  private lastTouchAt = -Infinity;
   private mouseDownLeft = false;
   private mouseDownRight = false;
   private joyX = 0;
@@ -293,6 +314,8 @@ export class WildHearthEngine {
     maxLife: number;
   }> = [];
   private treeShake: number[] = TREES.map(() => 0);
+  private treeAlpha: number[] = TREES.map(() => 1);
+  private palmAlpha: number[] = PALM_TREES.map(() => 1);
   private bushBurn: number[] = BUSHES.map(() => 0);
   private lanternShake: number[] = LANTERNS.map(() => 0);
 
@@ -430,10 +453,10 @@ export class WildHearthEngine {
 
   public resetToFresh(fresh: PlayerSave) {
     this.save = fresh;
-    this.px = 372;
-    this.py = 424;
-    this.petX = 336;
-    this.petY = 432;
+    this.px = TOWN_SPAWN.x;
+    this.py = TOWN_SPAWN.y;
+    this.petX = this.px - 36;
+    this.petY = this.py + 8;
     this.stamina = getMaxStamina(this.save.level);
     this.dashTimer = 0;
     this.dashCooldown = 0;
@@ -501,7 +524,7 @@ export class WildHearthEngine {
     this.weaponGlowTimer = 0;
     this.rhythmActive = false;
     this.snapCamera();
-    this.showToast('Started a brand new adventure!', 'good');
+    this.showToast(this.tr('Started a new adventure!', 'Bắt đầu chuyến phiêu lưu mới!'), 'good');
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -511,8 +534,16 @@ export class WildHearthEngine {
     this.joyY = y;
   }
 
-  public triggerAttack() {
-    this.performAttack();
+  /** On-screen attack button: tap for one hit, hold to keep the combo going. */
+  public setAttackHeld(held: boolean) {
+    if (this.paused) return;
+    this.mouseDownLeft = held;
+    if (held) this.performAttack();
+  }
+
+  public setScreenShake(enabled: boolean) {
+    this.shakeEnabled = enabled;
+    if (!enabled) this.shakeTime = 0;
   }
 
   public triggerManualCard(slotIndex: number) {
@@ -522,11 +553,11 @@ export class WildHearthEngine {
     const uid = preset[slotIndex];
     const card = this.save.cards.find((c) => c.uid === uid);
     if (!card) {
-      this.showToast(`Slot ${slotIndex + 1} has no card equipped`, 'warn');
+      this.showToast(this.tr(`Slot ${slotIndex + 1} is empty`, `Ô ${slotIndex + 1} chưa có thẻ`), 'warn');
       return;
     }
     if (isPassiveCardAction(card.actionId)) {
-      this.showToast(`${CARD_ACTIONS[card.actionId].name} activates automatically when equipped!`, 'info');
+      this.showToast(this.tr(`${CARD_ACTIONS[card.actionId].name} is always on while equipped`, `${CARD_ACTIONS[card.actionId].name} tự kích hoạt khi trang bị`), 'info');
       return;
     }
     const cd = this.cardCooldowns.get(card.uid) ?? 0;
@@ -534,7 +565,7 @@ export class WildHearthEngine {
       if (cd <= 0.2) {
         this.bufferedAction = { type: 'card', slot: slotIndex, timer: 0.2 };
       } else {
-        this.showToast(`${CARD_ACTIONS[card.actionId].name} cooling down (${cd.toFixed(1)}s)`, 'warn');
+        this.showToast(this.tr(`${CARD_ACTIONS[card.actionId].name} is not ready (${cd.toFixed(1)}s)`, `${CARD_ACTIONS[card.actionId].name} chưa hồi xong (${cd.toFixed(1)}s)`), 'warn');
       }
       return;
     }
@@ -554,7 +585,7 @@ export class WildHearthEngine {
     }
     const maxStam = getMaxStamina(this.save.level);
     if (this.stamina < 16) {
-      this.showToast('Not enough stamina to dash', 'warn');
+      this.showToast(this.tr('Not enough stamina to dash', 'Không đủ thể lực để lướt'), 'warn');
       return;
     }
     this.attackCooldown = Math.min(this.attackCooldown, 0.05);
@@ -616,7 +647,7 @@ export class WildHearthEngine {
   public triggerThrowHeartOrb() {
     if (this.orbCooldown > 0) return;
     if (this.save.heartOrbs <= 0) {
-      this.showToast('Out of Heart Orbs — visit Mina’s shop!', 'warn');
+      this.showToast(this.tr('Out of Heart Orbs. Mina sells more.', 'Hết Cầu Tim. Mua thêm ở quầy Mina nhé.'), 'warn');
       return;
     }
     this.save.heartOrbs -= 1;
@@ -663,11 +694,11 @@ export class WildHearthEngine {
   public triggerPotion() {
     const maxHp = this.getEffectiveMaxHp();
     if (this.save.hp >= maxHp) {
-      this.showToast('Health is already full!', 'info');
+      this.showToast(this.tr('Health is already full', 'Máu đang đầy'), 'info');
       return;
     }
     if (this.save.potions <= 0) {
-      this.showToast('Out of healing potions!', 'warn');
+      this.showToast(this.tr('Out of healing potions', 'Hết bình máu'), 'warn');
       return;
     }
     this.save.potions -= 1;
@@ -696,7 +727,7 @@ export class WildHearthEngine {
     const idx = order.indexOf(this.save.weapon);
     this.save.weapon = order[(idx + 1) % order.length];
     const lvl = this.save.weaponLevels?.[this.save.weapon] ?? 1;
-    this.showToast(`Swapped to ${WEAPON_META[this.save.weapon].name} (Lv.${lvl})`, 'info');
+    this.showToast(this.tr(`${WEAPON_META[this.save.weapon].name} (Lv.${lvl})`, `${getWeaponLabel(this.save.weapon, 'vi')} (Lv.${lvl})`), 'info');
     sfx.pickup();
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
@@ -705,9 +736,9 @@ export class WildHearthEngine {
   public cyclePet() {
     if (this.save.pets.length <= 1) {
       if (this.save.pets.length === 0) {
-        this.showToast('No pets yet — weaken monsters and press F!', 'info');
+        this.showToast(this.tr('No pets yet. Weaken a monster, then throw a Heart Orb.', 'Chưa có thú cưng. Đánh quái yếu máu rồi ném Cầu Tim.'), 'info');
       } else {
-        this.showToast(`${this.save.pets[0].nickname} is your only companion so far.`, 'info');
+        this.showToast(this.tr(`${this.save.pets[0].nickname} is your only companion so far`, `Bạn mới chỉ có ${this.save.pets[0].nickname}`), 'info');
       }
       return;
     }
@@ -718,7 +749,7 @@ export class WildHearthEngine {
     this.save.hp = Math.min(maxHp, this.save.hp);
     this.petEmote = { glyph: '♥', color: '#FF7AA8', life: 1.2, maxLife: 1.2 };
     sfx.pickup();
-    this.showToast(`Active pet: ${nextPet.nickname} (Lv.${nextPet.level})`, 'good');
+    this.showToast(this.tr(`${nextPet.nickname} (Lv.${nextPet.level}) joins you`, `${nextPet.nickname} (Lv.${nextPet.level}) đi cùng bạn`), 'good');
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -727,12 +758,12 @@ export class WildHearthEngine {
     const levels = this.save.weaponLevels ?? { sword: 1, bow: 1, staff: 1 };
     const current = levels[weapon] ?? 1;
     if (current >= MAX_WEAPON_LEVEL) {
-      this.showToast(`${WEAPON_META[weapon].name} is already max level!`, 'info');
+      this.showToast(this.tr(`${WEAPON_META[weapon].name} is already max level`, `${getWeaponLabel(weapon, 'vi')} đã đạt cấp tối đa`), 'info');
       return;
     }
     const cost = getWeaponUpgradeCost(current);
     if (this.save.gold < cost.gold || this.save.dust < cost.dust) {
-      this.showToast(`Need ${cost.gold}g & ${cost.dust} dust to forge.`, 'warn');
+      this.showToast(this.tr(`Need ${cost.gold}g and ${cost.dust} dust`, `Cần ${cost.gold} vàng và ${cost.dust} bụi`), 'warn');
       return;
     }
     this.save.gold -= cost.gold;
@@ -740,7 +771,7 @@ export class WildHearthEngine {
     this.save.weaponLevels = { ...levels, [weapon]: current + 1 };
     sfx.upgrade();
     this.heroEmote = { glyph: '★', color: '#FFE066', life: 1.4, maxLife: 1.4 };
-    this.showToast(`${WEAPON_META[weapon].name} upgraded to Lv.${current + 1}!`, 'gold');
+    this.showToast(this.tr(`${WEAPON_META[weapon].name} is now Lv.${current + 1}`, `${getWeaponLabel(weapon, 'vi')} lên Lv.${current + 1}`), 'gold');
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -750,13 +781,13 @@ export class WildHearthEngine {
     if (!recipe) return;
     for (const [cropId, qty] of Object.entries(recipe.crops ?? {})) {
       if ((this.save.harvested[cropId as CropId] ?? 0) < (qty ?? 0)) {
-        this.showToast(`Missing ${CROP_META[cropId as CropId].name} for ${recipe.name}.`, 'warn');
+        this.showToast(this.tr(`${recipe.name} needs ${CROP_META[cropId as CropId].name}`, `${recipe.name} còn thiếu ${CROP_META[cropId as CropId].name}`), 'warn');
         return;
       }
     }
     for (const [fishId, qty] of Object.entries(recipe.fish ?? {})) {
       if ((this.save.fishCaught[fishId as FishId] ?? 0) < (qty ?? 0)) {
-        this.showToast(`Missing ${FISH_META[fishId as FishId].name} for ${recipe.name}.`, 'warn');
+        this.showToast(this.tr(`${recipe.name} needs ${FISH_META[fishId as FishId].name}`, `${recipe.name} còn thiếu ${FISH_META[fishId as FishId].name}`), 'warn');
         return;
       }
     }
@@ -780,7 +811,7 @@ export class WildHearthEngine {
     sfx.farmPop();
     sfx.upgrade();
     this.spawnText(this.px, this.py - 28, `${recipe.name}!`, '#FFD166', true);
-    this.showToast(`Ate ${recipe.name} · ${recipe.desc}`, 'gold');
+    this.showToast(this.tr(`Ate ${recipe.name}: ${recipe.desc}`, `Đã ăn ${recipe.name}`), 'gold');
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -794,6 +825,8 @@ export class WildHearthEngine {
 
   public setLanguage(lang: LanguageCode) {
     this.save.language = lang;
+    // The signposts are painted into the ground
+    this.bakedTileRev = -1;
     writeSave(this.save);
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
@@ -924,14 +957,14 @@ export class WildHearthEngine {
     }
     if (this.fishingState === 'waiting') {
       this.fishingState = 'idle';
-      this.showToast('Pulled too early — wait for "!!" on the bobber!', 'info');
+      this.showToast(this.tr('Too early! Wait for the bobber to dip.', 'Kéo sớm quá! Đợi phao chìm đã.'), 'info');
       return;
     }
     if (this.isNearPondBridge()) {
       this.fishingState = 'waiting';
       this.fishingTimer = 1.9 + Math.random() * 1.9;
       sfx.splash();
-      this.showToast('Line cast... watch for "!!" and press E on the gold zone!', 'info');
+      this.showToast(this.tr('Line cast. Wait for a bite.', 'Đã thả câu. Đợi cá cắn nhé.'), 'info');
       this.pushHud();
       return;
     }
@@ -966,7 +999,7 @@ export class WildHearthEngine {
       this.callbacks.onOpenModal('shop');
       return;
     }
-    this.showToast('Step near a farm plot, notice board, pond bridge, or NPC (E)', 'info');
+    this.showToast(this.tr('Nothing to do here', 'Ở đây không có gì để làm'), 'info');
   }
 
   public sleepUntilMorning() {
@@ -984,7 +1017,7 @@ export class WildHearthEngine {
     this.save.dust += q.rewardDust;
     this.save.heartOrbs += q.rewardOrbs;
     sfx.upgrade();
-    this.showToast(`Quest reward: +${q.rewardGold}g, +${q.rewardDust} dust, +${q.rewardOrbs}♥`, 'gold');
+    this.showToast(this.tr(`+${q.rewardGold} gold, +${q.rewardDust} dust, +${q.rewardOrbs} Heart Orb`, `+${q.rewardGold} vàng, +${q.rewardDust} bụi, +${q.rewardOrbs} Cầu Tim`), 'gold');
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -996,7 +1029,7 @@ export class WildHearthEngine {
         q.progress = Math.min(q.target, q.progress + amount);
         changed = true;
         if (q.progress >= q.target) {
-          this.showToast(`Completed "${q.title}" — claim your reward!`, 'good');
+          this.showToast(this.tr(`Quest done: ${q.title}`, `Xong nhiệm vụ: ${getQuestTitle(q.kind, 'vi')}`), 'good');
           sfx.synergy();
         }
       }
@@ -1150,8 +1183,8 @@ export class WildHearthEngine {
       this.px = -105;
       this.py = 358;
     } else if (zone === 'town') {
-      this.px = 372;
-      this.py = 424;
+      this.px = TOWN_SPAWN.x;
+      this.py = TOWN_SPAWN.y;
     } else if (zone === 'farm') {
       this.px = 370;
       this.py = 595;
@@ -1162,8 +1195,8 @@ export class WildHearthEngine {
       this.px = 1320;
       this.py = 965;
     } else {
-      this.px = 780;
-      this.py = 385;
+      this.px = 890;
+      this.py = 352;
     }
     this.petX = this.px - 32;
     this.petY = this.py + 16;
@@ -1291,6 +1324,7 @@ export class WildHearthEngine {
     if (e.code === 'KeyC') this.callbacks.onOpenModal('deck');
     if (e.code === 'KeyP') this.callbacks.onOpenModal('pets');
     if (e.code === 'KeyB') this.callbacks.onOpenModal('shop');
+    if (e.code === 'KeyM') this.callbacks.onOpenModal('map');
 
     // Direct 1..9, 0 manual card slots
     if (e.code.startsWith('Digit')) {
@@ -1307,7 +1341,35 @@ export class WildHearthEngine {
     }
   };
 
+  private onTouchStart = () => {
+    this.lastTouchAt = performance.now();
+    this.pointerAim = false;
+    this.hoveredTarget = null;
+  };
+
+  /** Browsers replay a tap as mouse events; those must not take over aiming. */
+  private isEmulatedMouse(): boolean {
+    return performance.now() - this.lastTouchAt < 900;
+  }
+
+  private getAimPoint(): { x: number; y: number } {
+    if (this.pointerAim) return this.screenToWorld(this.mouseX, this.mouseY);
+    let target: ActiveMonster | null = null;
+    let best = 280;
+    for (const m of this.monsters) {
+      const d = Math.hypot(m.x - this.px, m.y - this.py);
+      if (d < best) {
+        best = d;
+        target = m;
+      }
+    }
+    if (target) return { x: target.x, y: target.y };
+    return { x: this.px + Math.cos(this.pFacing) * 140, y: this.py + Math.sin(this.pFacing) * 140 };
+  }
+
   private onMouseMove = (e: MouseEvent) => {
+    if (this.isEmulatedMouse()) return;
+    this.pointerAim = true;
     const rect = this.canvas.getBoundingClientRect();
     this.mouseX = e.clientX - rect.left;
     this.mouseY = e.clientY - rect.top;
@@ -1412,8 +1474,10 @@ export class WildHearthEngine {
     };
   }
 
-  public adjustZoom(delta: number) {
+  /** Returns the zoom level it settled on. */
+  public adjustZoom(delta: number): number {
     this.targetZoom = Math.max(1.2, Math.min(2.2, this.targetZoom + delta));
+    return this.targetZoom;
   }
 
   private onWheel = (e: WheelEvent) => {
@@ -1448,6 +1512,7 @@ export class WildHearthEngine {
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('resize', this.onResize);
     window.addEventListener('blur', this.onBlur);
+    window.addEventListener('touchstart', this.onTouchStart, { passive: true });
     this.canvas.addEventListener('mousemove', this.onMouseMove);
     this.canvas.addEventListener('mousedown', this.onMouseDown);
     this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
@@ -1460,6 +1525,7 @@ export class WildHearthEngine {
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('blur', this.onBlur);
+    window.removeEventListener('touchstart', this.onTouchStart);
     this.canvas.removeEventListener('mousemove', this.onMouseMove);
     this.canvas.removeEventListener('mousedown', this.onMouseDown);
     this.canvas.removeEventListener('wheel', this.onWheel);
@@ -1473,6 +1539,7 @@ export class WildHearthEngine {
     const h = Math.max(240, Math.floor(rect?.height ?? window.innerHeight));
     this.canvas.width = w;
     this.canvas.height = h;
+    this.touchLayout = isTouchLayout();
     this.ctx.imageSmoothingEnabled = false;
     this.bakeVignette(w, h);
   }
@@ -1485,9 +1552,17 @@ export class WildHearthEngine {
     gctx.imageSmoothingEnabled = false;
     gctx.save();
     gctx.translate(-WORLD_MIN_X, 0);
-    paintWorldGround(gctx);
+    paintWorldGround(gctx, this.save.language);
     gctx.restore();
     this.groundCanvas = off;
+
+    const mini = document.createElement('canvas');
+    mini.width = 368;
+    mini.height = Math.round((368 * off.height) / off.width);
+    const mctx = mini.getContext('2d')!;
+    mctx.imageSmoothingQuality = 'high';
+    mctx.drawImage(off, 0, 0, mini.width, mini.height);
+    this.minimapGround = mini;
     this.bakedTileRev = getTileRevision();
   }
 
@@ -1553,7 +1628,7 @@ export class WildHearthEngine {
       const order: CropId[] = ['moss_fruit', 'ember_flower', 'gold_shroom', 'moon_berry'];
       const chosen = order.find((id) => (this.save.seeds[id] ?? 0) > 0);
       if (!chosen) {
-        this.showToast('Out of seeds! Hunt monsters or buy more at Mina’s shop.', 'warn');
+        this.showToast(this.tr('Out of seeds. Mina sells more.', 'Hết hạt giống. Mua thêm ở quầy Mina nhé.'), 'warn');
         return;
       }
       this.save.seeds[chosen] -= 1;
@@ -1561,7 +1636,7 @@ export class WildHearthEngine {
       plot.progress = 0.05;
       plot.watered = true;
       sfx.farmPop();
-      this.spawnText(pos.x, pos.y - 18, `Planted ${CROP_META[chosen].name}`, '#9BF0BA');
+      this.spawnText(pos.x, pos.y - 18, this.tr(`Planted ${CROP_META[chosen].name}`, `Đã trồng ${CROP_META[chosen].name}`), '#9BF0BA');
       this.callbacks.onSaveChange({ ...this.save });
       return;
     }
@@ -1573,7 +1648,7 @@ export class WildHearthEngine {
       this.gainXp(14);
       sfx.pickup();
       this.spawnText(pos.x, pos.y - 22, `+1 ${crop.name}`, '#FFD166', true);
-      this.spawnText(pos.x, pos.y - 6, `+${crop.dustReward} dust`, '#D39BFF');
+      this.spawnText(pos.x, pos.y - 6, this.tr(`+${crop.dustReward} dust`, `+${crop.dustReward} bụi`), '#D39BFF');
       for (let i = 0; i < 8; i += 1) {
         this.spawnParticle(pos.x, pos.y - 4, (Math.random() - 0.5) * 90, -Math.random() * 80, crop.color, 5, 0.45);
       }
@@ -1588,12 +1663,12 @@ export class WildHearthEngine {
     if (!plot.watered) {
       plot.watered = true;
       sfx.farmPop();
-      this.spawnText(pos.x, pos.y - 18, 'Watered!', '#7EC4FF');
+      this.spawnText(pos.x, pos.y - 18, this.tr('Watered', 'Đã tưới'), '#7EC4FF');
       this.callbacks.onSaveChange({ ...this.save });
     } else {
       plot.progress = Math.min(1, plot.progress + 0.14);
       sfx.farmPop();
-      this.spawnText(pos.x, pos.y - 18, 'Tended +14%', '#9BF0BA');
+      this.spawnText(pos.x, pos.y - 18, this.tr('Tended +14%', 'Chăm sóc +14%'), '#9BF0BA');
       this.callbacks.onSaveChange({ ...this.save });
     }
   }
@@ -1648,7 +1723,7 @@ export class WildHearthEngine {
       // All equipped cards on cooldown or low stamina: crisp free basic swing so player is never stuck!
       if (this.lowStamWarnCd <= 0 && equippedCards.some((e) => (this.cardCooldowns.get(e.card.uid) ?? 0) <= 0)) {
         this.lowStamWarnCd = 1.1;
-        this.spawnText(this.px, this.py - 32, 'Low stamina!', '#9ECBFF');
+        this.spawnText(this.px, this.py - 32, this.tr('Low stamina', 'Hết thể lực'), '#9ECBFF');
       }
       const basic: ComboCard = {
         uid: 'basic',
@@ -1667,10 +1742,10 @@ export class WildHearthEngine {
       if (phase >= 0.58 && phase <= 0.94) {
         rhythmMul = 1.32;
         this.stamina = Math.min(getMaxStamina(this.save.level), this.stamina + 16);
-        this.spawnText(this.px, this.py - 38, 'PERFECT BEAT +32%!', '#FFD166', true);
+        this.spawnText(this.px, this.py - 38, this.tr('Perfect! +32%', 'Đúng nhịp! +32%'), '#FFD166', true);
         sfx.synergy();
       } else if (phase < 0.48) {
-        this.spawnText(this.px, this.py - 28, 'Early', '#E5D4B2');
+        this.spawnText(this.px, this.py - 28, this.tr('Early', 'Sớm quá'), '#E5D4B2');
       }
     }
 
@@ -1711,7 +1786,7 @@ export class WildHearthEngine {
     if (!isBasicSwing && this.stamina < minStamRequired) {
       if (this.lowStamWarnCd <= 0) {
         this.lowStamWarnCd = 0.85;
-        this.spawnText(this.px, this.py - 32, 'Low stamina!', '#9ECBFF');
+        this.spawnText(this.px, this.py - 32, this.tr('Low stamina', 'Hết thể lực'), '#9ECBFF');
       }
       return;
     }
@@ -1734,7 +1809,7 @@ export class WildHearthEngine {
       synMul = meta.synergyFrom.dmgMul;
       critPct += meta.synergyFrom.critBonus;
       this.lastSynergy = meta.synergyFrom.bonusText;
-      this.spawnText(this.px, this.py - 46, meta.synergyFrom.bonusText, '#FFD166', true);
+      this.spawnText(this.px, this.py - 46, getBonusLabel(meta.synergyFrom.bonusText, this.save.language), '#FFD166', true);
       sfx.synergy();
     } else {
       this.lastSynergy = null;
@@ -1746,7 +1821,7 @@ export class WildHearthEngine {
       parryMul = 1.5;
       critPct += 35;
       this.parryBuffTimer = 0;
-      this.spawnText(this.px, this.py - 34, 'PARRY +50%!', '#FFE066', true);
+      this.spawnText(this.px, this.py - 34, this.tr('Parry +50%', 'Phản đòn +50%'), '#FFE066', true);
     }
 
     const levelScale = 1 + (this.save.level - 1) * 0.12;
@@ -1816,7 +1891,7 @@ export class WildHearthEngine {
     }
 
     // Aim toward cursor in zoomed world coordinates
-    const { x: worldX, y: worldY } = this.screenToWorld(this.mouseX, this.mouseY);
+    const { x: worldX, y: worldY } = this.getAimPoint();
     this.pFacing = Math.atan2(worldY - this.py, worldX - this.px);
 
     sfx.swing(this.save.weapon);
@@ -1849,7 +1924,7 @@ export class WildHearthEngine {
     }
 
     if (card.actionId === 'heal_bloom') {
-      const maxHp = getMaxHp(this.save.level, this.save.cottageLevel, activePet?.bonusHp ?? 0);
+      const maxHp = this.getEffectiveMaxHp();
       const healAmt = Math.round((w === 'staff' ? 33 : 18) * getCardPowerMultiplier(card));
       this.save.hp = Math.min(maxHp, this.save.hp + healAmt);
       this.spawnText(this.px, this.py - 20, `+${healAmt} HP`, '#84D98E', true);
@@ -1963,7 +2038,24 @@ export class WildHearthEngine {
       const slamDist = Math.max(36, Math.min(maxSlamDist, cursorDist));
       const slamX = Math.max(WORLD_MIN_X + 260, Math.min(WORLD_WIDTH - 48, this.px + Math.cos(angle) * slamDist));
       const slamY = Math.max(60, Math.min(WORLD_HEIGHT - 48, this.py + Math.sin(angle) * slamDist));
-      const delay = 0.12;
+      const delay = SLAM_IMPACT_DELAY;
+      if (!isFire) {
+        // The meteor starts falling now so that it touches down on the frame the damage lands
+        const life = delay / METEOR_FALL_SHARE;
+        this.slashes.push({
+          id: this.entityId++,
+          x: slamX,
+          y: slamY,
+          angle: 0,
+          radius: (w === 'sword' ? 98 : 88) * areaScale,
+          spread: Math.PI * 2,
+          color,
+          kind: 'meteor',
+          life,
+          maxLife: life,
+          tierRank,
+        });
+      }
       this.pendingSlams.push({
         x: slamX,
         y: slamY,
@@ -2191,14 +2283,15 @@ export class WildHearthEngine {
     status?: 'stun' | 'slow' | 'burn',
     originX = this.px,
     originY = this.py,
-    element?: CardElement
+    element?: CardElement,
+    squashY = 1
   ) {
     let hitAny = false;
     // Iterate over a snapshot because applyHitToMonster splices defeated monsters from this.monsters
     for (const m of [...this.monsters]) {
       const dx = m.x - originX;
       const dy = m.y - originY;
-      const d = Math.hypot(dx, dy);
+      const d = Math.hypot(dx, dy / squashY);
       if (d > radius + m.radius) continue;
       if (spread < Math.PI * 1.95) {
         const diff = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - angle), Math.cos(Math.atan2(dy, dx) - angle)));
@@ -2245,7 +2338,7 @@ export class WildHearthEngine {
         m.elementMark = null;
         m.elementMarkTimer = 0;
         this.lastSynergy = reaction.bonusText;
-        this.spawnText(m.x, m.y - 44, reaction.bonusText, reaction.color, true);
+        this.spawnText(m.x, m.y - 44, getBonusLabel(reaction.bonusText, this.save.language), reaction.color, true);
         this.triggerEnvImpact(m.x, m.y, 76, reaction.impactKind, hitAngle, 2, element);
         this.pushLight(m.x, m.y, 128, reaction.color, 0.45, 0.38);
         sfx.elementReaction();
@@ -2301,16 +2394,16 @@ export class WildHearthEngine {
     if (status === 'stun' && m.state !== 'stunned') {
       m.state = 'stunned';
       m.stateTimer = 0.85;
-      this.spawnText(m.x, m.y - 36, 'STUN!', '#FFE066');
+      this.spawnText(m.x, m.y - 36, this.tr('Stunned', 'Choáng'), '#FFE066');
     } else if (status === 'slow') {
       m.state = 'recover';
       m.stateTimer = 0.7;
       m.slowTimer = 2.5;
-      this.spawnText(m.x, m.y - 36, 'ROOTED', '#84D98E');
+      this.spawnText(m.x, m.y - 36, this.tr('Rooted', 'Trói chân'), '#84D98E');
     } else if (status === 'burn') {
       m.burnTimer = this.save.weather === 'rain' ? 2.2 : 4.2;
       m.burnTick = 0.55;
-      this.spawnText(m.x, m.y - 36, 'BURN!', '#FF8A4C');
+      this.spawnText(m.x, m.y - 36, this.tr('Burning', 'Cháy'), '#FF8A4C');
     }
 
     if (lifesteal > 0 && this.castHealUsed < lifesteal) {
@@ -2573,7 +2666,7 @@ export class WildHearthEngine {
   private attemptCapture(m: ActiveMonster) {
     const ratio = m.hp / m.maxHp;
     if (ratio > 0.45) {
-      this.spawnText(m.x, m.y - 26, 'Still too strong!', '#FF9EC6');
+      this.spawnText(m.x, m.y - 26, this.tr('Still too strong', 'Còn khỏe quá'), '#FF9EC6');
       sfx.catchFail();
       return;
     }
@@ -2615,8 +2708,8 @@ export class WildHearthEngine {
       this.heroEmote = { glyph: '♥', color: '#FF7AA8', life: 1.6, maxLife: 1.6 };
       this.gainXp(40);
       sfx.catchSuccess();
-      this.showToast(`Tamed ${meta.name}!`, 'gold');
-      this.spawnText(m.x, m.y - 34, `TAMED ${meta.name.toUpperCase()}!`, '#FF9EC6', true);
+      this.showToast(this.tr(`${meta.name} is now your pet`, `Đã thu phục ${meta.name}`), 'gold');
+      this.spawnText(m.x, m.y - 34, this.tr('Tamed!', 'Thu phục!'), '#FF9EC6', true);
       for (let i = 0; i < 14; i += 1) {
         this.spawnParticle(m.x, m.y, (Math.random() - 0.5) * 120, -40 - Math.random() * 80, '#FF7DA8', 7, 0.75, 'heart');
       }
@@ -2631,7 +2724,7 @@ export class WildHearthEngine {
       m.state = 'stunned';
       m.stateTimer = 0.65;
       sfx.catchFail();
-      this.spawnText(m.x, m.y - 28, 'Missed — weaken it more!', '#FFB3C6');
+      this.spawnText(m.x, m.y - 28, this.tr('It broke free', 'Nó thoát ra rồi'), '#FFB3C6');
     }
   }
 
@@ -2648,11 +2741,11 @@ export class WildHearthEngine {
       this.heroEmote = { glyph: '★', color: '#FFE066', life: 1.8, maxLife: 1.8 };
       sfx.levelUp();
       if (newSlots > oldSlots) {
-        this.showToast(`Level ${this.save.level}! Unlocked Combo Slot ${newSlots}/10`, 'gold');
+        this.showToast(this.tr(`Level ${this.save.level}. Combo slot ${newSlots} unlocked.`, `Lên cấp ${this.save.level}. Mở ô combo ${newSlots}.`), 'gold');
       } else {
-        this.showToast(`Level ${this.save.level}!`, 'gold');
+        this.showToast(this.tr(`Level ${this.save.level}`, `Lên cấp ${this.save.level}`), 'gold');
       }
-      this.spawnText(this.px, this.py - 36, `LEVEL ${this.save.level}!`, '#FFD166', true);
+      this.spawnText(this.px, this.py - 36, this.tr(`Level ${this.save.level}`, `Cấp ${this.save.level}`), '#FFD166', true);
       needed = getXpForNextLevel(this.save.level);
     }
   }
@@ -2664,7 +2757,7 @@ export class WildHearthEngine {
     this.weatherBlend = 0;
     if (notify) {
       const meta = WEATHER_META[next];
-      this.showToast(`Weather shifted to ${meta.label} · ${meta.effectHint}`, 'info');
+      this.showToast(this.tr(`${meta.label}: ${meta.effectHint}`, `Thời tiết: ${getWeatherLabel(next, 'vi')}`), 'info');
       this.callbacks.onSaveChange({ ...this.save });
     }
   }
@@ -2870,8 +2963,11 @@ export class WildHearthEngine {
   }
 
   private triggerShake(power: number, time: number) {
-    this.shakePower = Math.max(this.shakePower, power);
+    if (!this.shakeEnabled) return;
+    // A finished shake must not lend its strength to the next one
+    this.shakePower = this.shakeTime > 0 ? Math.max(this.shakePower, power) : power;
     this.shakeTime = Math.max(this.shakeTime, time);
+    this.shakeDuration = this.shakeTime;
   }
 
   private pushDecal(
@@ -3436,7 +3532,7 @@ export class WildHearthEngine {
         this.zoomPunch = Math.max(this.zoomPunch, 0.055);
         this.triggerShake(5.5, 0.16);
         this.triggerEnvImpact(this.px, this.py, 76, 'wind', fromAngle + Math.PI);
-        this.spawnText(this.px, this.py - 32, 'PARRY! +50% NEXT HIT', '#FFE066', true);
+        this.spawnText(this.px, this.py - 32, this.tr('Parry!', 'Phản đòn!'), '#FFE066', true);
         this.slashes.push({
           id: this.entityId++,
           x: this.px,
@@ -3464,7 +3560,7 @@ export class WildHearthEngine {
       this.stamina = Math.max(0, this.stamina - 10);
       this.invulnTimer = 0.22;
       sfx.block();
-      this.spawnText(this.px, this.py - 22, `BLOCK -${reduced}`, '#A6CEF7');
+      this.spawnText(this.px, this.py - 22, this.tr(`Block -${reduced}`, `Đỡ -${reduced}`), '#A6CEF7');
       return;
     }
 
@@ -3481,10 +3577,10 @@ export class WildHearthEngine {
       const maxHp = this.getEffectiveMaxHp();
       this.save.hp = maxHp;
       this.knockoutFade = 1.0;
-      this.px = 372;
-      this.py = 368;
-      this.petX = 338;
-      this.petY = 392;
+      this.px = TOWN_SPAWN.x;
+      this.py = TOWN_SPAWN.y;
+      this.petX = this.px - 36;
+      this.petY = this.py + 8;
       this.blocking = false;
       this.mouseDownLeft = false;
       this.mouseDownRight = false;
@@ -3492,7 +3588,7 @@ export class WildHearthEngine {
       this.heroEmote = { glyph: 'Zzz', color: '#D8E6FF', life: 1.8, maxLife: 1.8 };
       this.snapCamera();
       this.callbacks.onSaveChange({ ...this.save });
-      this.showToast('Fainted in the wilds — woke up safely in town at full HP!', 'warn');
+      this.showToast(this.tr('You fainted and woke up in town', 'Bạn ngất đi và tỉnh lại ở làng'), 'warn');
     }
   }
 
@@ -3614,7 +3710,7 @@ export class WildHearthEngine {
         this.save.activeMealBuff = null;
         const maxHp = this.getEffectiveMaxHp();
         if (this.save.hp > maxHp) this.save.hp = maxHp;
-        this.showToast('Meal buff wore off.', 'info');
+        this.showToast(this.tr('Meal buff wore off', 'Món ăn hết tác dụng'), 'info');
         this.callbacks.onSaveChange({ ...this.save });
       }
     }
@@ -3645,7 +3741,7 @@ export class WildHearthEngine {
           }
           if (this.fishingTimer <= 0) {
             this.fishingState = 'idle';
-            this.showToast('The fish slipped away! Press E to cast again.', 'warn');
+            this.showToast(this.tr('The fish got away', 'Cá thoát mất rồi'), 'warn');
           }
         }
       }
@@ -3765,20 +3861,22 @@ export class WildHearthEngine {
       for (const ps of this.pendingSlams) {
         ps.delay -= dt;
         if (ps.delay <= 0) {
-          this.slashes.push({
-            id: this.entityId++,
-            x: ps.x,
-            y: ps.y,
-            angle: 0,
-            radius: ps.radius,
-            spread: Math.PI * 2,
-            color: ps.color,
-            kind: ps.isFire ? 'nova' : 'meteor',
-            life: ps.isFire ? 0.44 + ps.tierRank * 0.03 : 0.48 + ps.tierRank * 0.03,
-            maxLife: ps.isFire ? 0.44 + ps.tierRank * 0.03 : 0.48 + ps.tierRank * 0.03,
-            seed: Math.random() * 100,
-            tierRank: ps.tierRank,
-          });
+          if (ps.isFire) {
+            this.slashes.push({
+              id: this.entityId++,
+              x: ps.x,
+              y: ps.y,
+              angle: 0,
+              radius: ps.radius,
+              spread: Math.PI * 2,
+              color: ps.color,
+              kind: 'nova',
+              life: 0.44 + ps.tierRank * 0.03,
+              maxLife: 0.44 + ps.tierRank * 0.03,
+              seed: Math.random() * 100,
+              tierRank: ps.tierRank,
+            });
+          }
           this.spawnElementalCastBurst(ps.x, ps.y, ps.angle, ps.element, ps.color, ps.tierRank + 0.4);
           this.pushLight(ps.x, ps.y, ps.radius * 1.45, ps.isFire ? '#FF9442' : '#FFE082', 0.46 + ps.tierRank * 0.08, 0.42);
           this.triggerShake(5.5 + ps.tierRank * 1.1, 0.2);
@@ -3796,7 +3894,8 @@ export class WildHearthEngine {
             ps.isFire ? 'burn' : 'stun',
             ps.x,
             ps.y,
-            ps.element
+            ps.element,
+            GROUND_SQUASH
           );
           this.triggerEnvImpact(ps.x, ps.y, ps.radius, ps.isFire ? 'fire' : 'crack', ps.angle, ps.tierRank, ps.element);
         } else {
@@ -3838,7 +3937,7 @@ export class WildHearthEngine {
         }
       } else if (activeAura === 'aura_spring' && this.auraTickTimer >= 4.0) {
         this.auraTickTimer = 0;
-        const maxHp = getMaxHp(this.save.level, this.save.cottageLevel, this.getActivePet()?.bonusHp ?? 0);
+        const maxHp = this.getEffectiveMaxHp();
         if (this.save.hp < maxHp) {
           const healAmt = Math.max(3, Math.round(maxHp * Math.min(0.06, 0.028 * auraScale)));
           this.save.hp = Math.min(maxHp, this.save.hp + healAmt);
@@ -3937,6 +4036,19 @@ export class WildHearthEngine {
     this.px = Math.max(-276, Math.min(WORLD_WIDTH - 46, pCol.x));
     this.py = Math.max(76, Math.min(WORLD_HEIGHT - 44, pCol.y));
 
+    // Thin out any tree the hero is standing behind
+    const fadeStep = Math.min(1, dt * 9);
+    const fadeBehind = (alpha: number, x: number, y: number, height: number) => {
+      const hidden = this.py < y && this.py > y - height + 6 && Math.abs(this.px - x) < height * 0.52;
+      return alpha + ((hidden ? 0.38 : 1) - alpha) * fadeStep;
+    };
+    TREES.forEach((tree, i) => {
+      this.treeAlpha[i] = fadeBehind(this.treeAlpha[i], tree.x, tree.y, treeHeight(tree.kind));
+    });
+    PALM_TREES.forEach((palm, i) => {
+      this.palmAlpha[i] = fadeBehind(this.palmAlpha[i], palm.x, palm.y, 142 * palm.scale);
+    });
+
     // Update ambient nature beds (morning birds, evening crickets, rain/breeze, pond & ocean water closeness)
     const nearWater =
       this.px < 0 ||
@@ -3948,9 +4060,12 @@ export class WildHearthEngine {
     this.updateLivingWorld(dt);
 
     // Update facing toward mouse in zoomed world space
-    if (this.mouseX > 0 || this.mouseY > 0) {
+    if (this.pointerAim) {
       const { x: wx, y: wy } = this.screenToWorld(this.mouseX, this.mouseY);
       this.pFacing = Math.atan2(wy - this.py, wx - this.px);
+    } else if (this.swingTimer <= 0 && !this.blocking) {
+      const move = this.getMoveVector();
+      if (move.x !== 0 || move.y !== 0) this.pFacing = Math.atan2(move.y, move.x);
     }
 
     // Update crops growth (affected by watering, weather, and day-night cycle!)
@@ -4017,7 +4132,7 @@ export class WildHearthEngine {
       if (p.gravity) p.vy += p.gravity * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      const d = p.drag ?? 0.94;
+      const d = Math.pow(p.drag ?? 0.94, dt * 60);
       p.vx *= d;
       p.vy *= d;
       if (p.vrot) p.rot = (p.rot ?? 0) + p.vrot * dt;
@@ -4026,7 +4141,7 @@ export class WildHearthEngine {
     this.texts = this.texts.filter((t) => {
       t.life -= dt;
       t.y += t.vy * dt;
-      t.vy *= 0.95;
+      t.vy *= Math.pow(0.95, dt * 60);
       return t.life > 0;
     });
 
@@ -4034,8 +4149,8 @@ export class WildHearthEngine {
     this.camZoom += (this.targetZoom - this.camZoom) * Math.min(1, dt * 10);
     const viewW = this.canvas.width / this.camZoom;
     const viewH = this.canvas.height / this.camZoom;
-    const lookX = this.mouseX > 0 ? ((this.mouseX / Math.max(1, this.canvas.width)) - 0.5) * 44 : 0;
-    const lookY = this.mouseY > 0 ? ((this.mouseY / Math.max(1, this.canvas.height)) - 0.5) * 28 : 0;
+    const lookX = this.pointerAim ? ((this.mouseX / Math.max(1, this.canvas.width)) - 0.5) * 44 : 0;
+    const lookY = this.pointerAim ? ((this.mouseY / Math.max(1, this.canvas.height)) - 0.5) * 28 : 0;
     const desiredX = this.px + lookX - viewW / 2;
     const desiredY = this.py + lookY - viewH / 2;
     const totalW = WORLD_WIDTH - WORLD_MIN_X;
@@ -4273,8 +4388,9 @@ export class WildHearthEngine {
       const speedBefore = Math.hypot(m.vx, m.vy);
       const preX = m.x + m.vx * dt;
       const preY = m.y + m.vy * dt;
-      m.vx *= 0.86;
-      m.vy *= 0.86;
+      const knockbackDamping = Math.pow(0.86, dt * 60);
+      m.vx *= knockbackDamping;
+      m.vy *= knockbackDamping;
 
       // Resolve obstacle collision & keep monsters inside their home hunting ground
       const mc1 = this.resolveWorldCollisions(preX, preY, Math.max(12, m.radius * 0.72), true);
@@ -4300,7 +4416,7 @@ export class WildHearthEngine {
         m.stateTimer = Math.max(m.stateTimer, 0.42);
         sfx.wallSlam();
         this.triggerShake(4.2, 0.14);
-        this.spawnText(m.x, m.y - 38, `WALL SLAM! -${slamDmg}`, '#FFD166', true);
+        this.spawnText(m.x, m.y - 38, this.tr(`Slam -${slamDmg}`, `Va đập -${slamDmg}`), '#FFD166', true);
         this.triggerEnvImpact(m.x, m.y, 44, 'crack', Math.atan2(m.vy, m.vx));
         if (m.hp <= 0) {
           this.handleMonsterDefeated(m, 0);
@@ -4736,8 +4852,9 @@ export class WildHearthEngine {
       d.age += dt;
       d.x += d.vx * dt;
       d.y += d.vy * dt;
-      d.vx *= 0.88;
-      d.vy *= 0.88;
+      const dropDamping = Math.pow(0.88, dt * 60);
+      d.vx *= dropDamping;
+      d.vy *= dropDamping;
 
       const dist = Math.hypot(this.px - d.x, this.py - d.y);
       const windCard = this.getEquippedAuraCard();
@@ -4752,23 +4869,23 @@ export class WildHearthEngine {
         sfx.pickup();
         if (d.kind === 'gold') {
           this.save.gold += d.value ?? 10;
-          this.spawnText(this.px, this.py - 18, `+${d.value}g`, '#FFD166');
+          this.spawnText(this.px, this.py - 18, this.tr(`+${d.value}g`, `+${d.value} vàng`), '#FFD166');
         } else if (d.kind === 'dust') {
           this.save.dust += d.value ?? 5;
-          this.spawnText(this.px, this.py - 18, `+${d.value} dust`, '#D39BFF');
+          this.spawnText(this.px, this.py - 18, this.tr(`+${d.value} dust`, `+${d.value} bụi`), '#D39BFF');
         } else if (d.kind === 'seed' && d.cropId) {
           this.save.seeds[d.cropId] = (this.save.seeds[d.cropId] ?? 0) + 1;
-          this.spawnText(this.px, this.py - 18, `+1 ${CROP_META[d.cropId].name} Seed`, '#9BF0BA');
+          this.spawnText(this.px, this.py - 18, this.tr(`+1 ${CROP_META[d.cropId].name} seed`, `+1 hạt ${CROP_META[d.cropId].name}`), '#9BF0BA');
         } else if (d.kind === 'card' && d.card) {
           this.save.cards.push(d.card);
-          this.showToast(`Card drop: ${CARD_ACTIONS[d.card.actionId].name} (${d.card.tier.toUpperCase()})!`, 'gold');
-          this.spawnText(this.px, this.py - 28, `+CARD ${CARD_ACTIONS[d.card.actionId].name}`, '#FFE066', true);
+          this.showToast(this.tr(`New card: ${CARD_ACTIONS[d.card.actionId].name}`, `Thẻ mới: ${CARD_ACTIONS[d.card.actionId].name}`), 'gold');
+          this.spawnText(this.px, this.py - 28, `+${CARD_ACTIONS[d.card.actionId].name}`, '#FFE066', true);
         } else if (d.kind === 'heart_orb') {
           this.save.heartOrbs += 1;
-          this.spawnText(this.px, this.py - 18, '+1 Heart Orb', '#FF9EC6');
+          this.spawnText(this.px, this.py - 18, this.tr('+1 Heart Orb', '+1 Cầu Tim'), '#FF9EC6');
         } else if (d.kind === 'potion') {
           this.save.potions += 1;
-          this.spawnText(this.px, this.py - 18, '+1 HP Potion', '#84D98E');
+          this.spawnText(this.px, this.py - 18, this.tr('+1 Potion', '+1 Bình máu'), '#84D98E');
         } else if (d.kind === 'boss_material' && d.materialId) {
           const curMats = this.save.bossMaterials ?? { ember_core: 0, frost_core: 0, moonfang_shard: 0 };
           curMats[d.materialId] = (curMats[d.materialId] ?? 0) + 1;
@@ -4807,7 +4924,7 @@ export class WildHearthEngine {
     let hint: string | null = null;
     for (const npc of TOWN_NPCS) {
       if (Math.hypot(npc.x - this.px, npc.y - this.py) < 76) {
-        hint = `E · ${npc.name} (${npc.role})`;
+        hint = this.tr(`${npc.name}, ${npc.role}`, `${npc.name}, ${getNpcRoleLabel(npc.id)}`);
         break;
       }
     }
@@ -4817,9 +4934,9 @@ export class WildHearthEngine {
         const pos = getFarmPlotPosition(i);
         if (Math.hypot(pos.x - this.px, pos.y - this.py) < 58) {
           const plot = this.save.plots[i];
-          if (!plot.cropId) hint = 'E · Plant seed';
-          else if (plot.progress >= 1) hint = `E · Harvest ${CROP_META[plot.cropId].name}`;
-          else hint = `E · Water (${Math.round(plot.progress * 100)}%)`;
+          if (!plot.cropId) hint = this.tr('Plant a seed', 'Gieo hạt');
+          else if (plot.progress >= 1) hint = this.tr(`Harvest ${CROP_META[plot.cropId].name}`, `Thu hoạch ${CROP_META[plot.cropId].name}`);
+          else hint = this.tr(`Water (${Math.round(plot.progress * 100)}%)`, `Tưới (${Math.round(plot.progress * 100)}%)`);
           break;
         }
       }
@@ -4827,19 +4944,18 @@ export class WildHearthEngine {
     if (!hint && this.isNearPondBridge()) {
       hint =
         this.fishingState === 'bite'
-          ? 'E · REEL IN NOW!!'
+          ? this.tr('Reel in!', 'Kéo cần!')
           : this.fishingState === 'waiting'
             ? t(this.save.language ?? 'en', 'Waiting for a bite...', 'Đang chờ cá cắn câu...')
             : this.isNearBeachPier()
-              ? t(this.save.language ?? 'en', 'E · Fish off the ocean pier', 'E · Câu cá biển ở cầu cảng')
-              : t(this.save.language ?? 'en', 'E · Fish off the bridge', 'E · Câu cá trên cầu');
+              ? t(this.save.language ?? 'en', 'Fish off the pier', 'Câu cá biển')
+              : t(this.save.language ?? 'en', 'Fish here', 'Câu cá');
     }
     if (!hint && Math.hypot(204 - this.px, 314 - this.py) < 72) {
-      const readyQ = this.save.dailyQuests.filter((q) => q.progress >= q.target && !q.claimed).length;
-      hint = readyQ > 0 ? `E · Quest Board (${readyQ} ready!)` : 'E · Village Quest Board';
+      hint = this.tr('Notice board', 'Bảng nhiệm vụ');
     }
     if (!hint && Math.hypot(136 - this.px, 720 - this.py) < 105) {
-      hint = 'E · Cottage (Shop, Kitchen & Sleep)';
+      hint = this.tr('Go inside', 'Vào nhà');
     }
 
     const curZone = this.getZone();
@@ -4981,8 +5097,9 @@ export class WildHearthEngine {
     const vh = this.canvas.height;
     ctx.imageSmoothingEnabled = false;
 
-    const sx = this.shakeTime > 0 ? (Math.random() - 0.5) * this.shakePower * 2 : 0;
-    const sy = this.shakeTime > 0 ? (Math.random() - 0.5) * this.shakePower * 2 : 0;
+    const shake = this.shakeTime > 0 ? this.shakePower * (this.shakeTime / this.shakeDuration) * 2 : 0;
+    const sx = (Math.random() - 0.5) * shake;
+    const sy = (Math.random() - 0.5) * shake;
 
     const viewW = vw / this.camZoom;
     const viewH = vh / this.camZoom;
@@ -4997,6 +5114,8 @@ export class WildHearthEngine {
     ctx.fillStyle = this.camX < -40 ? '#0E5CA4' : '#4B7D44';
     ctx.fillRect(0, 0, vw, vh);
     const activeZoom = this.camZoom + this.zoomPunch;
+    // Punch in around the middle of the screen, not its top-left corner
+    ctx.translate((vw / 2) * (1 - activeZoom / this.camZoom), (vh / 2) * (1 - activeZoom / this.camZoom));
     ctx.scale(activeZoom, activeZoom);
     ctx.translate(Math.round(-this.camX + sx), Math.round(-this.camY + sy));
 
@@ -5016,7 +5135,7 @@ export class WildHearthEngine {
         ctx.drawImage(this.groundCanvas, srcX, srcY, gw, gh, dstX, srcY, gw, gh);
       }
     } else {
-      paintWorldGround(ctx);
+      paintWorldGround(ctx, this.save.language);
     }
 
     // 1a. Live animated ocean waves, rolling foam, sunset/moonlight sea shimmer, swaying palms & beach bonfire
@@ -5518,8 +5637,7 @@ export class WildHearthEngine {
               ? autumnSprite
               : oakSprite;
           if (sp) {
-            const targetH =
-              t.kind === 'pine' ? 152 : t.kind === 'cherry' ? 144 : t.kind === 'autumn' ? 146 : 140;
+            const targetH = treeHeight(t.kind);
             const dw = Math.round((sp.width / sp.height) * targetH);
             const sunOffX = (this.save.timeOfDay - 0.38) * 34;
             const sunStretch = 1 + Math.abs(this.save.timeOfDay - 0.4) * 0.55;
@@ -5547,6 +5665,7 @@ export class WildHearthEngine {
             ctx.save();
             ctx.translate(Math.round(t.x), Math.round(t.y + 12));
             ctx.transform(1, 0, sway, 1, 0, 0);
+            ctx.globalAlpha = this.treeAlpha[ti];
             ctx.drawImage(sp, Math.round(-dw / 2), Math.round(-targetH), dw, targetH);
             ctx.restore();
           } else {
@@ -5582,6 +5701,7 @@ export class WildHearthEngine {
           ctx.save();
           ctx.translate(Math.round(p.x), Math.round(p.y + 10));
           ctx.transform(p.flip ? -1 : 1, 0, sway, 1, 0, 0);
+          ctx.globalAlpha = this.palmAlpha[pi];
           ctx.drawImage(palmSprite, Math.round(-dw / 2), Math.round(-targetH), dw, targetH);
           ctx.restore();
         },
@@ -6067,20 +6187,20 @@ export class WildHearthEngine {
       ctx.strokeStyle = ps.color;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.ellipse(ps.x, ps.y, ps.radius, ps.radius * 0.56, 0, 0, Math.PI * 2);
+      ctx.ellipse(ps.x, ps.y, ps.radius, ps.radius * GROUND_SQUASH, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.strokeStyle = '#FFFFFF';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.ellipse(ps.x, ps.y, ps.radius * (1 - prog * 0.65), ps.radius * 0.56 * (1 - prog * 0.65), 0, 0, Math.PI * 2);
+      ctx.ellipse(ps.x, ps.y, ps.radius * (1 - prog * 0.65), ps.radius * GROUND_SQUASH * (1 - prog * 0.65), 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
     // Subtle pixel-crisp ground aim reticle when holding ranged weapons in hunting zones
     const zNow = this.getZone();
-    if ((zNow === 'forest' || zNow === 'cavern') && (this.save.weapon === 'bow' || this.save.weapon === 'staff')) {
+    if (this.pointerAim && (zNow === 'forest' || zNow === 'cavern' || zNow === 'frost_cavern') && (this.save.weapon === 'bow' || this.save.weapon === 'staff')) {
       const { x: mx, y: my } = this.screenToWorld(this.mouseX, this.mouseY);
       const aimA = Math.atan2(my - this.py, mx - this.px);
       const aimD = Math.min(this.save.weapon === 'bow' ? 195 : 175, Math.hypot(mx - this.px, my - this.py));
@@ -6298,17 +6418,54 @@ export class WildHearthEngine {
 
     // Cozy wooden-framed corner minimap (delegated to ./minimap)
     drawWorldMinimap(ctx, {
-      vw,
+      rect: getMinimapRect(vw, this.touchLayout),
+      ground: this.minimapGround,
       px: this.px,
       py: this.py,
       camX: this.camX,
       camY: this.camY,
-      camZoom: this.camZoom,
-      canvasWidth: this.canvas.width,
-      canvasHeight: this.canvas.height,
+      viewW,
+      viewH,
       monsters: this.monsters,
-      language: this.save.language ?? 'en',
     });
+  }
+
+  /** Paint the whole world, scenery included, onto the map screen's canvas. */
+  public paintWorldMap(target: HTMLCanvasElement) {
+    const ctx = target.getContext('2d');
+    if (!ctx || !this.groundCanvas) return;
+    const scale = target.width / this.groundCanvas.width;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(this.groundCanvas, 0, 0, target.width, target.height);
+    ctx.setTransform(scale, 0, 0, scale, -WORLD_MIN_X * scale, 0);
+
+    const props: Array<{ key: Parameters<typeof getLoadedSprite>[0]; x: number; y: number; h: number }> = [
+      ...TREES.map((tree) => ({ key: `${tree.kind}Tree` as const, x: tree.x, y: tree.y, h: treeHeight(tree.kind) })),
+      ...PALM_TREES.map((palm) => ({ key: 'palmTree' as const, x: palm.x, y: palm.y, h: 142 * palm.scale })),
+      { key: 'fountain', x: 372, y: 380, h: 100 },
+      { key: 'cottage', x: 136, y: 706, h: 190 },
+      { key: 'stall', x: 248, y: 206, h: 110 },
+      { key: 'stall', x: 492, y: 202, h: 110 },
+      { key: 'greenhouse', x: 572, y: 656, h: 150 },
+    ];
+    props.sort((a, b) => a.y - b.y);
+    for (const prop of props) {
+      const sprite = getLoadedSprite(prop.key);
+      if (!sprite) continue;
+      const width = (sprite.width / sprite.height) * prop.h;
+      ctx.drawImage(sprite, prop.x - width / 2, prop.y + 10 - prop.h, width, prop.h);
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  public getHeroPosition(): { x: number; y: number } {
+    return { x: this.px, y: this.py };
+  }
+
+  private tr(en: string, vi: string): string {
+    return t(this.save.language, en, vi);
   }
 
   private updateLivingWorld(dt: number) {
@@ -6681,7 +6838,7 @@ export class WildHearthEngine {
         ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = 'rgba(255,248,225,0.75)';
-        ctx.fillText('Locked', pos.x, pos.y + 3);
+        ctx.fillText(this.tr('Locked', 'Chưa mở'), pos.x, pos.y + 3);
         continue;
       }
 
@@ -6817,9 +6974,11 @@ export class WildHearthEngine {
 
     const poseActive = this.heroPose !== 'none' && this.heroPoseTimer > 0;
     const poseP = poseActive ? 1 - this.heroPoseTimer / Math.max(0.05, this.heroPoseDuration) : 0;
+    // The slam jump comes back down exactly when the blow lands
+    const slamLand = SLAM_IMPACT_DELAY / Math.max(0.05, this.heroPoseDuration);
     const poseJumpY =
       this.heroPose === 'slam'
-        ? Math.sin(poseP * Math.PI) * 18
+        ? poseP < slamLand ? Math.sin((poseP / slamLand) * Math.PI) * 18 : 0
         : this.heroPose === 'uppercut'
         ? Math.sin(poseP * Math.PI) * 10
         : this.heroPose === 'cast'
@@ -6832,7 +6991,7 @@ export class WildHearthEngine {
         : this.heroPose === 'uppercut'
         ? -0.22 * Math.sin(poseP * Math.PI)
         : this.heroPose === 'slam'
-        ? poseP < 0.5 ? -0.18 * (poseP * 2) : 0.24 * ((poseP - 0.5) * 2)
+        ? poseP < slamLand ? -0.18 * (poseP / slamLand) : 0.24 * (1 - (poseP - slamLand) / (1 - slamLand))
         : 0;
 
     // Subtle cast ring underneath Hero during support/control/spirit casts
@@ -6875,7 +7034,7 @@ export class WildHearthEngine {
       const breath = 1 + Math.sin(this.elapsed * 3.8) * 0.022;
       const waddle = isAttacking || this.blocking ? 0 : Math.sin(this.pBob) * 0.072 * this.pMoveAmp;
       const swingLean = this.swingTimer > 0 ? 0.16 * swingEase : 0;
-      const slamSquash = this.heroPose === 'slam' && poseP > 0.72 ? Math.sin(((poseP - 0.72) / 0.28) * Math.PI) : 0;
+      const slamSquash = this.heroPose === 'slam' && poseP > slamLand ? Math.sin(((poseP - slamLand) / (1 - slamLand)) * Math.PI) : 0;
       const blockSquashX = this.blocking ? 1.07 * blockBrace : 1;
       const blockSquashY = this.blocking ? 0.93 / Math.max(0.95, blockBrace * 0.98) : 1;
       const stretchX = ((this.dashTimer > 0 || this.heroPose === 'lunge' ? 1.18 : (2 - breath) - bob * 0.015) + slamSquash * 0.2) * blockSquashX;
@@ -7495,7 +7654,7 @@ export class WildHearthEngine {
         }
       } else if (s.kind === 'meteor') {
         // Falling boulder/seed meteor with blazing comet tail then double shockwave crater
-        const impactT = 0.34;
+        const impactT = METEOR_FALL_SHARE;
         if (prog < impactT) {
           const fall = prog / impactT;
           ctx.fillStyle = `rgba(38, 22, 12, ${0.2 + fall * 0.42})`;

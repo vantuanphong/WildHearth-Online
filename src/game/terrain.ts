@@ -1,3 +1,5 @@
+import { getZoneLabel } from './i18n';
+import type { LanguageCode } from './types';
 import { getLoadedTile } from './assetLoader';
 import { WORLD_HEIGHT, WORLD_MIN_X, WORLD_WIDTH } from './data';
 import { drawFenceSegmentH, drawFenceSegmentV, getCobbleTile, getGrassTile } from './sprites';
@@ -29,7 +31,7 @@ export function getShorelineX(y: number): number {
 }
 
 /** Pre-bakes the entire world ground layer to an offscreen canvas for 60 FPS blitting. */
-export function paintWorldGround(ctx: CanvasRenderingContext2D): void {
+export function paintWorldGround(ctx: CanvasRenderingContext2D, language: LanguageCode = 'en'): void {
   const meadowImg = getLoadedTile('meadowTile');
   const forestImg = getLoadedTile('forestTile');
   const sandImg = getLoadedTile('sandTile');
@@ -1002,9 +1004,9 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = '#2A170C';
     ctx.fillText(text, x, y - 5);
   };
-  drawSign(82, 310, '← Sunset Beach');
-  drawSign(625, 310, '→ Hunting Woods');
-  drawSign(426, 524, '↓ Farmstead');
-  drawSign(1496, 312, '→ Ember Cavern');
-  drawSign(1348, 845, '↓ Frost Cavern');
+  drawSign(82, 310, `← ${getZoneLabel('beach', language)}`);
+  drawSign(625, 310, `→ ${getZoneLabel('forest', language)}`);
+  drawSign(426, 524, `↓ ${getZoneLabel('farm', language)}`);
+  drawSign(1496, 312, `→ ${getZoneLabel('cavern', language)}`);
+  drawSign(1348, 845, `↓ ${getZoneLabel('frost_cavern', language)}`);
 }

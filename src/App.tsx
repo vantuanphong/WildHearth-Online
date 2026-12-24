@@ -5,6 +5,7 @@ import { HudOverlay } from './components/HudOverlay';
 import { PetsModal } from './components/PetsModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TownModal } from './components/TownModal';
+import { WorldMapModal } from './components/WorldMapModal';
 import { sfx } from './game/audio';
 import { WildHearthEngine } from './game/engine';
 import {
@@ -12,12 +13,15 @@ import {
   hasSavedGame,
   loadAudioPrefs,
   loadSave,
+  loadScreenShake,
   resetSave,
   saveAudioPrefs,
+  saveLanguage,
+  saveScreenShake,
 } from './game/storage';
-import { LanguageCode, LiveHudSnapshot, PlayerSave, WeaponType, ZoneId } from './game/types';
+import { LanguageCode, LiveHudSnapshot, PlayerSave } from './game/types';
 
-type ActiveModal = null | 'deck' | 'pets' | 'shop' | 'blacksmith' | 'farm' | 'profile' | 'settings' | 'quests';
+type ActiveModal = null | 'deck' | 'pets' | 'shop' | 'blacksmith' | 'farm' | 'profile' | 'settings' | 'quests' | 'map';
 
 export default function App() {
   const [screen, setScreen] = useState<'title' | 'playing'>('title');
@@ -32,6 +36,8 @@ export default function App() {
     sfx.setSfxVolume(prefs.sfxVolume);
     return prefs;
   });
+
+  const [screenShake, setScreenShake] = useState<boolean>(loadScreenShake);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<WildHearthEngine | null>(null);
@@ -54,6 +60,7 @@ export default function App() {
       },
     });
     engineRef.current = engine;
+    engine.setScreenShake(screenShake);
     engine.start();
 
     return () => {
@@ -109,19 +116,17 @@ export default function App() {
     }
   };
 
-  const handleToggleMute = () => {
-    handleAudioChange({ ...audioPrefs, muted: !audioPrefs.muted });
+  const handleScreenShake = (enabled: boolean) => {
+    setScreenShake(enabled);
+    saveScreenShake(enabled);
+    engineRef.current?.setScreenShake(enabled);
   };
 
   const handleToggleLanguage = () => {
     const nextLang: LanguageCode = (save.language ?? 'en') === 'en' ? 'vi' : 'en';
-    const next: PlayerSave = { ...save, language: nextLang };
-    setSave(next);
-    if (engineRef.current) {
-      engineRef.current.setLanguage(nextLang);
-    } else {
-      handleSaveUpdate(next);
-    }
+    saveLanguage(nextLang);
+    setSave({ ...save, language: nextLang });
+    engineRef.current?.setLanguage(nextLang);
   };
 
   if (screen === 'title') {
@@ -150,12 +155,9 @@ export default function App() {
         <HudOverlay
           hud={hud}
           save={save}
-          muted={audioPrefs.muted}
-          onToggleMute={handleToggleMute}
-          onOpenModal={(m) => setActiveModal(m === 'farm' ? 'shop' : m)}
-          onTeleportZone={(z: ZoneId) => engineRef.current?.teleportZone(z)}
-          onSetWeapon={(w: WeaponType) => engineRef.current?.setWeapon(w)}
-          onAttack={() => engineRef.current?.triggerAttack()}
+          onOpenModal={setActiveModal}
+          onSetWeapon={(w) => engineRef.current?.setWeapon(w)}
+          onAttackHeld={(held) => engineRef.current?.setAttackHeld(held)}
           onManualCard={(slot) => engineRef.current?.triggerManualCard(slot)}
           onDash={() => engineRef.current?.triggerDash()}
           onBlockStart={() => engineRef.current?.setBlockingState(true)}
@@ -163,12 +165,22 @@ export default function App() {
           onThrowOrb={() => engineRef.current?.triggerThrowHeartOrb()}
           onUsePotion={() => engineRef.current?.triggerPotion()}
           onInteract={() => engineRef.current?.triggerInteract()}
-          onZoomIn={() => engineRef.current?.adjustZoom(0.18)}
-          onZoomOut={() => engineRef.current?.adjustZoom(-0.18)}
           onClaimQuest={(id) => engineRef.current?.claimQuest(id)}
-          onCyclePet={() => engineRef.current?.cyclePet()}
-          onToggleLanguage={handleToggleLanguage}
           onJoystick={(x, y) => engineRef.current?.setJoystick(x, y)}
+        />
+      )}
+
+      {activeModal === 'map' && hud && engineRef.current && (
+        <WorldMapModal
+          language={hud.language}
+          currentZone={hud.zone}
+          hero={engineRef.current.getHeroPosition()}
+          paint={(canvas) => engineRef.current?.paintWorldMap(canvas)}
+          onTravel={(zone) => {
+            engineRef.current?.teleportZone(zone);
+            setActiveModal(null);
+          }}
+          onClose={() => setActiveModal(null)}
         />
       )}
 
@@ -214,6 +226,10 @@ export default function App() {
           initialTab={activeModal === 'settings' ? 'settings' : 'profile'}
           onUpdate={handleSaveUpdate}
           onAudioChange={handleAudioChange}
+          screenShake={screenShake}
+          onScreenShakeChange={handleScreenShake}
+          onToggleLanguage={handleToggleLanguage}
+          onZoom={(delta) => engineRef.current?.adjustZoom(delta)}
           onReset={handleReset}
           onClose={() => setActiveModal(null)}
         />

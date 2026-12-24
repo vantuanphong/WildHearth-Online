@@ -12,6 +12,7 @@ import {
   getUnlockedSlots,
   getWeaponDamageBonus,
 } from '../game/data';
+import { getWeaponLabel, t } from '../game/i18n';
 import { AudioPrefs } from '../game/storage';
 import { FishId, MonsterSpecies, PlayerSave } from '../game/types';
 
@@ -23,6 +24,10 @@ interface HeroProfileModalProps {
   initialTab?: ProfileTab;
   onUpdate: (next: PlayerSave) => void;
   onAudioChange: (next: AudioPrefs) => void;
+  screenShake: boolean;
+  onScreenShakeChange: (enabled: boolean) => void;
+  onToggleLanguage: () => void;
+  onZoom: (delta: number) => number | undefined;
   onReset: () => void;
   onClose: () => void;
 }
@@ -78,11 +83,18 @@ export function HeroProfileModal({
   initialTab = 'profile',
   onUpdate,
   onAudioChange,
+  screenShake,
+  onScreenShakeChange,
+  onToggleLanguage,
+  onZoom,
   onReset,
   onClose,
 }: HeroProfileModalProps) {
+  const tr = (en: string, vi: string) => t(save.language, en, vi);
   const [tab, setTab] = useState<ProfileTab>(initialTab);
   const [nameDraft, setNameDraft] = useState(save.heroName ?? 'Wanderer');
+  const [zoom, setZoom] = useState(() => onZoom(0) ?? 1.65);
+  const changeZoom = (delta: number) => setZoom(onZoom(delta) ?? zoom);
   const [confirmReset, setConfirmReset] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -114,7 +126,7 @@ export function HeroProfileModal({
     if (clean !== save.heroName) {
       sfx.pickup();
       onUpdate({ ...save, heroName: clean });
-      flash(`Renamed to "${clean}"!`);
+      flash(tr(`Renamed to ${clean}`, `Đã đổi tên thành ${clean}`));
     }
   };
 
@@ -135,7 +147,6 @@ export function HeroProfileModal({
             <h2 className="font-display text-2xl font-bold text-[#FFE082]">
               {save.heroName ?? 'Wanderer'} · Lv.{save.level}
             </h2>
-            <p className="text-xs text-[#E5D4B2]">Hero profile, audio & controls · Press Esc to close</p>
           </div>
           <button
             type="button"
@@ -150,9 +161,9 @@ export function HeroProfileModal({
         {/* Clean Tabs */}
         <div className="flex items-center gap-1.5 border-b border-[#D9A74A]/25 bg-[#3B2212]/60 px-5 py-2">
           {([
-            ['profile', 'Hero & Stats', User],
-            ['settings', 'Settings', Settings],
-            ['controls', 'Controls', Keyboard],
+            ['profile', tr('Hero', 'Nhân vật'), User],
+            ['settings', tr('Settings', 'Cài đặt'), Settings],
+            ['controls', tr('Controls', 'Phím tắt'), Keyboard],
           ] as Array<[ProfileTab, string, typeof User]>).map(([id, label, Icon]) => (
             <button
               key={id}
@@ -179,7 +190,7 @@ export function HeroProfileModal({
                 <div className="flex-1 space-y-2.5">
                   <div>
                     <label className="text-[11px] font-bold text-[#7A4E24]" htmlFor="hero-name-input">
-                      Hero Name
+                      {tr('Name', 'Tên')}
                     </label>
                     <div className="mt-0.5 flex gap-2">
                       <input
@@ -195,29 +206,29 @@ export function HeroProfileModal({
                         className="w-full rounded-lg border-2 border-[#8B6037]/50 bg-white/80 px-2.5 py-1.5 text-xs font-bold text-[#2B180A] outline-none focus:border-[#D9A74A]"
                       />
                       <button type="button" onClick={commitName} className="rpg-btn-green shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold">
-                        Save
+                        {tr('Save', 'Lưu')}
                       </button>
                     </div>
                   </div>
                   <div>
-                    <p className="text-[11px] font-bold text-[#7A4E24]">Aura Tint</p>
+                    <p className="text-[11px] font-bold text-[#7A4E24]">{tr('Aura color', 'Màu vòng sáng')}</p>
                     <div className="mt-1 flex flex-wrap gap-2">
-                      {HERO_TINTS.map((t) => {
-                        const active = (save.heroTint ?? '#F2C864') === t.color;
+                      {HERO_TINTS.map((tint) => {
+                        const active = (save.heroTint ?? '#F2C864') === tint.color;
                         return (
                           <button
-                            key={t.id}
+                            key={tint.id}
                             type="button"
                             onClick={() => {
                               sfx.pickup();
-                              onUpdate({ ...save, heroTint: t.color });
-                              flash(`Selected "${t.label}" aura!`);
+                              onUpdate({ ...save, heroTint: tint.color });
+                              flash(tint.label);
                             }}
-                            title={t.label}
+                            title={tint.label}
                             className={`h-6 w-6 rounded-full border-2 transition-transform ${
                               active ? 'scale-110 border-[#2B180A] ring-2 ring-[#FFE082]' : 'border-white/70 hover:scale-105'
                             }`}
-                            style={{ backgroundColor: t.color }}
+                            style={{ backgroundColor: tint.color }}
                           />
                         );
                       })}
@@ -229,31 +240,31 @@ export function HeroProfileModal({
               {/* Combat Stats */}
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 <div className="rpg-parchment-inset rounded-xl p-3">
-                  <p className="text-[10px] font-bold text-[#7A4E24]">Max HP</p>
+                  <p className="text-[10px] font-bold text-[#7A4E24]">{tr('Max HP', 'Máu tối đa')}</p>
                   <p className="text-lg font-extrabold text-[#B63226] tabular-nums">{maxHp} HP</p>
                 </div>
                 <div className="rpg-parchment-inset rounded-xl p-3">
-                  <p className="text-[10px] font-bold text-[#7A4E24]">Max Stamina</p>
+                  <p className="text-[10px] font-bold text-[#7A4E24]">{tr('Max stamina', 'Thể lực tối đa')}</p>
                   <p className="text-lg font-extrabold text-[#2A7C85] tabular-nums">{maxStamina}</p>
                 </div>
                 <div className="rpg-parchment-inset rounded-xl p-3">
-                  <p className="text-[10px] font-bold text-[#7A4E24]">Base Attack</p>
+                  <p className="text-[10px] font-bold text-[#7A4E24]">{tr('Attack', 'Tấn công')}</p>
                   <p className="inline-flex items-center gap-1 text-lg font-extrabold text-[#8A4A10] tabular-nums">
                     <Sword className="h-4 w-4" />{baseAtk}
                   </p>
                 </div>
                 <div className="rpg-parchment-inset rounded-xl p-3">
-                  <p className="text-[10px] font-bold text-[#7A4E24]">Block Reduction</p>
+                  <p className="text-[10px] font-bold text-[#7A4E24]">{tr('Block', 'Giảm khi đỡ')}</p>
                   <p className="inline-flex items-center gap-1 text-lg font-extrabold text-[#2A5A8A] tabular-nums">
                     <Shield className="h-4 w-4" />{blockPct}%
                   </p>
                 </div>
                 <div className="rpg-parchment-inset rounded-xl p-3">
-                  <p className="text-[10px] font-bold text-[#7A4E24]">Move Speed</p>
+                  <p className="text-[10px] font-bold text-[#7A4E24]">{tr('Speed', 'Tốc độ')}</p>
                   <p className="text-lg font-extrabold text-[#3B6B2E] tabular-nums">{moveSpeed}</p>
                 </div>
                 <div className="rpg-parchment-inset rounded-xl p-3">
-                  <p className="text-[10px] font-bold text-[#7A4E24]">Combo Slots</p>
+                  <p className="text-[10px] font-bold text-[#7A4E24]">{tr('Combo slots', 'Ô combo')}</p>
                   <p className="inline-flex items-center gap-1 text-lg font-extrabold text-[#6E348A] tabular-nums">
                     <Sparkles className="h-4 w-4" />{unlockedSlots}/10
                   </p>
@@ -262,45 +273,45 @@ export function HeroProfileModal({
 
               {/* Weapon Mastery Passive Note */}
               <div className="rpg-parchment rounded-xl p-3.5 text-xs text-[#4C2F18]">
-                <p className="font-extrabold text-[#2B180A]">Equipped Weapon: {weaponMeta.name} (Lv.{weaponLvl})</p>
+                <p className="font-extrabold text-[#2B180A]">{getWeaponLabel(save.weapon, save.language)} Lv.{weaponLvl}</p>
                 <p className="mt-1">
                   {save.weapon === 'sword'
-                    ? 'Wider perfect parry window (+0.04s) and extra damage reduction while guarding.'
+                    ? tr('Easier to parry, and blocks more damage.', 'Dễ phản đòn hơn và đỡ được nhiều sát thương hơn.')
                     : save.weapon === 'bow'
-                      ? '+10% movement speed and +10% pet capture rate.'
-                      : 'Bloom Heal restores +18% more HP and empowers garden support.'}
+                      ? tr('+10% movement speed and pet capture rate.', '+10% tốc độ chạy và tỉ lệ thu phục.')
+                      : tr('Bloom Heal restores more HP.', 'Bloom Heal hồi nhiều máu hơn.')}
                 </p>
               </div>
 
               {/* Achievements & Collection */}
               <div className="rpg-parchment-inset rounded-xl p-4">
                 <h3 className="mb-2.5 flex items-center gap-1.5 text-xs font-extrabold text-[#4A2C12]">
-                  <Award className="h-4 w-4 text-[#B4690E]" /> Milestones & Collection
+                  <Award className="h-4 w-4 text-[#B4690E]" /> {tr('Records', 'Thành tích')}
                 </h3>
                 <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
                   <div className="rounded-lg bg-white/60 px-2.5 py-2">
-                    <p className="text-[10px] font-bold text-[#7A4E24]">Monsters Slain</p>
+                    <p className="text-[10px] font-bold text-[#7A4E24]">{tr('Monsters defeated', 'Quái đã hạ')}</p>
                     <p className="font-extrabold text-[#2B180A] tabular-nums">{save.monstersDefeated}</p>
                   </div>
                   <div className="rounded-lg bg-white/60 px-2.5 py-2">
-                    <p className="text-[10px] font-bold text-[#7A4E24]">Bosses Defeated</p>
+                    <p className="text-[10px] font-bold text-[#7A4E24]">{tr('Bosses defeated', 'Boss đã hạ')}</p>
                     <p className="font-extrabold text-[#2B180A] tabular-nums">{save.bossDefeats}</p>
                   </div>
                   <div className="rounded-lg bg-white/60 px-2.5 py-2">
-                    <p className="text-[10px] font-bold text-[#7A4E24]">Perfect Parries</p>
+                    <p className="text-[10px] font-bold text-[#7A4E24]">{tr('Parries', 'Phản đòn')}</p>
                     <p className="font-extrabold text-[#2B180A] tabular-nums">{save.perfectBlocks}</p>
                   </div>
                   <div className="rounded-lg bg-white/60 px-2.5 py-2">
-                    <p className="text-[10px] font-bold text-[#7A4E24]">Pet Species</p>
+                    <p className="text-[10px] font-bold text-[#7A4E24]">{tr('Pet species', 'Loài thú cưng')}</p>
                     <p className="font-extrabold text-[#2B180A] tabular-nums">{caughtSpeciesCount}/{totalSpecies}</p>
                   </div>
                   <div className="rounded-lg bg-white/60 px-2.5 py-2">
-                    <p className="text-[10px] font-bold text-[#7A4E24]">Fish Species</p>
+                    <p className="text-[10px] font-bold text-[#7A4E24]">{tr('Fish species', 'Loài cá')}</p>
                     <p className="font-extrabold text-[#2B180A] tabular-nums">{caughtFishCount}/{totalFish}</p>
                   </div>
                   <div className="rounded-lg bg-white/60 px-2.5 py-2">
-                    <p className="text-[10px] font-bold text-[#7A4E24]">Days Played</p>
-                    <p className="font-extrabold text-[#2B180A] tabular-nums">Day {save.dayCount}</p>
+                    <p className="text-[10px] font-bold text-[#7A4E24]">{tr('Days', 'Số ngày')}</p>
+                    <p className="font-extrabold text-[#2B180A] tabular-nums">{save.dayCount}</p>
                   </div>
                 </div>
               </div>
@@ -311,7 +322,7 @@ export function HeroProfileModal({
             <div className="space-y-4">
               <div className="rpg-parchment space-y-4 rounded-xl p-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-extrabold text-[#2B180A]">Master Audio</span>
+                  <span className="text-sm font-extrabold text-[#2B180A]">{tr('Sound', 'Âm thanh')}</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -323,13 +334,13 @@ export function HeroProfileModal({
                     }`}
                   >
                     {audioPrefs.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-                    {audioPrefs.muted ? 'Muted' : 'Sound On'}
+                    {audioPrefs.muted ? tr('Off', 'Tắt') : tr('On', 'Bật')}
                   </button>
                 </div>
 
                 <div>
                   <div className="mb-1 flex justify-between text-xs font-bold text-[#4C2F18] tabular-nums">
-                    <span>Music & Nature Ambience</span>
+                    <span>{tr('Music and ambience', 'Nhạc nền')}</span>
                     <span>{Math.round(audioPrefs.bgmVolume * 100)}%</span>
                   </div>
                   <input
@@ -344,7 +355,7 @@ export function HeroProfileModal({
 
                 <div>
                   <div className="mb-1 flex justify-between text-xs font-bold text-[#4C2F18] tabular-nums">
-                    <span>Combat & Footstep SFX</span>
+                    <span>{tr('Effects', 'Hiệu ứng')}</span>
                     <span>{Math.round(audioPrefs.sfxVolume * 100)}%</span>
                   </div>
                   <input
@@ -358,10 +369,40 @@ export function HeroProfileModal({
                 </div>
               </div>
 
+              <div className="rpg-parchment divide-y divide-[#8B6037]/25 rounded-xl px-4 py-1 text-sm font-bold text-[#2B180A]">
+                <div className="flex min-h-12 items-center justify-between gap-3">
+                  <span>{tr('Language', 'Ngôn ngữ')}</span>
+                  <button type="button" onClick={onToggleLanguage} className="rpg-btn-wood rounded-lg px-3 py-1.5 text-xs">
+                    {save.language === 'vi' ? 'Tiếng Việt' : 'English'}
+                  </button>
+                </div>
+                <div className="flex min-h-12 items-center justify-between gap-3">
+                  <span>{tr('Camera zoom', 'Thu phóng')}</span>
+                  <span className="flex items-center gap-2">
+                    <button type="button" onClick={() => changeZoom(-0.18)} aria-label={tr('Zoom out', 'Thu nhỏ')} className="rpg-btn-wood w-10 rounded-lg py-1">
+                      −
+                    </button>
+                    <span className="w-11 text-center tabular-nums">{Math.round((zoom / 1.65) * 100)}%</span>
+                    <button type="button" onClick={() => changeZoom(0.18)} aria-label={tr('Zoom in', 'Phóng to')} className="rpg-btn-wood w-10 rounded-lg py-1">
+                      +
+                    </button>
+                  </span>
+                </div>
+                <label className="flex min-h-12 items-center justify-between gap-3">
+                  <span>{tr('Screen shake', 'Rung màn hình')}</span>
+                  <input
+                    type="checkbox"
+                    checked={screenShake}
+                    onChange={(e) => onScreenShakeChange(e.target.checked)}
+                    className="h-5 w-5 accent-[#449D4E]"
+                  />
+                </label>
+              </div>
+
               <div className="rpg-parchment-inset rounded-xl p-4">
-                <p className="text-xs font-extrabold text-[#4A2C12]">Local Browser Save</p>
+                <p className="text-xs font-extrabold text-[#4A2C12]">{tr('Save data', 'Dữ liệu lưu')}</p>
                 <p className="mt-1 text-[11px] text-[#6B4423]">
-                  Progress saves automatically in your browser. Reset below if you want a fresh run.
+                  {tr('Your progress is saved automatically in this browser.', 'Tiến trình tự lưu trong trình duyệt này.')}
                 </p>
                 <div className="mt-3">
                   {!confirmReset ? (
@@ -371,11 +412,11 @@ export function HeroProfileModal({
                       className="inline-flex items-center gap-1.5 rounded-lg border-2 border-[#B33A2E] bg-[#FFF0ED] px-3.5 py-2 text-xs font-bold text-[#9B2F23] hover:bg-[#FFE0DA]"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
-                      Reset Save
+                      {tr('Start over', 'Chơi lại từ đầu')}
                     </button>
                   ) : (
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-bold text-[#9B2F23]">Erase all current progress?</span>
+                      <span className="text-xs font-bold text-[#9B2F23]">{tr('Erase all progress?', 'Xóa toàn bộ tiến trình?')}</span>
                       <button
                         type="button"
                         onClick={() => {
@@ -385,14 +426,14 @@ export function HeroProfileModal({
                         }}
                         className="rounded-lg bg-[#C93B2B] px-3 py-1.5 text-xs font-bold text-white"
                       >
-                        Confirm Reset
+                        {tr('Erase', 'Xóa')}
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmReset(false)}
                         className="rpg-btn-wood rounded-lg px-3 py-1.5 text-xs font-bold"
                       >
-                        Cancel
+                        {tr('Cancel', 'Hủy')}
                       </button>
                     </div>
                   )}
@@ -404,18 +445,19 @@ export function HeroProfileModal({
           {tab === 'controls' && (
             <div className="rpg-parchment grid grid-cols-1 gap-2 rounded-xl p-4 sm:grid-cols-2">
               {[
-                ['WASD / Arrows', 'Move hero'],
-                ['Left Click', 'Attack / hold to chain combo'],
-                ['Right Click / Shift', 'Block (time it to Parry!)'],
-                ['Space', 'Dash dodge with i-frames'],
-                ['F', 'Throw Heart Orb at weak monsters'],
-                ['E', 'Interact, plant, harvest, fish & reel in'],
-                ['Tab', 'Quick-swap active pet'],
-                ['Q', 'Swap Sword / Bow / Staff'],
-                ['R', 'Drink HP Potion (+45%)'],
-                ['1 – 0', 'Cast combo slot directly'],
-                ['C / P / B', 'Deck / Pets / Town & Kitchen'],
-                ['Esc', 'Close active panel'],
+                ['WASD / Arrows', tr('Move', 'Di chuyển')],
+                ['Left Click', tr('Attack, hold for combo', 'Đánh, giữ để ra combo')],
+                ['Right Click / Shift', tr('Block, time it to parry', 'Đỡ, đúng lúc sẽ phản đòn')],
+                ['Space', tr('Dash', 'Lướt né')],
+                ['F', tr('Throw a Heart Orb', 'Ném Cầu Tim')],
+                ['E', tr('Talk, farm, fish', 'Nói chuyện, làm vườn, câu cá')],
+                ['Tab', tr('Next pet', 'Đổi thú cưng')],
+                ['Q', tr('Next weapon', 'Đổi vũ khí')],
+                ['R', tr('Drink a potion', 'Uống bình máu')],
+                ['1 – 0', tr('Use a card', 'Dùng thẻ')],
+                ['C / P / B', tr('Cards / Pets / Village', 'Thẻ / Thú cưng / Làng')],
+                ['M', tr('Map', 'Bản đồ')],
+                ['Esc', tr('Close', 'Đóng bảng')],
               ].map(([key, desc]) => (
                 <div key={key} className="flex items-center justify-between gap-2 rounded-lg bg-white/60 px-3 py-2 text-xs">
                   <span className="shrink-0 rounded bg-[#3B2518] px-2 py-0.5 font-extrabold text-[#FFE082]">
