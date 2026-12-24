@@ -146,6 +146,7 @@ import type { TradeId } from './types';
 import {
   CLOUD_GATES, Flight, LENT_SWORD, PartingSword, STEP_ON, TAKE_OFF_COST, drawCloudGate, drawFlyingSword, drawLentSword, drawPartingSword, getFlying, startFlight, steer, stepFlight,
 } from './flight';
+import { getDressedHero } from './heroLook';
 import { FEATHER_REACH, Flyover, LANDINGS, drawFeather, drawFlyover, hasLanded, isFlyoverDue, startFlyover } from './flyover';
 import { CLEAR, Jump, JUMP_COST, getJumpPose, kickOff, startFall, startJump, stepJump, touchDown, vault } from './jump';
 import { REACH, Roof, getRoofHeight, getRoofs, isOverHouse, isOverTiles, keepOffChimney } from './roofs';
@@ -1063,6 +1064,10 @@ export class WildHearthEngine {
     this.jump = isOverHouse(roof, this.px, this.py) ? startFall(this.px, this.py, getRoofHeight(roof, this.px, this.py)) : null;
   }
 
+  private getHero(key: Parameters<typeof getDressedHero>[0]) {
+    return getDressedHero(key, this.save.look);
+  }
+
   /** Somebody passes overhead on a sword. */
   private updateFlyover(dt: number) {
     const f = this.flyover;
@@ -1782,7 +1787,7 @@ export class WildHearthEngine {
     drawVistaLife(ctx, view, this.elapsed);
     ctx.drawImage(ledge, 0, 0);
     // The two of them on the ledge, seen small against all that
-    const hero = getLoadedSprite('hero');
+    const hero = this.getHero('hero');
     const pet = this.getActivePet();
     const seat = 0.3;
     const stand = (image: HTMLCanvasElement, x: number, tall: number, sink: number) => {
@@ -7813,6 +7818,7 @@ export class WildHearthEngine {
       knockoutFade: this.knockoutFade,
       heroName: this.save.heroName ?? 'Wanderer',
       heroTint: this.save.heroTint ?? '#F2C864',
+      look: this.save.look,
       activeSynergySlots,
       hitCombo: this.hitCombo,
       lastCardFiredAt: this.lastCardFiredAt,
@@ -9380,7 +9386,7 @@ export class WildHearthEngine {
   private addHeroShadow(casters: Array<Caster | BarCaster>) {
     if (this.getFloor() > 0) return;
     const pose = this.flight ? { sprite: 'heroFly' as const } : this.jump && getJumpPose(this.jump);
-    const sprite = getLoadedSprite(pose?.sprite ?? 'hero');
+    const sprite = this.getHero(pose?.sprite ?? 'hero');
     if (!sprite) return;
     const z = this.getLift();
     const h = pose ? sprite.height * HERO_SCALE : 56;
@@ -9785,7 +9791,7 @@ export class WildHearthEngine {
 
   /** The hero on the blade. `on` runs to 1 while the blade slides in and the hero hops up. */
   private drawOnSword(ctx: CanvasRenderingContext2D, z: number, tilt: number, on: number, left: boolean) {
-    const sprite = getLoadedSprite(on < 1 ? 'heroUp' : 'heroFly');
+    const sprite = this.getHero(on < 1 ? 'heroUp' : 'heroFly');
     ctx.save();
     ctx.translate(Math.round(this.px), Math.round(this.py + 9 - z));
     if (left) ctx.scale(-1, 1);
@@ -9951,7 +9957,7 @@ export class WildHearthEngine {
     const leap = this.jump && !isAttacking && !this.blocking ? getJumpPose(this.jump) : null;
     const isWalkingFrame = this.pMoveAmp > 0.25 && Math.sin(this.pBob) > 0;
     const activeHeroKey = leap ? leap.sprite : isAttacking ? 'heroAttack' : isWalkingFrame ? 'heroWalk' : 'hero';
-    const heroSprite = getLoadedSprite(activeHeroKey) ?? getLoadedSprite('hero');
+    const heroSprite = this.getHero(activeHeroKey) ?? this.getHero('hero');
     const heroFlashKey = getLoadedSprite(activeHeroKey) ? activeHeroKey : 'hero';
     const facingLeft = Math.cos(this.pFacing) < -0.15;
     const invulnBlink = this.invulnTimer > 0.08 && Math.floor(this.elapsed * 18) % 2 === 0;
@@ -10257,7 +10263,7 @@ export class WildHearthEngine {
     ctx.beginPath();
     ctx.ellipse(this.px, this.py + 12, h * 0.42 * (1 - this.leap * 0.2), h * 0.15 * (1 - this.leap * 0.2), 0, 0, Math.PI * 2);
     ctx.fill();
-    const sprite = getLoadedSprite('hero');
+    const sprite = this.getHero('hero');
     ctx.save();
     ctx.translate(0, -Math.round(air));
     if (sprite) {

@@ -279,6 +279,8 @@ export interface PlayerSave {
   bossDefeats: number;
   heroName?: string;
   heroTint?: string;
+  /** Places in the lists of colours in heroLook.ts. */
+  look?: HeroLook;
   presetNames?: [string, string];
   caughtSpecies?: PetSpecies[];
   caughtFishSpecies?: FishId[];
@@ -370,6 +372,7 @@ export interface LiveHudSnapshot {
   knockoutFade: number;
   heroName: string;
   heroTint: string;
+  look?: HeroLook;
   activeSynergySlots: number[];
   hitCombo: number;
   lastCardFiredAt: number;
@@ -397,6 +400,13 @@ export interface LiveHudSnapshot {
   language: LanguageCode;
   nightMiniBossAlive: boolean;
   equippedRelic: RelicWeaponId | null;
+}
+
+export interface HeroLook {
+  hair: number;
+  skin: number;
+  cloak: number;
+  tunic: number;
 }
 
 export interface ActiveMonster {

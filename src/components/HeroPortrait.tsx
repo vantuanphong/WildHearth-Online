@@ -1,14 +1,17 @@
 import { useEffect, useRef } from 'react';
-import { ensureSpritesLoaded, getLoadedSprite, subscribeSpritesLoaded } from '../game/assetLoader';
+import { ensureSpritesLoaded, subscribeSpritesLoaded } from '../game/assetLoader';
+import { getDressedHero } from '../game/heroLook';
+import { HeroLook } from '../game/types';
 
 /** The hero's head and shoulders, cropped from the walking sprite. */
-export function HeroPortrait() {
+export function HeroPortrait({ look }: { look?: HeroLook }) {
+  const worn = look && Object.values(look).join();
   const ref = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     const paint = () => {
       const ctx = ref.current?.getContext('2d');
-      const sprite = getLoadedSprite('hero');
+      const sprite = getDressedHero('hero', look);
       if (!ctx || !sprite) return;
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, 48, 48);
@@ -18,7 +21,8 @@ export function HeroPortrait() {
     ensureSpritesLoaded();
     paint();
     return subscribeSpritesLoaded(paint);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [worn]);
 
   return <canvas ref={ref} width={48} height={48} className="h-full w-full" aria-hidden="true" />;
 }

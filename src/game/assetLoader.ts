@@ -89,14 +89,17 @@ export type LoadedTileKey =
   | 'oceanTile';
 
 const spriteUrls = import.meta.glob<string>('../assets/sprites/*.png', { eager: true, query: '?url', import: 'default' });
+/** Which part of the hero each pixel is, see tools/hero_masks.py. */
+const maskUrls = import.meta.glob<string>('../assets/masks/*.png', { eager: true, query: '?url', import: 'default' });
 const tileUrls = import.meta.glob<string>('../assets/tiles/*.png', { eager: true, query: '?url', import: 'default' });
 
 const cache = new Map<LoadedSpriteKey | LoadedPoseKey, HTMLCanvasElement>();
 const tileCache = new Map<LoadedTileKey, HTMLCanvasElement>();
+const maskCache = new Map<string, HTMLCanvasElement>();
 const listeners = new Set<() => void>();
 let tileRevision = 0;
 let started = false;
-let left = Object.keys(spriteUrls).length + Object.keys(tileUrls).length;
+let left = Object.keys(spriteUrls).length + Object.keys(maskUrls).length + Object.keys(tileUrls).length;
 
 function loadAll(urls: Record<string, string>, done: (key: string, canvas: HTMLCanvasElement) => void) {
   for (const [path, url] of Object.entries(urls)) {
@@ -123,6 +126,7 @@ export function ensureSpritesLoaded(): void {
   if (started || typeof window === 'undefined') return;
   started = true;
   loadAll(spriteUrls, (key, canvas) => cache.set(key as LoadedSpriteKey | LoadedPoseKey, canvas));
+  loadAll(maskUrls, (key, canvas) => maskCache.set(key, canvas));
   loadAll(tileUrls, (key, canvas) => {
     tileCache.set(key as LoadedTileKey, canvas);
     tileRevision += 1;
@@ -131,6 +135,10 @@ export function ensureSpritesLoaded(): void {
 
 export function getLoadedSprite(key: LoadedSpriteKey | LoadedPoseKey): HTMLCanvasElement | null {
   return cache.get(key) ?? null;
+}
+
+export function getLoadedMask(key: LoadedSpriteKey): HTMLCanvasElement | null {
+  return maskCache.get(key) ?? null;
 }
 
 export function getLoadedTile(key: LoadedTileKey): HTMLCanvasElement | null {

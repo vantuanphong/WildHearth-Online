@@ -649,3 +649,38 @@ h2, h3, h4 { font-weight: 400; }
   .good-art { grid-row: 1 / 3; }
   .good > .btn { grid-area: 1 / 3 / 3 / 4; width: auto; margin: auto 0; }
 }
+
+/* Naming and colouring the hero */
+.maker {
+  display: grid;
+  gap: 14px;
+}
+.maker-stage {
+  display: block;
+  width: 174px;
+  height: 198px;
+  margin: 0 auto;
+  image-rendering: pixelated;
+}
+.maker-row { margin-bottom: 8px; }
+.maker-row > p { margin-bottom: 4px; }
+.maker-dye {
+  width: 36px;
+  height: 36px;
+  border: 3px solid #C9A56B;
+}
+.maker-dye[aria-pressed='true'] {
+  border-color: #2A170C;
+  box-shadow: inset 0 0 0 2px #FFF1D0;
+}
+@media (min-width: 640px) {
+  .maker { grid-template-columns: auto 1fr; gap: 24px; }
+  .maker-stage { width: 290px; height: 330px; }
+  .maker-dye { width: 34px; height: 34px; }
+}
+@media (max-height: 480px) {
+  .maker-stage { width: 174px; height: 198px; }
+  .maker-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .maker-row > p { width: 84px; flex: none; margin: 0; }
+  .maker-named { display: none; }
+}

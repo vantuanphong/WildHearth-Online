@@ -402,7 +402,7 @@ export function HudOverlay({
             aria-label={t(lang, 'Hero', 'Nhân vật')}
             className={`pointer-events-auto hud-slot hud-portrait ${touch ? 'h-11 w-11' : 'h-14 w-14'}`}
           >
-            <HeroPortrait />
+            <HeroPortrait look={hud.look} />
             {hud.freePoints > 0 && (
               <span
                 className="absolute -right-2 -bottom-2 border-2 border-[#2A170C] bg-[#E89A3C] px-1 text-xs leading-4 font-bold text-[#2A170C]"

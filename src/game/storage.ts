@@ -1,4 +1,5 @@
 import { getRodLevel } from './fish';
+import { readLook } from './heroLook';
 import { readFruits, readPicked } from './fruit';
 import { readStats } from './stats';
 import { createInitialSave, MAX_COMBO_SLOTS } from './data';
@@ -233,6 +234,7 @@ export function parseSave(raw: string): PlayerSave | null {
       language: loadLanguage() ?? (parsed.language === 'vi' ? 'vi' : 'en'),
       heroName: typeof parsed.heroName === 'string' && parsed.heroName.trim() ? parsed.heroName.trim().slice(0, 18) : base.heroName,
       heroTint: typeof parsed.heroTint === 'string' ? parsed.heroTint : base.heroTint,
+      look: readLook(parsed.look),
       presetNames:
         Array.isArray(parsed.presetNames) && parsed.presetNames.length === 2
           ? [String(parsed.presetNames[0] || 'Deck 1'), String(parsed.presetNames[1] || 'Deck 2')]

@@ -7,6 +7,8 @@ import { NO_STATS, STAT_META, StatId, getFreePoints, getHeroMaxHp, getHeroMaxSta
 import { getWeaponLabel, t } from '../game/i18n';
 import { AudioPrefs } from '../game/storage';
 import { PlayerSave } from '../game/types';
+import { readLook } from '../game/heroLook';
+import { HeroMaker } from './HeroMaker';
 import { HeroPortrait } from './HeroPortrait';
 import { hasChoiceLeft } from '../game/trades';
 import { TradesTab } from './TradesTab';
@@ -50,6 +52,7 @@ export function HeroProfileModal({
   const [tab, setTab] = useState<ProfileTab>(initialTab);
   const [zoom, setZoom] = useState(() => onZoom(0) ?? DEFAULT_ZOOM);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [dyeing, setDyeing] = useState(false);
   const [found, setFound] = useState<string | null>(null);
   const [notice, flash] = useNotice();
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -105,6 +108,20 @@ export function HeroProfileModal({
       <span className="w-11">{Math.round(audioPrefs[key] * 100)}%</span>
     </Line>
   );
+
+  if (dyeing) {
+    return (
+      <HeroMaker
+        lang={lang}
+        look={readLook(save.look)}
+        onDone={(look) => {
+          onUpdate({ ...save, look });
+          setDyeing(false);
+        }}
+        onClose={() => setDyeing(false)}
+      />
+    );
+  }
 
   const pad: Array<[string, string]> = [
     ['A', tr('Talk, farm, pick; jump when there is nothing to use', 'Nói chuyện, làm vườn, chọn; không có gì để dùng thì nhảy')],
@@ -162,7 +179,7 @@ export function HeroProfileModal({
         <>
           <div className="mb-6 flex items-end gap-4">
             <span className="panel-icon h-24 w-24 p-1">
-              <HeroPortrait />
+              <HeroPortrait look={save.look} />
             </span>
             <div className="min-w-0 flex-1">
               <input
@@ -177,6 +194,9 @@ export function HeroProfileModal({
                 }}
                 className="panel-input font-display w-full text-2xl"
               />
+              <button type="button" className="btn mt-2" onClick={() => setDyeing(true)}>
+                {tr('Hair, skin and clothes', 'Đổi màu tóc, da, áo')}
+              </button>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <span className="text-soft mr-1 text-sm">{tr('Aura', 'Vòng sáng')}</span>
                 {HERO_TINTS.map((tint) => (

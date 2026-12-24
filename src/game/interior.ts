@@ -175,7 +175,7 @@ function getHome(level: number): Omit<Room, 'id'> {
     at('inTv', w - 62, 150, 50, ['Watch the forecast', 'Xem dự báo thời tiết'], { open: 'tv' }),
   ];
   if (level >= 2) furniture.push(at('inShelf', 172, 16, 92, ['Skill cards', 'Thẻ kỹ năng'], { open: 'deck' }), at('inPlant', w - 22, 176, 44));
-  if (level >= 3) furniture.push(at('inWardrobe', 232, 18, 80, ['Wardrobe', 'Tủ áo'], say('Red cloak, red cloak, red cloak.', 'Áo choàng đỏ, đỏ, và lại đỏ.')));
+  if (level >= 3) furniture.push(at('inWardrobe', 232, 18, 80, ['Wardrobe', 'Tủ áo'], say('Three cloaks, all alike.', 'Ba cái áo choàng y chang nhau.')));
   if (level >= 4) furniture.push(at('inWheel', w - 34, 104, 56), at('inPlant', 86, 176, 42));
   return {
     w, h: 186, name: ['Home', 'Nhà của bạn'], wall: '#D9BE94', furniture,

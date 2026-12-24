@@ -5,6 +5,7 @@ import { LessonModal } from './components/LessonModal';
 import { FavorModal } from './components/FavorModal';
 import { StoryModal } from './components/StoryModal';
 import { GiftModal } from './components/GiftModal';
+import { HeroMaker } from './components/HeroMaker';
 import { HeroProfileModal } from './components/HeroProfileModal';
 import { HudOverlay } from './components/HudOverlay';
 import { PetsModal } from './components/PetsModal';
@@ -30,12 +31,12 @@ import {
   saveScreenShake,
   writeSave,
 } from './game/storage';
-import { LanguageCode, LiveHudSnapshot, PlayerSave } from './game/types';
+import { HeroLook, LanguageCode, LiveHudSnapshot, PlayerSave } from './game/types';
 
 type ActiveModal = null | 'bag' | 'deck' | 'pets' | 'shop' | 'forge' | 'kitchen' | 'home' | 'profile' | 'settings' | 'quests' | 'map' | 'tv' | 'gift' | 'lesson' | 'story' | 'favor';
 
 export default function App() {
-  const [screen, setScreen] = useState<'title' | 'playing'>('title');
+  const [screen, setScreen] = useState<'title' | 'making' | 'playing'>('title');
   const [hasSave, setHasSave] = useState<boolean>(() => hasSavedGame());
   const [save, setSave] = useState<PlayerSave>(() => loadSave());
   const [hud, setHud] = useState<LiveHudSnapshot | null>(null);
@@ -56,7 +57,7 @@ export default function App() {
 
   useEffect(prepareGround, []);
   useEffect(prepareWorld, []);
-  useGamepad(engineRef, screen === 'title' || activeModal !== null);
+  useGamepad(engineRef, screen !== 'playing' || activeModal !== null);
 
   useEffect(() => {
     if (screen !== 'playing' || !canvasRef.current) return;
@@ -117,7 +118,17 @@ export default function App() {
     setScreen('playing');
   };
 
-  const handleReset = () => startFrom(resetSave());
+  /** Nothing is erased until the new hero sets out. */
+  const handleReset = () => {
+    setActiveModal(null);
+    setHud(null);
+    setScreen('making');
+  };
+  const handleMade = (look: HeroLook, heroName: string) => {
+    const fresh = { ...resetSave(), look, heroName };
+    writeSave(fresh);
+    startFrom(fresh);
+  };
   const startFrom = (fresh: PlayerSave) => {
     setSave(fresh);
     setHasSave(true);
@@ -151,16 +162,19 @@ export default function App() {
     engineRef.current?.setLanguage(nextLang);
   };
 
-  if (screen === 'title') {
+  if (screen !== 'playing') {
     return (
-      <TitleScreen
-        hasSave={hasSave}
-        level={save.level}
-        language={save.language ?? 'en'}
-        onToggleLanguage={handleToggleLanguage}
-        onStart={handleStart}
-        onReset={handleReset}
-      />
+      <>
+        <TitleScreen
+          hasSave={hasSave}
+          level={save.level}
+          language={save.language ?? 'en'}
+          onToggleLanguage={handleToggleLanguage}
+          onStart={hasSave ? handleStart : handleReset}
+          onReset={handleReset}
+        />
+        {screen === 'making' && <HeroMaker lang={save.language ?? 'en'} onDone={handleMade} onClose={() => setScreen('title')} />}
+      </>
     );
   }
 
