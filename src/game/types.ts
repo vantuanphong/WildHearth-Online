@@ -317,6 +317,8 @@ export interface LiveHudSnapshot {
   swimming: boolean;
   /** What the water teachers are waiting for. */
   lessons: string[];
+  /** Nothing but the view is wanted now. */
+  quiet: boolean;
   /** The worn-out or tied monster in reach, and what it would be fed next. */
   tame: { name: string; tied: boolean; opening: boolean; food: { id: FoodId; count: number; liked: boolean } | null; choices: number; ropes: number; } | null;
   tutorial: TutorialStep | null;

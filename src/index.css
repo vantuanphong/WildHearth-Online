@@ -107,6 +107,9 @@ h2, h3, h4 { font-weight: 400; }
 }
 .hud-slot:hover { filter: brightness(1.08); }
 .hud-slot:active { filter: brightness(0.9); }
+/* Looking at the view: only the way out and the last message stay */
+.hud-quiet { visibility: hidden; }
+.hud-quiet :is(.hud-prompt, .hud-note) { visibility: visible; }
 .hud-touch .hud-slot { --slot: 48px; }
 .hud-touch .hud-slot-attack { --slot: 72px; touch-action: none; }
 .hud-portrait { overflow: visible; }

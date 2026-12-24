@@ -129,6 +129,7 @@ import { Drill, DrillKind, drawDrill, pressDrill, startDrill, stepDrill } from '
 import {
   BAIT_BOX, BUOYS, LEARNED, SKILL_NAMES, TEACHERS, WADE, getLessonLines, getLessonStep, getSurfing, getSwimming, getWaterLevel, isLessonDue, knows, setStep,
 } from './lessons';
+import { LOOKOUT, Vista, drawVistaLife, getLedgeTop, isByLookout, paintLedge, paintVista } from './vista';
 import { drawBaitBox, drawBuoy, drawShower } from './lessonScene';
 import { hash2 } from './noise';
 import { POINTS_PER_LEVEL, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getStatBonus } from './stats';
@@ -699,6 +700,7 @@ export class WildHearthEngine {
   }
 
   public triggerDash() {
+    if (this.standUp()) return;
     if (this.indoors || this.drill) return;
     if (this.dashCooldown > 0 || this.dashTimer > 0) {
       if (this.dashCooldown <= 0.2) {
@@ -841,6 +843,7 @@ export class WildHearthEngine {
 
   /** Gets on the pet being led along, or off it. */
   public toggleRide() {
+    if (this.standUp()) return;
     if (this.drill) return;
     if (this.riding) {
       this.dismount();
@@ -1290,7 +1293,91 @@ export class WildHearthEngine {
     this.pushHud();
   }
 
+  /** Sitting on the summit, looking back over the whole way up. */
+  private vista: { view: Vista; ledge: HTMLCanvasElement; since: number } | null = null;
+
+  private canLookOut(): boolean {
+    return !this.indoors && !this.riding && isByLookout(this.px, this.py) && !this.getPrey(300).some((m) => m.state !== 'idle');
+  }
+
+  private paintView() {
+    const scale = this.canvas.width < this.canvas.height ? this.canvas.height / 330 : this.canvas.height / 230;
+    const { weather } = this.save;
+    const look = {
+      w: Math.ceil(this.canvas.width / scale), h: Math.ceil(this.canvas.height / scale), hour: getHour(this.save.timeOfDay) % 24,
+      gloom: weather === 'sunny' || weather === 'autumn' ? 0 : weather === 'snow' ? 0.6 : 1, snow: weather === 'snow',
+    };
+    const view = paintVista(look);
+    return { view, ledge: paintLedge(look, view.night) };
+  }
+
+  private sitDown() {
+    this.vista = { ...this.paintView(), since: this.elapsed };
+    this.mouseDownLeft = false;
+    this.blocking = false;
+    this.doorFade = 1;
+    sfx.pickup();
+    if (!this.save.openings?.includes('vista')) {
+      this.save.openings = [...(this.save.openings ?? []), 'vista'];
+      const pet = this.getActivePet();
+      if (pet) pet.bond = Math.min(100, pet.bond + 10);
+      this.gainXp(120);
+      this.showToast(pet
+        ? this.tr(`You and ${pet.nickname} look back at how far you have come. Bond +10`, `Bạn và ${pet.nickname} ngồi nhìn lại cả đoạn đường đã đi. Thân thiết +10`)
+        : this.tr('You look back at how far you have come', 'Bạn ngồi nhìn lại cả đoạn đường đã đi'), 'gold');
+      this.callbacks.onSaveChange({ ...this.save });
+    }
+    this.pushHud();
+  }
+
+  /** True when there was a view to leave. */
+  private standUp(): boolean {
+    if (!this.vista) return false;
+    if (this.elapsed - this.vista.since < 0.4) return true;
+    this.vista = null;
+    this.doorFade = 1;
+    this.pushHud();
+    return true;
+  }
+
+  private renderVista({ view, ledge }: { view: Vista; ledge: HTMLCanvasElement }) {
+    const ctx = this.ctx;
+    const { w, h } = view.look;
+    const scale = this.canvas.height / h;
+    ctx.imageSmoothingEnabled = false;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.drawImage(view.image, 0, 0);
+    drawVistaLife(ctx, view, this.elapsed);
+    ctx.drawImage(ledge, 0, 0);
+    // The two of them on the ledge, seen small against all that
+    const hero = getLoadedSprite('hero');
+    const pet = this.getActivePet();
+    const seat = 0.3;
+    const stand = (image: HTMLCanvasElement, x: number, tall: number, sink: number) => {
+      const iw = Math.round((image.width / image.height) * tall);
+      const y = Math.round(getLedgeTop(x, w, h)) + 3;
+      ctx.fillStyle = 'rgba(20, 30, 60, 0.28)';
+      ctx.fillRect(Math.round(x - iw * 0.42), y - 2, Math.round(iw * 0.84), 3);
+      if (view.night > 0.1) ctx.filter = `brightness(${1 - view.night * 0.45}) saturate(${1 - view.night * 0.35})`;
+      ctx.drawImage(image, 0, 0, image.width, image.height * (1 - sink), Math.round(x - iw / 2), Math.round(y - tall * (1 - sink)), iw, Math.round(tall * (1 - sink)));
+      ctx.filter = 'none';
+    };
+    if (hero) stand(hero, w * seat, 28, 0.2);
+    const petImage = pet && this.getPetPose(pet).standing;
+    if (pet && petImage) stand(petImage, w * seat - 24 - this.getPetHeight(pet) * 0.1, Math.min(38, this.getPetHeight(pet) * 0.55), 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (this.doorFade > 0) {
+      ctx.fillStyle = `rgba(16, 12, 20, ${Math.min(1, this.doorFade)})`;
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    }
+  }
+
   public triggerInteract() {
+    if (this.standUp()) return;
+    if (this.canLookOut()) {
+      this.sitDown();
+      return;
+    }
     if (this.drill) {
       this.pressBeat(this.drill);
       return;
@@ -1983,6 +2070,8 @@ export class WildHearthEngine {
     if (here === 'breath') return this.tr('Hold your breath', 'Tập nín thở');
     if (here === 'balance') return this.tr('Stand under the falls', 'Đứng dưới thác');
     if (here === 'hop') return this.tr('Jump the stones', 'Nhảy qua đá');
+    if (this.vista) return this.tr('Get up', 'Đứng dậy');
+    if (this.canLookOut()) return this.tr('Sit and look at the view', 'Ngồi ngắm cảnh');
     return this.isByBaitBox() ? this.tr('Pick up the bait box', 'Nhặt hộp mồi') : null;
   }
 
@@ -2316,6 +2405,7 @@ export class WildHearthEngine {
   }
 
   public teleportZone(zone: ZoneId) {
+    this.vista = null;
     this.drill = null;
     this.dismount();
     this.fishingState = 'idle';
@@ -2860,6 +2950,7 @@ export class WildHearthEngine {
   }
 
   private performAttack() {
+    if (this.standUp()) return;
     if (this.blocking || this.indoors || this.drill || this.isBusySwimming()) return;
     this.dismount();
     if (this.attackCooldown > 0) {
@@ -5422,6 +5513,15 @@ export class WildHearthEngine {
       this.updateIndoors(dt, this.indoors);
       return;
     }
+    if (this.vista) {
+      if (this.doorFade > 0) this.doorFade = Math.max(0, this.doorFade - dt * 1.6);
+      const { x, y } = this.getMoveVector();
+      const { look } = this.vista.view;
+      // A turned phone or a resized window needs a new picture
+      if (Math.abs(look.w / look.h - this.canvas.width / this.canvas.height) > 0.03) Object.assign(this.vista, this.paintView());
+      if (Math.hypot(x, y) > 0.3) this.standUp();
+      return;
+    }
     if (this.doorFade > 0) this.doorFade = Math.max(0, this.doorFade - dt * 3.2);
 
     // Update decaying environmental decals, ripples, tree shakes, scorched bushes & lanterns
@@ -6805,6 +6905,7 @@ export class WildHearthEngine {
       giftTo: (!this.drill && this.getGiftTarget()?.name) || null,
       tame: this.getTameHud(),
       swimming: this.swimming,
+      quiet: this.vista !== null,
       lessons: getLessonLines(this.save, curLang, this.floatsPassed.size),
       ride: this.riding ? 'down' : !this.indoors && this.getActivePet() && !whyNotRide(this.save, this.getActivePet()!) ? 'up' : null,
       orbKind: getRopeInHand(this.save),
@@ -6892,6 +6993,10 @@ export class WildHearthEngine {
   }
 
   private render() {
+    if (this.vista) {
+      this.renderVista(this.vista);
+      return;
+    }
     if (this.indoors) {
       this.renderIndoors(this.indoors);
       return;
@@ -7858,6 +7963,24 @@ export class WildHearthEngine {
 
     if (getLessonStep(this.save, 'swim') === 3) {
       BUOYS.forEach((b, i) => renderList.push({ y: b.y, draw: () => drawBuoy(ctx, b.x, b.y, this.elapsed + i, this.floatsPassed.has(i)) }));
+    }
+    if (isVisible(LOOKOUT.x, LOOKOUT.y)) {
+      const bench = getLoadedSprite('bench');
+      if (bench) {
+        const [bx, by, bw] = [LOOKOUT.x, LOOKOUT.y, 62];
+        const bh = Math.round((bench.height / bench.width) * bw);
+        renderList.push({
+          y: by,
+          draw: () => {
+            ctx.fillStyle = 'rgba(20, 28, 50, 0.26)';
+            ctx.beginPath();
+            ctx.ellipse(bx, by, bw * 0.5, 7, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.drawImage(bench, bx - bw / 2, by + 4 - bh, bw, bh);
+            drawSnowCap(ctx, bench, bx - bw / 2, by + 4 - bh, bw, bh, 1, 0.3);
+          },
+        });
+      }
     }
     if (getLessonStep(this.save, 'swim') === 4 && !this.save.baitBox) renderList.push({ y: BAIT_BOX.y, draw: () => drawBaitBox(ctx, BAIT_BOX.x, BAIT_BOX.y) });
 

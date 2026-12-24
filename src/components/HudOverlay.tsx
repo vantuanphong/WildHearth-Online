@@ -344,7 +344,7 @@ export function HudOverlay({
       <button
         type="button"
         onClick={onInteract}
-        className="hud-frame pointer-events-auto flex min-h-9 items-center gap-2 px-3 text-sm font-bold pointer-coarse:min-h-11"
+        className="hud-prompt hud-frame pointer-events-auto flex min-h-9 items-center gap-2 px-3 text-sm font-bold pointer-coarse:min-h-11"
       >
         {!touch && <kbd className="hud-kbd">E</kbd>}
         {hud.interactHint}
@@ -376,7 +376,7 @@ export function HudOverlay({
 
   return (
     <div
-      className={`pointer-events-none fixed inset-0 z-20 text-[#FFF1D0] select-none ${touch ? 'hud-touch' : ''}`}
+      className={`pointer-events-none fixed inset-0 z-20 text-[#FFF1D0] select-none ${touch ? 'hud-touch' : ''} ${hud.quiet ? 'hud-quiet' : ''}`}
       inert={covered}
       onContextMenu={(e) => e.preventDefault()}
     >
