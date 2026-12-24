@@ -1,12 +1,10 @@
-import { getZoneLabel } from './i18n';
-import type { LanguageCode } from './types';
 import { getLoadedTile } from './assetLoader';
 import { CAVE_ART, CAVE_X, getCaveGround } from './caves';
 import { POND, SPRING, paintArena, paintTrail, paintWater } from './groundPaint';
 import { noiseTexture } from './noise';
-import { HOUSES, LAKE, VILLAGE_FENCES_H, VILLAGE_FENCES_V } from './village';
+import { HOUSES, LAKE } from './village';
 import { WORLD_HEIGHT, WORLD_MIN_X, WORLD_WIDTH } from './data';
-import { drawFenceSegmentH, drawFenceSegmentV, getCobbleTile, getGrassTile } from './sprites';
+import { getCobbleTile, getGrassTile } from './sprites';
 
 function hash(n: number): number {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
@@ -43,7 +41,7 @@ export function paintWoodTrails(ctx: CanvasRenderingContext2D | null): void {
 }
 
 /** Pre-bakes the entire world ground layer to an offscreen canvas for 60 FPS blitting. */
-export function paintWorldGround(ctx: CanvasRenderingContext2D, language: LanguageCode = 'en'): void {
+export function paintWorldGround(ctx: CanvasRenderingContext2D): void {
   const meadowImg = getLoadedTile('meadowTile');
   const forestImg = getLoadedTile('forestTile');
   const sandImg = getLoadedTile('sandTile');
@@ -783,52 +781,4 @@ export function paintWorldGround(ctx: CanvasRenderingContext2D, language: Langua
   ctx.fillStyle = '#5E381E';
   ctx.fillRect(pondX - 30, pondY - 64, 6, 48);
   ctx.fillRect(pondX + 24, pondY - 64, 6, 48);
-
-  // 6. Timber rail fences
-  drawFenceSegmentH(ctx, 148, 224, 194, 38);
-  drawFenceSegmentH(ctx, 514, 594, 194, 40);
-  drawFenceSegmentH(ctx, 238, 336, 576, 35);
-  drawFenceSegmentH(ctx, 408, 520, 576, 38);
-  drawFenceSegmentH(ctx, 238, 336, 798, 36);
-  drawFenceSegmentH(ctx, 408, 520, 798, 36);
-  for (const [x1, x2, y] of VILLAGE_FENCES_H) drawFenceSegmentH(ctx, x1, x2, y, 36);
-  for (const [x, y1, y2] of VILLAGE_FENCES_V) drawFenceSegmentV(ctx, x, y1, y2, 46);
-  drawFenceSegmentV(ctx, 238, 576, 798, 42);
-  drawFenceSegmentV(ctx, 656, 152, 294, 46);
-  drawFenceSegmentV(ctx, 656, 412, 876, 46);
-
-  // 8. Carved wooden zone signposts
-  const drawSign = (x: number, y: number, text: string) => {
-    ctx.fillStyle = 'rgba(24, 18, 10, 0.25)';
-    ctx.beginPath();
-    ctx.ellipse(x, y + 22, 14, 4.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#2A1A12';
-    ctx.fillRect(x - 4, y - 2, 8, 25);
-    ctx.fillStyle = '#7D4D28';
-    ctx.fillRect(x - 2.5, y, 5, 22);
-    ctx.fillStyle = '#2A1A12';
-    ctx.beginPath();
-    ctx.roundRect(x - 50, y - 20, 100, 24, 5);
-    ctx.fill();
-    ctx.fillStyle = '#C99660';
-    ctx.beginPath();
-    ctx.roundRect(x - 48, y - 18, 96, 20, 4);
-    ctx.fill();
-    ctx.fillStyle = '#F2DCB5';
-    ctx.beginPath();
-    ctx.roundRect(x - 47, y - 17, 94, 15, 3);
-    ctx.fill();
-    ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#2A170C';
-    ctx.fillText(text, x, y - 5);
-  };
-  drawSign(82, 310, `← ${getZoneLabel('beach', language)}`);
-  drawSign(625, 310, `→ ${getZoneLabel('forest', language)}`);
-  drawSign(426, 524, `↓ ${getZoneLabel('farm', language)}`);
-  drawSign(282, 850, `↓ ${getZoneLabel('lakeside', language)}`);
-  drawSign(712, 1100, `→ ${getZoneLabel('forest', language)}`);
-  drawSign(1424, 312, `→ ${getZoneLabel('cavern', language)}`);
-  drawSign(1348, 845, `↓ ${getZoneLabel('frost_cavern', language)}`);
 }

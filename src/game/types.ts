@@ -1,4 +1,5 @@
 import type { BossId, MoveId, Variant } from './bestiary';
+import type { TutorialStep } from './tutorial';
 import type { VfxKind } from './vfx';
 
 export type WeaponType = 'sword' | 'bow' | 'staff';
@@ -147,6 +148,8 @@ export interface PlayerSave {
   fruits?: Record<FruitId, number>;
   /** When each picked plant bears again, as day + time of day. */
   picked?: Record<string, number>;
+  /** Step of the first-minutes guide; past the end when finished or skipped. */
+  tutorial?: number;
   plots: FarmPlot[];
   monstersDefeated: number;
   petsCaught: number;
@@ -209,6 +212,7 @@ export interface LiveHudSnapshot {
   dashCooldown: number; // 0..1
   orbCooldown: number; // 0..1
   interactHint: string | null;
+  tutorial: TutorialStep | null;
   toast: { id: number; text: string; tone: 'info' | 'good' | 'gold' | 'warn' } | null;
   nearbyCatchable: boolean;
   activePet: CaughtPet | null;

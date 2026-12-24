@@ -37,7 +37,7 @@ import {
   isPassiveCardAction,
 } from './data';
 import { localize } from './content';
-import { HOUSES, LAKE, NpcService, TOWN_NPCS, VILLAGE_FENCES_H, VILLAGE_FENCES_V, VILLAGE_PROPS, VILLAGE_STALLS, WorldNpc } from './village';
+import { HOUSES, LAKE, NpcService, TOWN_NPCS, VILLAGE_PROPS, VILLAGE_STALLS, WorldNpc } from './village';
 import { getHouseImage, getNpcImage, getStallImage, getVillageItems } from './villageScene';
 import { getQuestTitle, getWeaponLabel, getWeatherLabel, t } from './i18n';
 import { SLAM_IMPACT_DELAY, drawVfx, isVfxKind, prewarmVfx, vfxDuration } from './vfx';
@@ -49,8 +49,6 @@ import {
   drawCottagePixel,
   drawCrateClusterPixel,
   drawCropPixel,
-  drawFenceSegmentH,
-  drawFenceSegmentV,
   drawFlowerPotPixel,
   drawFountainPixel,
   drawGreenhousePixel,
@@ -94,9 +92,11 @@ import { CAVE_X, LAVA_POOLS, eachCaveBlock, escapeRock, getCave, getShelter, isR
 import { Caster, drawGroundCover, drawSnowCap, drawSunShadows } from './groundCover';
 import { Light, drawLighting, getDarkness, getSkyColor, getSun } from './lighting';
 import { BUSH_PLANT, FRUIT_META, FRUIT_PLANTS, FruitPlant, TREE_PLANT, getFruitLook, isRipe, pickFruit } from './fruit';
+import { TUTORIAL, TutorialStep, getTutorialStep } from './tutorial';
 import { HOVER, MONSTER_HEIGHT, getMonsterImage, getStep, hasPoses, whiten } from './monsterArt';
 import { hash2 } from './noise';
 import { POINTS_PER_LEVEL, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getStatBonus } from './stats';
+import { FENCES_H, FENCES_V, getStructures } from './structures';
 import { SCENERY, drawFlame, drawProp, getCrystalImage, getPropImage } from './scenery';
 import { drawCloudShadows, drawWeather } from './weather';
 
@@ -203,6 +203,7 @@ export class WildHearthEngine {
   // Pet companion live state
   private petX = 336;
   private petY = 432;
+  private guideWalked = 0;
   private petBob = 0;
   private petWalked = 0;
   private petWalkedAt = -1;
@@ -493,6 +494,7 @@ export class WildHearthEngine {
 
   public resetToFresh(fresh: PlayerSave) {
     this.save = fresh;
+    this.guideWalked = 0;
     this.px = TOWN_SPAWN.x;
     this.py = TOWN_SPAWN.y;
     this.petX = this.px - 36;
@@ -641,6 +643,7 @@ export class WildHearthEngine {
       this.dashDx = Math.cos(this.pFacing);
       this.dashDy = Math.sin(this.pFacing);
     }
+    this.finishStep('dash');
     this.dashTimer = 0.16;
     this.invulnTimer = Math.max(this.invulnTimer, 0.24);
     const windCard = this.getEquippedAuraCard();
@@ -868,8 +871,6 @@ export class WildHearthEngine {
 
   public setLanguage(lang: LanguageCode) {
     this.save.language = lang;
-    // The signposts are painted into the ground
-    this.bakedTileRev = -1;
     writeSave(this.save);
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
@@ -1011,6 +1012,11 @@ export class WildHearthEngine {
       this.pushHud();
       return;
     }
+    const close = this.getPlantInHand();
+    if (close) {
+      this.pick(close);
+      return;
+    }
     const npc = this.getNearestNpc();
     if (npc) {
       this.talkTo(npc);
@@ -1047,6 +1053,75 @@ export class WildHearthEngine {
     this.showToast(this.tr('Nothing to do here', 'Ở đây không có gì để làm'), 'info');
   }
 
+  /** Moves the guide on, if this is the step it is waiting for. */
+  private finishStep(step: TutorialStep) {
+    if (getTutorialStep(this.save.tutorial) !== step) return;
+    this.save.tutorial = (this.save.tutorial ?? 0) + 1;
+    const next = getTutorialStep(this.save.tutorial);
+    if (next === 'catch' && this.save.heartOrbs < 3) this.save.heartOrbs = 3;
+    if (!next) {
+      this.save.gold += 60;
+      this.save.potions += 2;
+      sfx.synergy();
+      this.showToast(this.tr('Maple gives you 60 gold and 2 potions', 'Bà Maple tặng bạn 60 vàng và 2 bình máu'), 'gold');
+    } else if (step !== 'catch') sfx.pickup();
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  public skipTutorial() {
+    this.save.tutorial = TUTORIAL.length;
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  /** Where the current step happens; null when it can be done on the spot. */
+  private getGuideTarget(): { x: number; y: number; top: number } | null {
+    const step = getTutorialStep(this.save.tutorial);
+    const nearest = <T extends { x: number; y: number }>(list: T[]): T | null =>
+      list.reduce<T | null>((best, o) => (!best || Math.hypot(o.x - this.px, o.y - this.py) < Math.hypot(best.x - this.px, best.y - this.py) ? o : best), null);
+    if (step === 'pick') {
+      const bush = nearest(FRUIT_PLANTS.filter((p) => p.kind === 'bush' && isRipe(this.save, p)));
+      return bush && { x: bush.x, y: bush.y, top: 48 };
+    }
+    if (step === 'sell' || step === 'elder') {
+      const npc = this.npcs.find((n) => n.id === (step === 'sell' ? 'mina' : 'maple'));
+      return npc ? { x: npc.x, y: npc.y, top: 62 } : null;
+    }
+    if (step === 'hunt' || step === 'catch') {
+      // Out through the village gate first, then the closest one of a fitting level
+      if (this.px < 660) return { x: 690, y: 372, top: 30 };
+      const prey = this.monsters.filter((m) => !m.boss && this.isSameGround(m));
+      const fair = prey.filter((m) => m.level <= this.save.level + 2);
+      const m = nearest(fair.length ? fair : prey);
+      return m && { x: m.x, y: m.y, top: this.getMonsterHeight(m) + 22 };
+    }
+    return null;
+  }
+
+  private drawGuide(ctx: CanvasRenderingContext2D, isVisible: (x: number, y: number) => boolean) {
+    const target = this.getGuideTarget();
+    if (!target) return;
+    const arrow = (x: number, y: number, angle: number) => {
+      ctx.save();
+      ctx.translate(Math.round(x), Math.round(y));
+      ctx.rotate(angle);
+      // Stepped edges, so it sits with the rest of the pixel art
+      ctx.fillStyle = '#2A170C';
+      for (let i = 0; i < 5; i += 1) ctx.fillRect(-7 + i * 3, -10 + i * 2, 5, 20 - i * 4);
+      ctx.fillStyle = '#FFD166';
+      for (let i = 0; i < 4; i += 1) ctx.fillRect(-5 + i * 3, -7 + i * 2, 3, 14 - i * 4);
+      ctx.restore();
+    };
+    const away = Math.hypot(target.x - this.px, target.y - this.py);
+    if (isVisible(target.x, target.y)) arrow(target.x, target.y - target.top - Math.abs(Math.sin(this.elapsed * 4)) * 6, Math.PI / 2);
+    if (away > 150) {
+      const angle = Math.atan2(target.y - this.py, target.x - this.px);
+      const r = 50 + Math.sin(this.elapsed * 5) * 3;
+      arrow(this.px + Math.cos(angle) * r, this.py - 8 + Math.sin(angle) * r, angle);
+    }
+  }
+
   private getRipePlant(): FruitPlant | null {
     let nearest: FruitPlant | null = null;
     let best = 52;
@@ -1061,9 +1136,20 @@ export class WildHearthEngine {
     return nearest;
   }
 
+  /** A ripe plant right next to the hero, closer than anybody to talk to. */
+  private getPlantInHand(): FruitPlant | null {
+    const plant = this.getRipePlant();
+    if (!plant) return null;
+    const d = Math.hypot(plant.x - this.px, plant.y - this.py);
+    const npc = this.getNearestNpc();
+    if (npc && Math.hypot(npc.x - this.px, npc.y - this.py) < d) return null;
+    return d < 48 ? plant : null;
+  }
+
   private pick(plant: FruitPlant) {
     const fruit = FRUIT_META[plant.fruit];
     const count = pickFruit(this.save, plant);
+    this.finishStep('pick');
     const top = plant.kind === 'tree' ? 78 : 26;
     if (plant.kind === 'tree') this.treeShake[plant.index] = 0.8;
     else this.bushSway[plant.index] = this.px < plant.x ? 0.3 : -0.3;
@@ -1099,6 +1185,8 @@ export class WildHearthEngine {
   }
 
   private talkTo(npc: Villager) {
+    if (npc.id === 'mina') this.finishStep('sell');
+    if (npc.id === 'maple') this.finishStep('elder');
     if (npc.service) {
       this.callbacks.onOpenModal(npc.service);
       return;
@@ -1696,7 +1784,7 @@ export class WildHearthEngine {
     gctx.imageSmoothingEnabled = false;
     gctx.save();
     gctx.translate(-WORLD_MIN_X, 0);
-    paintWorldGround(gctx, this.save.language);
+    paintWorldGround(gctx);
     gctx.restore();
     this.groundCanvas = off;
 
@@ -2609,6 +2697,7 @@ export class WildHearthEngine {
     const lang = this.save.language ?? 'en';
     const eveningBoost = this.getEveningGlow() > 0.4 ? 1.5 : 1.0;
     this.save.monstersDefeated += 1;
+    this.finishStep('hunt');
     sfx.monster(m.species, 'die', m.x - this.px, Boolean(m.boss));
     this.addFallen(m);
     this.advanceQuest('defeat_monsters', 1);
@@ -2878,6 +2967,7 @@ export class WildHearthEngine {
       };
       this.save.pets.push(pet);
       this.save.petsCaught += 1;
+      this.finishStep('catch');
       const speciesSet = new Set(this.save.caughtSpecies ?? []);
       speciesSet.add(m.species);
       this.save.caughtSpecies = Array.from(speciesSet);
@@ -3788,19 +3878,10 @@ export class WildHearthEngine {
     pushRect(184, 302, 224, 322);
 
     // Timber rail fences (matching visible segments with wide gates)
-    pushRect(148, 188, 224, 200);
-    pushRect(514, 188, 594, 200);
-    pushRect(238, 570, 336, 582);
-    pushRect(408, 570, 520, 582);
-    pushRect(238, 792, 336, 804);
-    pushRect(408, 792, 520, 804);
+    for (const [x1, x2, y] of FENCES_H) pushRect(x1, y - 6, x2, y + 6);
+    for (const [x, y1, y2] of FENCES_V) pushRect(x - 6, y1, x + 6, y2);
     for (const h of HOUSES) pushRect(h.x - h.w * 0.44, h.y - 62, h.x + h.w * 0.44, h.y - 4);
     for (const stall of VILLAGE_STALLS) pushRect(stall.x - 50, stall.y - 24, stall.x + 50, stall.y + 4);
-    for (const [x1, x2, y] of VILLAGE_FENCES_H) pushRect(x1, y - 6, x2, y + 6);
-    for (const [x, y1, y2] of VILLAGE_FENCES_V) pushRect(x - 6, y1, x + 6, y2);
-    pushRect(232, 576, 244, 798);
-    pushRect(650, 152, 662, 294);
-    pushRect(650, 412, 662, 876);
 
     // Ponds: solid water, except where a dock crosses the bank
     const pushWater = (cx: number, cy: number, halfW: number, halfH: number, onDock: boolean) => {
@@ -4410,6 +4491,11 @@ export class WildHearthEngine {
 
     // Resolve smooth solid collisions & clamp player within world bounds (including west Sunset Beach & pier)
     const pCol = this.resolveWorldCollisions(this.px, this.py, 15, false);
+    if (this.save.tutorial === 0) {
+      const { x, y } = this.getMoveVector();
+      this.guideWalked += Math.hypot(x, y) * dt;
+      if (this.guideWalked > 0.5) this.finishStep('walk');
+    }
     this.px = Math.max(-276, Math.min(WORLD_WIDTH - 46, pCol.x));
     this.py = Math.max(76, Math.min(WORLD_HEIGHT - 44, pCol.y));
 
@@ -5175,7 +5261,10 @@ export class WildHearthEngine {
 
     let hint: string | null = null;
     const npc = this.getNearestNpc();
-    if (npc) {
+    const close = this.isNearPondBridge() ? null : this.getPlantInHand();
+    if (close) {
+      hint = this.tr(`Pick ${FRUIT_META[close.fruit].name}`, `Hái ${localize(FRUIT_META[close.fruit].name, 'vi')}`);
+    } else if (npc) {
       hint = `${npc.name}, ${this.tr(npc.role[0], npc.role[1])}`;
     } else {
       const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
@@ -5263,6 +5352,7 @@ export class WildHearthEngine {
       dashCooldown: Math.max(0, Math.min(1, this.dashCooldown / dashCdMax)),
       orbCooldown: Math.max(0, Math.min(1, this.orbCooldown / 0.7)),
       interactHint: hint,
+      tutorial: getTutorialStep(this.save.tutorial),
       toast: this.toast,
       nearbyCatchable,
       activePet,
@@ -5369,7 +5459,7 @@ export class WildHearthEngine {
         ctx.drawImage(this.groundCanvas, srcX, srcY, gw, gh, dstX, srcY, gw, gh);
       }
     } else {
-      paintWorldGround(ctx, this.save.language);
+      paintWorldGround(ctx);
     }
 
     const view = { x: this.camX, y: this.camY, w: viewW, h: viewH };
@@ -5682,7 +5772,7 @@ export class WildHearthEngine {
     const evening = eveningGlow;
     const snow = this.snowCover;
     drawSunShadows(ctx, this.getShadowCasters(isVisible), getSun(this.save.timeOfDay, this.save.weather), view);
-    const renderList: Array<{ y: number; draw: () => void }> = [];
+    const renderList: Array<{ y: number; draw: () => void }> = getStructures(ctx, view, this.save.language ?? 'en', snow);
     for (const prop of SCENERY) {
       if (!isVisible(prop.x, prop.y)) continue;
       const image = getPropImage(prop);
@@ -5883,7 +5973,7 @@ export class WildHearthEngine {
               ctx.filter = `brightness(${1 - burnedAmt * 0.45}) sepia(${burnedAmt * 0.7})`;
             }
             ctx.drawImage(bushSprite, Math.round(-bw / 2), Math.round(-bh), bw, bh);
-            drawSnowCap(ctx, bushSprite, Math.round(-bw / 2), Math.round(-bh), bw, bh, snow);
+            drawSnowCap(ctx, bushSprite, Math.round(-bw / 2), Math.round(-bh), bw, bh, snow, 0.86, 3);
             ctx.filter = 'none';
             ctx.restore();
           } else {
@@ -5993,6 +6083,7 @@ export class WildHearthEngine {
             ctx.transform(1, 0, lSway, 1, 0, 0);
             if (flip) ctx.scale(-1, 1);
             ctx.drawImage(lanternSprite, Math.round(-lw * 0.42), Math.round(-lh), lw, lh);
+            drawSnowCap(ctx, lanternSprite, Math.round(-lw * 0.42), Math.round(-lh), lw, lh, snow, 0.3, 2);
             ctx.restore();
             // Warm glowing amber halo anchored to the hanging glass lantern
             const glowStrength = 0.24 + evening * 0.72 + lShake * 0.15;
@@ -6032,6 +6123,7 @@ export class WildHearthEngine {
         ctx.ellipse(bx + bw * 0.37, baseY, 7, 3.2, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.drawImage(benchSprite, Math.round(bx - bw / 2), Math.round(baseY - bh), bw, bh);
+        drawSnowCap(ctx, benchSprite, Math.round(bx - bw / 2), Math.round(baseY - bh), bw, bh, snow, 0.7, 2);
       } else {
         drawBenchPixel(ctx, bx, by);
       }
@@ -6056,8 +6148,10 @@ export class WildHearthEngine {
           ctx.scale(-1, 1);
           ctx.drawImage(sp, Math.round(-w / 2), Math.round(baseY - h), w, h);
         } else {
-          ctx.drawImage(sp, Math.round(cx - w / 2), Math.round(baseY - h), w, h);
+          ctx.translate(cx, 0);
+          ctx.drawImage(sp, Math.round(-w / 2), Math.round(baseY - h), w, h);
         }
+        drawSnowCap(ctx, sp, Math.round(-w / 2), Math.round(baseY - h), w, h, snow, 0.4, 2);
         ctx.restore();
       } else {
         drawCrateClusterPixel(ctx, cx, cy, variant);
@@ -6072,6 +6166,7 @@ export class WildHearthEngine {
         ctx.ellipse(fx, fy + 5, 10, 4, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.drawImage(flowerPotSprite, Math.round(fx - w / 2), Math.round(fy + 6 - h), w, h);
+        drawSnowCap(ctx, flowerPotSprite, Math.round(fx - w / 2), Math.round(fy + 6 - h), w, h, snow, 0.4, 3);
       } else {
         drawFlowerPotPixel(ctx, fx, fy, fallbackColor);
       }
@@ -6446,6 +6541,7 @@ export class WildHearthEngine {
     this.drawSlashes(ctx);
     this.drawProjectiles(ctx);
     for (const m of this.monsters) if (isVisible(m.x, m.y)) this.drawMonsterInfo(ctx, m);
+    this.drawGuide(ctx, isVisible);
     this.drawTexts(ctx);
     ctx.restore();
 

@@ -1,0 +1,26 @@
+import { LanguageCode } from './types';
+
+export type TutorialStep = 'walk' | 'pick' | 'sell' | 'dash' | 'hunt' | 'catch' | 'elder';
+
+/** The first five minutes, in order. A save keeps the index of the step it is on. */
+export const TUTORIAL: TutorialStep[] = ['walk', 'pick', 'sell', 'dash', 'hunt', 'catch', 'elder'];
+
+/** English then Vietnamese; the second pair is for touch screens, where it differs. */
+const TEXT: Record<TutorialStep, { key: [string, string]; touch?: [string, string] }> = {
+  walk: { key: ['Walk with W A S D', 'Đi lại bằng W A S D'], touch: ['Drag the stick to walk', 'Kéo cần bên trái để đi'] },
+  pick: { key: ['Press E by a bush to pick berries', 'Tới bụi dâu, bấm E để hái'], touch: ['Pick berries from a bush', 'Tới bụi dâu và hái'] },
+  sell: { key: ['Take them to Mina at the market', 'Mang dâu tới quầy của Mina'] },
+  dash: { key: ['Press Space to dash out of danger', 'Bấm Space để lướt né đòn'], touch: ['Tap the boot to dash', 'Bấm hình chiếc ủng để lướt'] },
+  hunt: { key: ['Go east and beat a monster (click or J)', 'Ra rừng phía đông, hạ một con quái (chuột trái hoặc J)'], touch: ['Go east and beat a monster', 'Ra rừng phía đông, hạ một con quái'] },
+  catch: { key: ['Weaken one until ♥ shows, then press F', 'Đánh yếu một con tới khi hiện ♥ rồi bấm F'], touch: ['Weaken one until ♥ shows, then throw a Heart Orb', 'Đánh yếu một con tới khi hiện ♥ rồi ném Cầu Tim'] },
+  elder: { key: ['Show your new friend to Maple by the lake', 'Dẫn bạn mới tới gặp bà Maple ở Xóm Hồ'] },
+};
+
+export function getTutorialStep(index: number | undefined): TutorialStep | null {
+  return TUTORIAL[index ?? TUTORIAL.length] ?? null;
+}
+
+export function getTutorialText(step: TutorialStep, touch: boolean, lang: LanguageCode): string {
+  const text = TEXT[step];
+  return ((touch && text.touch) || text.key)[lang === 'vi' ? 1 : 0];
+}

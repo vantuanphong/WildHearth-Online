@@ -872,6 +872,7 @@ export function createInitialSave(): PlayerSave {
     seeds: { moon_berry: 3, gold_shroom: 2, ember_flower: 1, moss_fruit: 0 },
     harvested: { moon_berry: 1, gold_shroom: 0, ember_flower: 0, moss_fruit: 0 },
     plots,
+    tutorial: 0,
     monstersDefeated: 0,
     petsCaught: 1,
     perfectBlocks: 0,

@@ -1,6 +1,7 @@
 import { readFruits, readPicked } from './fruit';
 import { readStats } from './stats';
 import { createInitialSave, MAX_COMBO_SLOTS } from './data';
+import { TUTORIAL } from './tutorial';
 import { LanguageCode, PlayerSave } from './types';
 
 const STORAGE_KEY = 'wildhearth_online_save_v1';
@@ -133,6 +134,8 @@ export function loadSave(): PlayerSave {
       ],
       seeds: { ...base.seeds, ...(parsed.seeds ?? {}) },
       harvested: { ...base.harvested, ...(parsed.harvested ?? {}) },
+      // Saves from before the guide existed belong to people who know the game
+      tutorial: Number.isFinite(parsed.tutorial) ? Math.max(0, Math.min(TUTORIAL.length, Math.floor(parsed.tutorial as number))) : TUTORIAL.length,
       fruits: readFruits(parsed.fruits),
       picked: readPicked(parsed.picked, Number.isFinite(parsed.dayCount) ? (parsed.dayCount as number) : base.dayCount),
       plots: Array.isArray(parsed.plots) && parsed.plots.length === 12 ? parsed.plots : base.plots,

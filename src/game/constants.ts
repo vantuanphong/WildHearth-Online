@@ -13,11 +13,10 @@ export const TREES: TreeProp[] = [
   { x: 605, y: 145, kind: 'cherry' },
   { x: 96, y: 268, kind: 'cherry' },
   { x: 106, y: 446, kind: 'cherry' },
-  { x: 580, y: 465, kind: 'cherry' },
   // Farm borders
   { x: 95, y: 690, kind: 'oak' },
   { x: 108, y: 845, kind: 'cherry' },
-  { x: 616, y: 520, kind: 'orange' },
+  { x: 600, y: 482, kind: 'orange' },
   { x: 550, y: 880, kind: 'apple' },
   // Forest pines, oaks & warm autumn maples
   { x: 740, y: 115, kind: 'pine' },
@@ -44,7 +43,7 @@ export const TREES: TreeProp[] = [
   // Lakeside quarter
   { x: 372, y: 1172, kind: 'cherry' },
   { x: 104, y: 1262, kind: 'apple' },
-  { x: 630, y: 1290, kind: 'orange' },
+  { x: 602, y: 1290, kind: 'orange' },
   { x: 576, y: 1868, kind: 'cherry' },
   // Southern woods
   { x: 742, y: 1010, kind: 'orange' },
@@ -54,7 +53,7 @@ export const TREES: TreeProp[] = [
   { x: 850, y: 1250, kind: 'birch' },
   { x: 1050, y: 1210, kind: 'pine' },
   { x: 965, y: 1300, kind: 'autumn' },
-  { x: 720, y: 1470, kind: 'autumn' },
+  { x: 752, y: 1480, kind: 'autumn' },
   { x: 880, y: 1490, kind: 'pine' },
   { x: 1075, y: 1450, kind: 'birch' },
   { x: 760, y: 1650, kind: 'pine' },
@@ -71,16 +70,16 @@ export const LANTERNS = [
   { x: 452, y: 315 },
   { x: 292, y: 430 },
   { x: 452, y: 430 },
-  { x: 575, y: 345 },
+  { x: 552, y: 345 },
   { x: 695, y: 345 },
   { x: 218, y: 560 },
-  { x: 536, y: 556 },
+  { x: 490, y: 556 },
   { x: 120, y: 320 },
   { x: -120, y: 324 },
   { x: -278, y: 326 },
   // Lakeside quarter
-  { x: 214, y: 1036 },
-  { x: 530, y: 1036 },
+  { x: 186, y: 1040 },
+  { x: 562, y: 1050 },
   { x: 214, y: 1272 },
   { x: 530, y: 1272 },
   { x: 424, y: 880 },
@@ -107,12 +106,12 @@ export const PALM_TREES: Array<{ x: number; y: number; flip?: boolean; scale: nu
 ];
 
 export const BUSHES: Array<[number, number, boolean]> = [
-  [148, 255, true], [148, 435, false], [590, 260, true], [592, 425, true],
-  [252, 575, true], [516, 575, false], [715, 290, true], [720, 425, true],
-  [885, 310, false], [1160, 290, true], [1100, 445, false], [920, 620, true],
+  [158, 286, true], [160, 464, false], [590, 260, true], [530, 512, true],
+  [272, 536, true], [715, 290, true], [720, 425, true],
+  [885, 310, false], [1160, 290, true], [1080, 415, false], [920, 620, true],
   [250, 936, true], [448, 940, true], [252, 1500, false], [446, 1496, true], [262, 1350, true], [474, 1350, false],
   [530, 1792, true], [286, 1812, false], [372, 1830, true], [452, 1822, false], [96, 1130, true], [90, 1540, true],
-  [790, 1120, true], [1000, 1080, false], [800, 1400, true], [980, 1560, false], [830, 1760, true],
+  [790, 1120, true], [960, 1090, false], [812, 1530, true], [980, 1560, false], [786, 1772, true],
 ];
 
 export const SPAWN_POINTS: Array<{

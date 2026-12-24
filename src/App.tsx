@@ -163,6 +163,7 @@ export default function App() {
           onUsePotion={() => engineRef.current?.triggerPotion()}
           onInteract={() => engineRef.current?.triggerInteract()}
           onClaimQuest={(id) => engineRef.current?.claimQuest(id)}
+          onSkipTutorial={() => engineRef.current?.skipTutorial()}
           onJoystick={(x, y) => engineRef.current?.setJoystick(x, y)}
         />
       )}

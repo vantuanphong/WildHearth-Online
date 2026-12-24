@@ -77,7 +77,7 @@ type Sprite = HTMLCanvasElement;
 const caps = new WeakMap<Sprite, HTMLCanvasElement>();
 
 /** White that settles wherever a sprite's outline or its highlights face the sky. */
-function getSnowCap(sprite: Sprite, reach: number): HTMLCanvasElement {
+function getSnowCap(sprite: Sprite, reach: number, thick: number): HTMLCanvasElement {
   const known = caps.get(sprite);
   if (known) return known;
   const h = 110;
@@ -97,8 +97,8 @@ function getSnowCap(sprite: Sprite, reach: number): HTMLCanvasElement {
       if (!solid(x, y) || y > h * reach) continue;
       const light = (src[i] * 0.3 + src[i + 1] * 0.55 + src[i + 2] * 0.15) / 255;
       let edge = 0;
-      while (edge < 6 && solid(x, y - edge - 1)) edge += 1;
-      const settled = edge < 2 + noise(x * 7, 4) * 3;
+      while (edge < 6 * thick && solid(x, y - edge - 1)) edge += 1;
+      const settled = edge < (2 + noise(x * 7, 4) * 3) * thick;
       const lit = light > 0.36 + (y / h) * 0.2 && noise(x * 5, y * 6) > 0.46;
       if (!settled && !lit) continue;
       const bright = settled ? 1 : 0.86 + light * 0.14;
@@ -113,11 +113,11 @@ function getSnowCap(sprite: Sprite, reach: number): HTMLCanvasElement {
   return canvas;
 }
 
-export function drawSnowCap(ctx: CanvasRenderingContext2D, sprite: Sprite, x: number, y: number, w: number, h: number, amount: number, reach = 0.86) {
+export function drawSnowCap(ctx: CanvasRenderingContext2D, sprite: Sprite, x: number, y: number, w: number, h: number, amount: number, reach = 0.86, thick = 1) {
   if (amount <= 0.03) return;
   const alpha = ctx.globalAlpha;
   ctx.globalAlpha = alpha * amount;
-  ctx.drawImage(getSnowCap(sprite, reach), x, y, w, h);
+  ctx.drawImage(getSnowCap(sprite, reach, thick), x, y, w, h);
   ctx.globalAlpha = alpha;
 }
 

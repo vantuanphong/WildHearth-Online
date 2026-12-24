@@ -3,6 +3,7 @@ import { localize } from '../game/content';
 import { CARD_ACTIONS, PASSIVE_SKILLS, TIER_META, isPassiveCardAction } from '../game/data';
 import { getDayPhaseLabel, getQuestTitle, getWeaponLabel, getWeatherLabel, getZoneLabel, t } from '../game/i18n';
 import { TOUCH_LAYOUT_QUERY, getMinimapRect, isTouchLayout } from '../game/layout';
+import { getTutorialText } from '../game/tutorial';
 import { ComboCard, LiveHudSnapshot, PlayerSave, WeaponType } from '../game/types';
 import { CardSkillGlyph, PassiveSkillGlyph, PixelItemIcon, WeaponGlyph } from './CardArt';
 import { HeroPortrait } from './HeroPortrait';
@@ -27,6 +28,7 @@ interface HudOverlayProps {
   onUsePotion: () => void;
   onInteract: () => void;
   onClaimQuest: (questId: string) => void;
+  onSkipTutorial: () => void;
   onJoystick: (x: number, y: number) => void;
 }
 
@@ -151,6 +153,7 @@ export function HudOverlay({
   onUsePotion,
   onInteract,
   onClaimQuest,
+  onSkipTutorial,
   onJoystick,
 }: HudOverlayProps) {
   const lang = hud.language;
@@ -376,7 +379,21 @@ export function HudOverlay({
           )}
         </div>
 
-        {openQuests.length > 0 && (
+        {hud.tutorial && (
+          <div className={`border-l-[3px] border-[#C78E59] bg-[#2A1A12]/75 px-2 py-1 ${touch ? 'mt-1 w-[160px]' : 'mt-3 w-[260px]'}`}>
+            <p key={hud.tutorial} className={`hud-outline rpg-pop leading-snug font-bold text-[#FFE082] ${touch ? 'text-[13px]' : 'text-[15px]'}`}>
+              {getTutorialText(hud.tutorial, touch, lang)}
+            </p>
+            <button
+              type="button"
+              onClick={onSkipTutorial}
+              className={`hud-outline pointer-events-auto text-[13px] font-semibold underline underline-offset-2 hover:text-white ${touch ? 'min-h-11 pr-4' : 'mt-1'}`}
+            >
+              {t(lang, 'Skip the guide', 'Bỏ qua hướng dẫn')}
+            </button>
+          </div>
+        )}
+        {!hud.tutorial && openQuests.length > 0 && (
           <ul className={`hud-outline pl-1 text-[13px] font-semibold tabular-nums ${touch ? 'mt-1 w-[136px]' : 'mt-3 space-y-0.5'}`}>
             {openQuests.map((q) => {
               const done = q.progress >= q.target;

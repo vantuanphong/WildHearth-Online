@@ -231,7 +231,11 @@ export function getCaveGround(): HTMLCanvasElement {
           if (grain > 0.988) light = 1.24;
           // Loose grit where the floor gives way to grass
           const inside = Math.min(frost ? wy - frostTop(wx) : wx - emberEdge(wy), 60);
-          if (inside < 26 && grain > inside / 26) alpha = 0;
+          if (inside < 26 && grain > inside / 26) {
+            // Between the two caves the ice gives way to warm rock instead
+            if (frost && wx > emberEdge(wy)) c = pick(EMBER_FLOOR, tone * 0.92 + grain * 0.1);
+            else alpha = 0;
+          }
         }
         // Cliffs throw a shadow on the ground in front of them
         for (let up = 1; up <= 9 && y - up >= 0; up += 1) {
