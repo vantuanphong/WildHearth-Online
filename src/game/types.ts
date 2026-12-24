@@ -78,6 +78,7 @@ export interface CaughtPet {
   variant?: Variant;
 }
 
+export type FruitId = 'red_berry' | 'blue_berry' | 'apple' | 'orange';
 export type CropId = 'moon_berry' | 'gold_shroom' | 'ember_flower' | 'moss_fruit';
 
 export type WeatherType = 'sunny' | 'rain' | 'autumn' | 'snow' | 'fog';
@@ -142,6 +143,10 @@ export interface PlayerSave {
   activePetUid: string | null;
   seeds: Record<CropId, number>;
   harvested: Record<CropId, number>;
+  /** Picked from wild bushes and trees. */
+  fruits?: Record<FruitId, number>;
+  /** When each picked plant bears again, as day + time of day. */
+  picked?: Record<string, number>;
   plots: FarmPlot[];
   monstersDefeated: number;
   petsCaught: number;

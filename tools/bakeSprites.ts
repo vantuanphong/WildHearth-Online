@@ -1,10 +1,10 @@
 // Dev tool. Cuts the white background off the pictures in src/assets/images, sizes them for the game
 // and downloads the results. With `npm run dev` running, open /tools/bake.html, press the button,
 // then move sprites into src/assets/sprites and *Tile files into src/assets/tiles.
-import type { LoadedSpriteKey, LoadedTileKey } from '../src/game/assetLoader';
+import type { DrawnPlantKey, LoadedSpriteKey, LoadedTileKey } from '../src/game/assetLoader';
 
-// The golem has drawn poses: tools/cut_poses.py makes its pictures.
-const ASSET_CONFIG: Record<Exclude<LoadedSpriteKey, 'golem'>, { url: string; maxDim: number }> = {
+// tools/cut_poses.py makes the golem's poses and the plants that bear fruit.
+const ASSET_CONFIG: Record<Exclude<LoadedSpriteKey, 'golem' | DrawnPlantKey>, { url: string; maxDim: number }> = {
   hero: { url: '/src/assets/images/sprite_hero_rpg_1797710119280.jpg', maxDim: 84 },
   heroWalk: { url: '/src/assets/images/sprite_hero_walk_1797780070104.jpg', maxDim: 84 },
   heroAttack: { url: '/src/assets/images/sprite_hero_attack_1797780067991.jpg', maxDim: 88 },

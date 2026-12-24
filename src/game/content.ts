@@ -71,6 +71,7 @@ const VI: Record<string, string> = {
   'Wildfire +45% dmg': 'Cháy rừng +45% sát thương',
 
   // Farm, pond and kitchen
+  'Wild Berry': 'Dâu Rừng', 'Blueberry': 'Việt Quất', 'Apple': 'Táo', 'Orange': 'Cam',
   'Moon Berry': 'Dâu Trăng', 'Gold Shroom': 'Nấm Vàng', 'Ember Flower': 'Hoa Lửa', 'Moss Fruit': 'Quả Rêu',
   'Golden Carp': 'Cá Chép Vàng', 'Blossom Koi': 'Cá Koi Hoa', 'Moon Fish': 'Cá Trăng',
   'Forest Eel': 'Lươn Rừng', 'Frost Koi': 'Cá Koi Băng', 'Coral Bream': 'Cá Tráp San Hô',

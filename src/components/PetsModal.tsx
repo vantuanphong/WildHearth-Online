@@ -4,8 +4,9 @@ import { localize } from '../game/content';
 import {
   CROP_META, FISH_META, MONSTER_HABITATS, MONSTER_META, PET_EVOLUTION_REQUIREMENTS, PET_EVOLVED_META,
 } from '../game/data';
+import { FRUITS, FRUIT_META, readFruits } from '../game/fruit';
 import { t } from '../game/i18n';
-import { CaughtPet, CropId, FishId, MonsterSpecies, PlayerSave } from '../game/types';
+import { CaughtPet, CropId, FishId, FruitId, MonsterSpecies, PlayerSave } from '../game/types';
 import { PixelItemIcon } from './CardArt';
 import { Panel, Row, useNotice } from './Panel';
 import { PixelPortrait } from './PixelPortrait';
@@ -17,7 +18,7 @@ interface PetsModalProps {
   onClose: () => void;
 }
 
-type FoodChoice = { kind: 'crop'; id: CropId } | { kind: 'fish'; id: FishId };
+type FoodChoice = { kind: 'crop'; id: CropId } | { kind: 'fish'; id: FishId } | { kind: 'fruit'; id: FruitId };
 
 const CROP_BOND: Record<CropId, number> = { moon_berry: 25, gold_shroom: 35, ember_flower: 45, moss_fruit: 60 };
 const CROPS = Object.keys(CROP_META) as CropId[];
@@ -43,7 +44,7 @@ export function PetsModal({ save, onUpdate, onEvolvePet, onClose }: PetsModalPro
   };
 
   const feed = (target: CaughtPet, food: FoodChoice) => {
-    const gain = food.kind === 'crop' ? CROP_BOND[food.id] : FISH_META[food.id].petXp;
+    const gain = food.kind === 'crop' ? CROP_BOND[food.id] : food.kind === 'fruit' ? FRUIT_META[food.id].bond : FISH_META[food.id].petXp;
     const total = target.bond + gain;
     const levels = Math.floor(total / 100);
     sfx.catchSuccess();
@@ -57,6 +58,8 @@ export function PetsModal({ save, onUpdate, onEvolvePet, onClose }: PetsModalPro
       },
       food.kind === 'crop'
         ? { harvested: { ...save.harvested, [food.id]: save.harvested[food.id] - 1 } }
+        : food.kind === 'fruit'
+        ? { fruits: { ...readFruits(save.fruits), [food.id]: (save.fruits?.[food.id] ?? 0) - 1 } }
         : { fishCaught: { ...save.fishCaught, [food.id]: save.fishCaught[food.id] - 1 } }
     );
     flash(
@@ -69,6 +72,9 @@ export function PetsModal({ save, onUpdate, onEvolvePet, onClose }: PetsModalPro
   const foods: Array<{ food: FoodChoice; name: string; qty: number; bond: number }> = [
     ...CROPS.map((id) => ({
       food: { kind: 'crop' as const, id }, name: CROP_META[id].name, qty: save.harvested[id] ?? 0, bond: CROP_BOND[id],
+    })),
+    ...FRUITS.map((id) => ({
+      food: { kind: 'fruit' as const, id }, name: FRUIT_META[id].name, qty: save.fruits?.[id] ?? 0, bond: FRUIT_META[id].bond,
     })),
     ...FISHES.map((id) => ({
       food: { kind: 'fish' as const, id }, name: FISH_META[id].name, qty: save.fishCaught[id] ?? 0, bond: FISH_META[id].petXp,

@@ -3,7 +3,7 @@ import { MonsterSpecies } from './types';
 export interface TreeProp {
   x: number;
   y: number;
-  kind: 'cherry' | 'pine' | 'oak' | 'autumn';
+  kind: 'cherry' | 'pine' | 'oak' | 'autumn' | 'birch' | 'apple' | 'orange';
 }
 
 export const TREES: TreeProp[] = [
@@ -17,14 +17,14 @@ export const TREES: TreeProp[] = [
   // Farm borders
   { x: 95, y: 690, kind: 'oak' },
   { x: 108, y: 845, kind: 'cherry' },
-  { x: 616, y: 520, kind: 'autumn' },
-  { x: 550, y: 880, kind: 'cherry' },
+  { x: 616, y: 520, kind: 'orange' },
+  { x: 550, y: 880, kind: 'apple' },
   // Forest pines, oaks & warm autumn maples
   { x: 740, y: 115, kind: 'pine' },
   { x: 830, y: 106, kind: 'autumn' },
   { x: 920, y: 100, kind: 'pine' },
   { x: 1035, y: 118, kind: 'autumn' },
-  { x: 1130, y: 112, kind: 'oak' },
+  { x: 1130, y: 112, kind: 'birch' },
   { x: 1250, y: 126, kind: 'autumn' },
   { x: 1360, y: 120, kind: 'pine' },
   { x: 1480, y: 260, kind: 'pine' },
@@ -35,7 +35,7 @@ export const TREES: TreeProp[] = [
   { x: 1290, y: 390, kind: 'pine' },
   { x: 1465, y: 555, kind: 'pine' },
   { x: 825, y: 740, kind: 'pine' },
-  { x: 1075, y: 690, kind: 'oak' },
+  { x: 1075, y: 690, kind: 'apple' },
   { x: 1215, y: 695, kind: 'autumn' },
   { x: 1320, y: 755, kind: 'pine' },
   { x: 1465, y: 845, kind: 'pine' },
@@ -43,24 +43,24 @@ export const TREES: TreeProp[] = [
   { x: 1170, y: 885, kind: 'pine' },
   // Lakeside quarter
   { x: 372, y: 1172, kind: 'cherry' },
-  { x: 104, y: 1262, kind: 'oak' },
-  { x: 630, y: 1290, kind: 'cherry' },
+  { x: 104, y: 1262, kind: 'apple' },
+  { x: 630, y: 1290, kind: 'orange' },
   { x: 576, y: 1868, kind: 'cherry' },
   // Southern woods
-  { x: 742, y: 1010, kind: 'oak' },
+  { x: 742, y: 1010, kind: 'orange' },
   { x: 1010, y: 960, kind: 'pine' },
   { x: 900, y: 1060, kind: 'autumn' },
   { x: 730, y: 1290, kind: 'pine' },
-  { x: 850, y: 1250, kind: 'oak' },
+  { x: 850, y: 1250, kind: 'birch' },
   { x: 1050, y: 1210, kind: 'pine' },
   { x: 965, y: 1300, kind: 'autumn' },
   { x: 720, y: 1470, kind: 'autumn' },
   { x: 880, y: 1490, kind: 'pine' },
-  { x: 1075, y: 1450, kind: 'oak' },
+  { x: 1075, y: 1450, kind: 'birch' },
   { x: 760, y: 1650, kind: 'pine' },
-  { x: 915, y: 1690, kind: 'oak' },
+  { x: 915, y: 1690, kind: 'apple' },
   { x: 1070, y: 1640, kind: 'pine' },
-  { x: 740, y: 1838, kind: 'oak' },
+  { x: 740, y: 1838, kind: 'birch' },
   { x: 860, y: 1858, kind: 'pine' },
   { x: 990, y: 1846, kind: 'autumn' },
   { x: 1090, y: 1862, kind: 'pine' },

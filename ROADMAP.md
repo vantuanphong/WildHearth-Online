@@ -11,6 +11,9 @@
 - 4 boss có chiêu riêng, vùng nguy hiểm hiện trước trên đất
 - 8 bản nhạc, tiếng quái, tiếng mưa, gió, biển, dung nham, tiếng vang trong hang
 - Ảnh đã cắt nền sẵn, tải nhẹ hơn
+- Golem có tư thế vẽ riêng: đi, lấy đà, đập đất, trúng đòn
+- Bụi dâu, việt quất, cây táo, cây cam: hái, mọc lại (trụi, quả xanh, chín), bán hoặc cho thú ăn
+- Cây bạch dương
 
 ## Làm tiếp, theo thứ tự
 
@@ -25,8 +28,8 @@
 
 ## Cần thêm người hoặc tài nguyên
 
-- Hoạt ảnh đi và đánh nhiều khung hình cho nhân vật, quái, dân làng (cần hoạ sĩ)
-- Hình boss vẽ riêng thay cho bản đổi màu (cần hoạ sĩ)
+- Tư thế đi và đánh cho nhân vật, các quái còn lại, dân làng (vẽ bằng ComfyUI trên máy, cắt bằng `tools/cut_poses.py`)
+- Hình boss vẽ riêng thay cho bản đổi màu (vẽ bằng ComfyUI)
 - Nghe và chỉnh nhạc bằng tai, hoặc nhạc thu thật (cần người làm nhạc)
 - Thử trên điện thoại thật
 - Chơi mạng: tài khoản, máy chủ, lưu trên mạng, chống gian lận

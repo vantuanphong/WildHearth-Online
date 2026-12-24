@@ -1,6 +1,22 @@
 // Sprites and terrain tiles, already cut out and sized by tools/bakeSprites.ts.
 // To add one: put the picture in src/assets/images, list it in that tool, and run it.
 
+/** Cut by tools/cut_poses.py. "Bare" is the same plant after picking. */
+export type DrawnPlantKey =
+  | 'birchTree'
+  | 'appleTree'
+  | 'appleTreeBare'
+  | 'appleTreeUnripe'
+  | 'orangeTree'
+  | 'orangeTreeBare'
+  | 'orangeTreeUnripe'
+  | 'berryBush'
+  | 'berryBushBare'
+  | 'berryBushUnripe'
+  | 'blueberryBush'
+  | 'blueberryBushBare'
+  | 'blueberryBushUnripe';
+
 export type LoadedSpriteKey =
   | 'hero'
   | 'heroWalk'
@@ -10,6 +26,7 @@ export type LoadedSpriteKey =
   | 'pineTree'
   | 'oakTree'
   | 'autumnTree'
+  | DrawnPlantKey
   | 'palmTree'
   | 'lanternPost'
   | 'slime'

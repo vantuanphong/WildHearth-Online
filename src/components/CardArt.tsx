@@ -5,6 +5,10 @@ export type PixelItemKind =
   | 'dust'
   | 'heart_orb'
   | 'potion'
+  | 'red_berry'
+  | 'blue_berry'
+  | 'apple'
+  | 'orange'
   | 'moon_berry'
   | 'gold_shroom'
   | 'ember_flower'
@@ -463,6 +467,80 @@ export function PixelItemIcon({
           <Px x={4} y={7} w={8} h={2} fill="#76EB88" />
           <Px x={5} y={8} w={2} h={3} fill="#D8FFE0" />
           <Px x={5} y={13} w={6} h={2} fill={O} />
+        </svg>
+      );
+    case 'red_berry':
+      return (
+        <svg viewBox="0 0 16 16" className={className} shapeRendering="crispEdges" aria-hidden="true">
+          <Px x={7} y={1} w={2} h={4} fill={O} />
+          <Px x={8} y={1} w={5} h={3} fill={O} />
+          <Px x={9} y={2} w={3} h={1} fill="#5EB56D" />
+          <Px x={3} y={4} w={4} h={6} fill={O} />
+          <Px x={2} y={5} w={6} h={4} fill={O} />
+          <Px x={3} y={5} w={4} h={4} fill="#E0342F" />
+          <Px x={3} y={8} w={4} h={1} fill="#9E1D27" />
+          <Px x={3} y={5} w={2} h={1} fill="#FF9A8A" />
+          <Px x={9} y={5} w={4} h={6} fill={O} />
+          <Px x={8} y={6} w={6} h={4} fill={O} />
+          <Px x={9} y={6} w={4} h={4} fill="#E0342F" />
+          <Px x={9} y={9} w={4} h={1} fill="#9E1D27" />
+          <Px x={9} y={6} w={2} h={1} fill="#FF9A8A" />
+          <Px x={6} y={9} w={4} h={6} fill={O} />
+          <Px x={5} y={10} w={6} h={4} fill={O} />
+          <Px x={6} y={10} w={4} h={4} fill="#E0342F" />
+          <Px x={6} y={13} w={4} h={1} fill="#9E1D27" />
+          <Px x={6} y={10} w={2} h={1} fill="#FF9A8A" />
+        </svg>
+      );
+    case 'blue_berry':
+      return (
+        <svg viewBox="0 0 16 16" className={className} shapeRendering="crispEdges" aria-hidden="true">
+          <Px x={7} y={1} w={2} h={4} fill={O} />
+          <Px x={8} y={1} w={5} h={3} fill={O} />
+          <Px x={9} y={2} w={3} h={1} fill="#5EB56D" />
+          <Px x={3} y={4} w={4} h={6} fill={O} />
+          <Px x={2} y={5} w={6} h={4} fill={O} />
+          <Px x={3} y={5} w={4} h={4} fill="#3F7BE0" />
+          <Px x={3} y={8} w={4} h={1} fill="#2450A0" />
+          <Px x={3} y={5} w={2} h={1} fill="#A9CBFF" />
+          <Px x={9} y={5} w={4} h={6} fill={O} />
+          <Px x={8} y={6} w={6} h={4} fill={O} />
+          <Px x={9} y={6} w={4} h={4} fill="#3F7BE0" />
+          <Px x={9} y={9} w={4} h={1} fill="#2450A0" />
+          <Px x={9} y={6} w={2} h={1} fill="#A9CBFF" />
+          <Px x={6} y={9} w={4} h={6} fill={O} />
+          <Px x={5} y={10} w={6} h={4} fill={O} />
+          <Px x={6} y={10} w={4} h={4} fill="#3F7BE0" />
+          <Px x={6} y={13} w={4} h={1} fill="#2450A0" />
+          <Px x={6} y={10} w={2} h={1} fill="#A9CBFF" />
+        </svg>
+      );
+    case 'apple':
+      return (
+        <svg viewBox="0 0 16 16" className={className} shapeRendering="crispEdges" aria-hidden="true">
+          <Px x={7} y={1} w={2} h={3} fill={O} />
+          <Px x={9} y={1} w={4} h={3} fill={O} />
+          <Px x={9} y={2} w={3} h={1} fill="#6CC25A" />
+          <Px x={4} y={3} w={8} h={11} fill={O} />
+          <Px x={2} y={5} w={12} h={7} fill={O} />
+          <Px x={4} y={4} w={8} h={9} fill="#D8322C" />
+          <Px x={3} y={6} w={10} h={5} fill="#D8322C" />
+          <Px x={4} y={11} w={8} h={2} fill="#9E1F24" />
+          <Px x={4} y={5} w={2} h={3} fill="#FF9C8C" />
+        </svg>
+      );
+    case 'orange':
+      return (
+        <svg viewBox="0 0 16 16" className={className} shapeRendering="crispEdges" aria-hidden="true">
+          <Px x={7} y={1} w={2} h={3} fill={O} />
+          <Px x={9} y={1} w={4} h={3} fill={O} />
+          <Px x={9} y={2} w={3} h={1} fill="#6CC25A" />
+          <Px x={4} y={3} w={8} h={11} fill={O} />
+          <Px x={2} y={5} w={12} h={7} fill={O} />
+          <Px x={4} y={4} w={8} h={9} fill="#F28A1E" />
+          <Px x={3} y={6} w={10} h={5} fill="#F28A1E" />
+          <Px x={4} y={11} w={8} h={2} fill="#C2620F" />
+          <Px x={4} y={5} w={2} h={3} fill="#FFD08A" />
         </svg>
       );
     case 'moon_berry':

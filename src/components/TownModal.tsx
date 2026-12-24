@@ -5,8 +5,9 @@ import {
   BOSS_MATERIAL_META, CARD_ACTIONS, COOKING_RECIPES, COTTAGE_UPGRADES, CROP_META, CookingRecipe, FISH_META,
   MAX_WEAPON_LEVEL, RELIC_WEAPONS, TIER_META, generateCard, getWeaponDamageBonus, getWeaponUpgradeCost,
 } from '../game/data';
+import { FRUITS, FRUIT_META, readFruits } from '../game/fruit';
 import { getQuestTitle, getWeaponLabel, t } from '../game/i18n';
-import { BossMaterialId, CookingRecipeId, CropId, DailyQuestKind, FishId, PlayerSave, RelicWeaponId, WeaponType } from '../game/types';
+import { BossMaterialId, CookingRecipeId, CropId, DailyQuestKind, FishId, FruitId, PlayerSave, RelicWeaponId, WeaponType } from '../game/types';
 import { PixelItemIcon, PixelItemKind, WeaponGlyph } from './CardArt';
 import { HudIcon } from './HudIcons';
 import { Panel, Price, Row, Section, useNotice } from './Panel';
@@ -67,6 +68,7 @@ export function TownModal({
 
   const goods = [
     ...CROPS.map((id) => ({ id, field: 'harvested' as const, meta: CROP_META[id], qty: save.harvested[id] ?? 0 })),
+    ...FRUITS.map((id) => ({ id, field: 'fruits' as const, meta: FRUIT_META[id], qty: save.fruits?.[id] ?? 0 })),
     ...FISHES.map((id) => ({ id, field: 'fishCaught' as const, meta: FISH_META[id], qty: save.fishCaught[id] ?? 0 })),
   ].filter((g) => g.qty > 0);
   const worth = (list: typeof goods) => list.reduce((sum, g) => sum + g.qty * g.meta.sellPrice, 0);
@@ -74,12 +76,14 @@ export function TownModal({
   const sell = (list: typeof goods) => {
     const harvested = { ...save.harvested };
     const fishCaught = { ...save.fishCaught };
+    const fruits = readFruits(save.fruits);
     for (const g of list) {
       if (g.field === 'harvested') harvested[g.id as CropId] = 0;
+      else if (g.field === 'fruits') fruits[g.id as FruitId] = 0;
       else fishCaught[g.id as FishId] = 0;
     }
     sfx.pickup();
-    onUpdate({ ...save, gold: save.gold + worth(list), harvested, fishCaught });
+    onUpdate({ ...save, gold: save.gold + worth(list), harvested, fruits, fishCaught });
     flash(tr(`+${worth(list)} gold`, `+${worth(list)} vàng`));
   };
 

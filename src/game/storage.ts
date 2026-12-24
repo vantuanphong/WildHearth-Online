@@ -1,3 +1,4 @@
+import { readFruits, readPicked } from './fruit';
 import { readStats } from './stats';
 import { createInitialSave, MAX_COMBO_SLOTS } from './data';
 import { LanguageCode, PlayerSave } from './types';
@@ -132,6 +133,8 @@ export function loadSave(): PlayerSave {
       ],
       seeds: { ...base.seeds, ...(parsed.seeds ?? {}) },
       harvested: { ...base.harvested, ...(parsed.harvested ?? {}) },
+      fruits: readFruits(parsed.fruits),
+      picked: readPicked(parsed.picked, Number.isFinite(parsed.dayCount) ? (parsed.dayCount as number) : base.dayCount),
       plots: Array.isArray(parsed.plots) && parsed.plots.length === 12 ? parsed.plots : base.plots,
       weather:
         parsed.weather === 'rain' ||

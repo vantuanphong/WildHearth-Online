@@ -93,6 +93,7 @@ import { BOSSES, BossId, HazardKind, MOVES, MoveId, SPECIES_MOVES, Variant, getV
 import { CAVE_X, LAVA_POOLS, eachCaveBlock, escapeRock, getCave, getShelter, isRock } from './caves';
 import { Caster, drawGroundCover, drawSnowCap, drawSunShadows } from './groundCover';
 import { Light, drawLighting, getDarkness, getSkyColor, getSun } from './lighting';
+import { BUSH_PLANT, FRUIT_META, FRUIT_PLANTS, FruitPlant, TREE_PLANT, getFruitLook, isRipe, pickFruit } from './fruit';
 import { HOVER, MONSTER_HEIGHT, getMonsterImage, getStep, hasPoses, whiten } from './monsterArt';
 import { hash2 } from './noise';
 import { POINTS_PER_LEVEL, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getStatBonus } from './stats';
@@ -116,7 +117,7 @@ const NPC_REACH = 76;
 const TOWN_SPAWN = { x: 418, y: 412 };
 
 const treeHeight = (kind: (typeof TREES)[number]['kind']) =>
-  kind === 'pine' ? 152 : kind === 'cherry' ? 144 : kind === 'autumn' ? 146 : 140;
+  kind === 'pine' ? 152 : kind === 'cherry' ? 144 : kind === 'autumn' ? 146 : kind === 'apple' || kind === 'orange' ? 128 : 140;
 
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: LiveHudSnapshot) => void;
@@ -1038,7 +1039,42 @@ export class WildHearthEngine {
       this.callbacks.onOpenModal('home');
       return;
     }
+    const plant = this.getRipePlant();
+    if (plant) {
+      this.pick(plant);
+      return;
+    }
     this.showToast(this.tr('Nothing to do here', 'Ở đây không có gì để làm'), 'info');
+  }
+
+  private getRipePlant(): FruitPlant | null {
+    let nearest: FruitPlant | null = null;
+    let best = 52;
+    for (const plant of FRUIT_PLANTS) {
+      // Crowns are wide: a tree can be reached from a little further
+      const d = Math.hypot(plant.x - this.px, plant.y - this.py) - (plant.kind === 'tree' ? 16 : 0);
+      if (d < best && isRipe(this.save, plant)) {
+        best = d;
+        nearest = plant;
+      }
+    }
+    return nearest;
+  }
+
+  private pick(plant: FruitPlant) {
+    const fruit = FRUIT_META[plant.fruit];
+    const count = pickFruit(this.save, plant);
+    const top = plant.kind === 'tree' ? 78 : 26;
+    if (plant.kind === 'tree') this.treeShake[plant.index] = 0.8;
+    else this.bushSway[plant.index] = this.px < plant.x ? 0.3 : -0.3;
+    for (let i = 0; i < count * 2; i += 1) {
+      this.spawnParticle(plant.x + (Math.random() - 0.5) * 44, plant.y - top + Math.random() * 16, (Math.random() - 0.5) * 40, 20 + Math.random() * 30, i % 2 ? '#6DBB5A' : fruit.color, 5, 0.6);
+    }
+    sfx.pickup();
+    this.gainXp(plant.kind === 'tree' ? 4 : 2);
+    this.spawnText(this.px, this.py - 26, `+${count} ${localize(fruit.name, this.save.language)}`, '#FFE3A8', true);
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
   }
 
   private getNearestNpc(): Villager | null {
@@ -5170,6 +5206,8 @@ export class WildHearthEngine {
     if (!hint && Math.hypot(136 - this.px, 720 - this.py) < 105) {
       hint = this.tr('Go inside', 'Vào nhà');
     }
+    const ripe = hint ? null : this.getRipePlant();
+    if (ripe) hint = this.tr(`Pick ${FRUIT_META[ripe.fruit].name}`, `Hái ${localize(FRUIT_META[ripe.fruit].name, 'vi')}`);
 
     const curZone = this.getZone();
     const curLang = this.save.language ?? 'en';
@@ -5819,10 +5857,13 @@ export class WildHearthEngine {
       });
     }
     // Lush flowering berry bushes with springy rustle when Hero/Pet brushes past
-    const bushSprite = getLoadedSprite('bush');
+    const plainBush = getLoadedSprite('berryBushBare') ?? getLoadedSprite('bush');
     for (let bi = 0; bi < BUSHES.length; bi += 1) {
       const [bx, by, ber] = BUSHES[bi];
       if (!isVisible(bx, by)) continue;
+      const bearing = BUSH_PLANT.get(bi);
+      const bushKey = bearing?.fruit === 'blue_berry' ? 'blueberryBush' as const : 'berryBush' as const;
+      const bushSprite = (bearing && getLoadedSprite(`${bushKey}${getFruitLook(this.save, bearing)}`)) || plainBush;
       const swayAmt = this.bushSway[bi] ?? 0;
       const burnedAmt = Math.min(1, (this.bushBurn[bi] ?? 0) / 5);
       renderList.push({
@@ -5856,15 +5897,20 @@ export class WildHearthEngine {
     const pineSprite = getLoadedSprite('pineTree');
     const oakSprite = getLoadedSprite('oakTree');
     const autumnSprite = getLoadedSprite('autumnTree');
+    const birchSprite = getLoadedSprite('birchTree');
     for (let ti = 0; ti < TREES.length; ti += 1) {
       const t = TREES[ti];
       if (!isVisible(t.x, t.y)) continue;
       const shakePower = this.treeShake[ti] ?? 0;
+      const fruitTree = TREE_PLANT.get(ti);
+      const fruitSprite = fruitTree && getLoadedSprite(`${t.kind as 'apple' | 'orange'}Tree${getFruitLook(this.save, fruitTree)}`);
       renderList.push({
         y: t.y,
         draw: () => {
           const sp =
-            t.kind === 'cherry'
+            fruitSprite ? fruitSprite
+              : t.kind === 'birch' && birchSprite ? birchSprite
+              : t.kind === 'cherry'
               ? cherrySprite
               : t.kind === 'pine'
               ? pineSprite
@@ -5891,7 +5937,7 @@ export class WildHearthEngine {
             drawSnowCap(ctx, sp, Math.round(-dw / 2), Math.round(-targetH), dw, targetH, snow, 0.8);
             ctx.restore();
           } else {
-            drawTreePixel(ctx, t.x, t.y, t.kind === 'autumn' ? 'oak' : t.kind);
+            drawTreePixel(ctx, t.x, t.y, t.kind === 'cherry' || t.kind === 'pine' ? t.kind : 'oak');
           }
         },
       });
