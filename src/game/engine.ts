@@ -132,7 +132,7 @@ const treeHeight = (kind: (typeof TREES)[number]['kind']) =>
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: LiveHudSnapshot) => void;
   onSaveChange: (save: PlayerSave) => void;
-  onOpenModal: (modal: NpcService) => void;
+  onOpenModal: (modal: NpcService | 'bag') => void;
 }
 
 const HAZARD_COLOR: Record<HazardKind, string> = { rock: '#F2A33C', fire: '#FF5A2E', ice: '#7CD8FF', spore: '#C070E0', moon: '#B07CFF' };
@@ -1822,6 +1822,7 @@ export class WildHearthEngine {
     if (e.code === 'KeyE') this.triggerInteract();
     if (e.code === 'KeyQ') this.cycleWeapon();
     if (e.code === 'KeyR') this.triggerPotion();
+    if (e.code === 'KeyI') this.callbacks.onOpenModal('bag');
     if (e.code === 'KeyC') this.callbacks.onOpenModal('deck');
     if (e.code === 'KeyP') this.callbacks.onOpenModal('pets');
     if (e.code === 'KeyB') this.callbacks.onOpenModal('shop');

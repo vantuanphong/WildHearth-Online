@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { DragEvent, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Lock, LockOpen } from 'lucide-react';
 import { sfx } from '../game/audio';
 import { localize } from '../game/content';
@@ -8,9 +8,9 @@ import {
   getCardUpgradeCost, getNextTier, getUnlockedSlots, isPassiveCardAction, rollAffix,
 } from '../game/data';
 import { t } from '../game/i18n';
-import { CardActionId, CardElement, CardTier, ComboCard, ControlMode, PassiveSkillId, PlayerSave } from '../game/types';
+import { CardActionId, CardTier, ComboCard, ControlMode, PassiveSkillId, PlayerSave } from '../game/types';
 import { CardSkillGlyph } from './CardArt';
-import { Panel, Price, Section, useNotice } from './Panel';
+import { Chips, Detail, Panel, Price, Section, useNotice } from './Panel';
 
 interface ComboDeckModalProps {
   save: PlayerSave;
@@ -22,8 +22,14 @@ type Presets = PlayerSave['presets'];
 
 const TIER_ORDER: Record<CardTier, number> = { legend: 4, epic: 3, rare: 2, common: 1 };
 const ACTIONS = Object.keys(CARD_ACTIONS) as CardActionId[];
-const ELEMENTS = Object.keys(ELEMENT_META) as CardElement[];
 const MODES: ControlMode[] = ['auto_combo', 'manual', 'rhythm'];
+
+type Kind = 'attack' | 'support' | 'passive';
+const KINDS: Kind[] = ['attack', 'support', 'passive'];
+const kindOf = (id: CardActionId): Kind =>
+  isPassiveCardAction(id) ? 'passive' : CARD_ACTIONS[id].role === 'attack' ? 'attack' : 'support';
+/** Tier colours dark enough to read on paper. */
+const TIER_INK: Record<CardTier, string> = { common: '#6B5A48', rare: '#245F96', epic: '#7034AE', legend: '#8A5A06' };
 
 const byStrength = (a: ComboCard, b: ComboCard) =>
   TIER_ORDER[b.tier] - TIER_ORDER[a.tier] || b.level - a.level || a.actionId.localeCompare(b.actionId);
@@ -36,18 +42,31 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
   const [notice, flash] = useNotice();
   const preset = save.presets[save.activePreset];
   const unlocked = getUnlockedSlots(save.level);
-  const [slot, setSlot] = useState(0);
+  // Where the next card goes: the first gap, or slot 1 when the row is full
+  const [slot, setSlot] = useState(() => Math.max(0, preset.slice(0, unlocked).indexOf(null)));
+  const [open, setOpen] = useState(false);
   const [cardUid, setCardUid] = useState(preset[0] ?? save.cards[0]?.uid ?? '');
-  const [element, setElement] = useState<'all' | CardElement>('all');
+  const [show, setShow] = useState<'all' | 'fuse' | Kind>('all');
   const [skillId, setSkillId] = useState<CardActionId>('sweep');
   const [salvageUid, setSalvageUid] = useState<string | null>(null);
 
   const purse = { gold: save.gold, dust: save.dust };
   const card = save.cards.find((c) => c.uid === cardUid) ?? null;
-  const cards = useMemo(
-    () => save.cards.filter((c) => element === 'all' || CARD_ACTIONS[c.actionId].element === element).sort(byStrength),
-    [save.cards, element]
+  const fusable = useMemo(
+    () => new Set(save.cards.filter((c) => findMergeCandidates(save.cards, c).length >= 2).map((c) => c.uid)),
+    [save.cards]
   );
+  // Fusing the last set of three empties that list
+  const filter = show === 'fuse' && fusable.size === 0 ? 'all' : show;
+  const cards = useMemo(
+    () => save.cards
+      .filter((c) => filter === 'all' || (filter === 'fuse' ? fusable.has(c.uid) : kindOf(c.actionId) === filter))
+      .sort(byStrength),
+    [save.cards, filter, fusable]
+  );
+  const kindName: Record<Kind, string> = {
+    attack: tr('Attack', 'Tấn công'), support: tr('Support', 'Hỗ trợ'), passive: tr('Passive', 'Bị động'),
+  };
   const slotOf = (uid: string) => preset.slice(0, unlocked).indexOf(uid);
 
   const cooldownText = (id: CardActionId) =>
@@ -84,7 +103,8 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
       if (from >= 0) slots[from] = slots[target];
       slots[target] = uid;
     });
-    setSlot(target);
+    const gap = preset.findIndex((x, i) => i < unlocked && i !== target && x === null);
+    setSlot(gap >= 0 ? gap : target);
     setCardUid(uid);
   };
 
@@ -157,21 +177,88 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
     flash(`${loc(meta.name)}: ${loc(TIER_META[forged.tier].name)}`);
   };
 
-  const cardButton = (c: ComboCard, selected: boolean, onClick: () => void, badge?: string) => (
+  const drag = (uid: string) => ({
+    draggable: true,
+    onDragStart: (e: DragEvent) => e.dataTransfer.setData('text/plain', uid),
+  });
+  const pick = (uid: string) => {
+    setCardUid(uid);
+    setSalvageUid(null);
+    setOpen(true);
+  };
+  const fullName = (c: ComboCard) => `${loc(CARD_ACTIONS[c.actionId].name)}, ${loc(TIER_META[c.tier].name)} +${c.level}`;
+
+  const comboCell = (uid: string | null, i: number) => {
+    const c = uid ? save.cards.find((x) => x.uid === uid) : undefined;
+    const locked = i >= unlocked;
+    const opens = tr(`Opens at level ${i - 1}`, `Mở ở cấp ${i - 1}`);
+    return (
+      <div
+        key={i}
+        className="combo-cell"
+        onDragOver={(e) => {
+          if (!locked) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          const dropped = e.dataTransfer.getData('text/plain');
+          if (!locked && save.cards.some((x) => x.uid === dropped)) equip(dropped, i);
+        }}
+      >
+        {c && !locked ? (
+          <button
+            type="button"
+            {...drag(c.uid)}
+            className={`hud-slot ${slot === i ? 'hud-slot-next' : ''}`}
+            aria-pressed={c.uid === cardUid}
+            aria-label={`${i + 1}. ${fullName(c)}`}
+            onClick={() => {
+              setSlot(i);
+              pick(c.uid);
+            }}
+          >
+            <CardSkillGlyph actionId={c.actionId} className="hud-glyph" color={CARD_ACTIONS[c.actionId].accent} />
+            <span className="hud-key">{i + 1}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={locked}
+            onClick={() => setSlot(i)}
+            title={locked ? opens : undefined}
+            aria-label={locked ? opens : `${tr('Empty slot', 'Ô trống')} ${i + 1}`}
+            className={`hud-slot hud-slot-empty ${slot === i ? 'hud-slot-aim' : ''}`}
+          >
+            {locked ? <Lock className="h-4 w-4 text-[#E8CF9E]" /> : <span className="hud-key">{i + 1}</span>}
+          </button>
+        )}
+        <span className={c && !locked ? '' : 'text-soft'}>
+          {locked ? `Lv.${i - 1}` : c ? loc(CARD_ACTIONS[c.actionId].name) : tr('Empty', 'Trống')}
+        </span>
+      </div>
+    );
+  };
+
+  const cardTile = (c: ComboCard) => (
     <button
+      key={c.uid}
       type="button"
-      draggable
-      onDragStart={(e) => e.dataTransfer.setData('text/plain', c.uid)}
-      onClick={onClick}
-      aria-pressed={selected}
-      title={`${loc(CARD_ACTIONS[c.actionId].name)}, ${loc(TIER_META[c.tier].name)} +${c.level}`}
-      aria-label={`${loc(CARD_ACTIONS[c.actionId].name)}, ${loc(TIER_META[c.tier].name)} +${c.level}`}
-      className={`hud-slot ${selected ? 'hud-slot-next' : ''}`}
+      {...drag(c.uid)}
+      className="tile"
+      aria-pressed={c.uid === cardUid}
+      title={fullName(c)}
+      onClick={() => pick(c.uid)}
     >
-      <CardSkillGlyph actionId={c.actionId} className="hud-glyph" color={CARD_ACTIONS[c.actionId].accent} />
-      <span className="absolute inset-x-1 bottom-0.5 h-1" style={{ background: TIER_META[c.tier].border }} />
-      {badge && <span className="hud-key">{badge}</span>}
-      {c.level > 1 && <span className="hud-count bottom-2">+{c.level}</span>}
+      <span className="panel-icon">
+        <CardSkillGlyph actionId={c.actionId} color={CARD_ACTIONS[c.actionId].accent} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block leading-tight font-bold">{loc(CARD_ACTIONS[c.actionId].name)}</span>
+        <span className="flex flex-wrap items-center gap-x-1.5 text-[13px]" style={{ color: TIER_INK[c.tier] }}>
+          {loc(TIER_META[c.tier].name)} +{c.level}
+          {slotOf(c.uid) >= 0 && <span className="tag-use">{tr('Slot', 'Ô')} {slotOf(c.uid) + 1}</span>}
+          {fusable.has(c.uid) && <span className="tag-fuse">{tr('Fuse', 'Ghép')}</span>}
+        </span>
+      </span>
     </button>
   );
 
@@ -183,10 +270,10 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
     const nextTier = getNextTier(c.tier);
     const copies = findMergeCandidates(save.cards, c).length;
     const milestone = getCardMilestoneBonus(c);
-    const usable = slot < unlocked;
+    const replaced = save.cards.find((x) => x.uid === preset[slot]);
     return (
       <>
-        <div className="flex items-start gap-3">
+        <div className="flex items-start gap-3 panel-detail-head">
           <span className="panel-icon h-16 w-16">
             <CardSkillGlyph actionId={c.actionId} className="h-11 w-11" color={meta.accent} />
           </span>
@@ -228,7 +315,10 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
               <button type="button" className="btn btn-square" disabled={inSlot === 0} onClick={() => move(inSlot, -1)} aria-label={tr('Move earlier', 'Dời lên trước')}>
                 <ArrowLeft className="h-4 w-4" />
               </button>
-              <button type="button" className="btn flex-1" onClick={() => writePreset((slots) => (slots[inSlot] = null))}>
+              <button type="button" className="btn flex-1" onClick={() => {
+                writePreset((slots) => (slots[inSlot] = null));
+                setSlot(inSlot);
+              }}>
                 {tr(`Take out of slot ${inSlot + 1}`, `Gỡ khỏi ô ${inSlot + 1}`)}
               </button>
               <button type="button" className="btn btn-square" disabled={inSlot >= unlocked - 1} onClick={() => move(inSlot, 1)} aria-label={tr('Move later', 'Dời ra sau')}>
@@ -236,8 +326,10 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
               </button>
             </>
           ) : (
-            <button type="button" className="btn btn-main flex-1" disabled={!usable} onClick={() => equip(c.uid, slot)}>
-              {tr(`Put in slot ${slot + 1}`, `Đặt vào ô ${slot + 1}`)}
+            <button type="button" className="btn btn-main flex-1" onClick={() => equip(c.uid, slot)}>
+              {replaced
+                ? tr(`Swap for ${CARD_ACTIONS[replaced.actionId].name} (slot ${slot + 1})`, `Thay ${loc(CARD_ACTIONS[replaced.actionId].name)} ở ô ${slot + 1}`)
+                : tr(`Put in slot ${slot + 1}`, `Đặt vào ô ${slot + 1}`)}
             </button>
           )}
         </div>
@@ -352,7 +444,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
               className="btn"
               onClick={() => {
                 setCardUid(owned[0].uid);
-                setElement('all');
+                setShow('all');
                 setTab('deck');
               }}
             >
@@ -395,142 +487,109 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
         { id: 'skills', label: tr('All skills', 'Tất cả kỹ năng') },
       ]}
       tab={tab}
-      onTab={setTab}
+      onTab={(next) => {
+        setTab(next);
+        setOpen(false);
+      }}
       notice={notice}
       onClose={onClose}
     >
       {tab === 'deck' && (
-        <div className="grid gap-x-8 gap-y-6 md:grid-cols-[1fr_320px]">
+        <div className="panel-split">
           <div className="min-w-0">
             <Section
-              title={tr('In use', 'Đang dùng')}
+              title={tr('Attack order', 'Thứ tự ra đòn')}
               aside={
-                <span className="flex gap-1">
-                  {([0, 1] as const).map((i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      className="btn btn-choice"
-                      aria-pressed={save.activePreset === i}
-                      onClick={() => {
-                        sfx.pickup();
-                        onUpdate({ ...save, activePreset: i });
-                        setSlot(0);
-                      }}
-                    >
-                      {tr(`Set ${i + 1}`, `Bộ ${i + 1}`)}
-                    </button>
-                  ))}
-                </span>
+                <Chips
+                  label={tr('Card set', 'Bộ thẻ')}
+                  value={save.activePreset === 0 ? 'a' : 'b'}
+                  options={[['a', tr('Set 1', 'Bộ 1')], ['b', tr('Set 2', 'Bộ 2')]]}
+                  onChange={(id) => {
+                    const i = id === 'a' ? 0 : 1;
+                    sfx.pickup();
+                    onUpdate({ ...save, activePreset: i });
+                    setSlot(Math.max(0, save.presets[i].slice(0, unlocked).indexOf(null)));
+                  }}
+                />
               }
             >
-              <div className="flex flex-wrap gap-1.5">
-                {preset.map((uid, i) => {
-                  const c = uid ? save.cards.find((x) => x.uid === uid) : undefined;
-                  const locked = i >= unlocked;
-                  return (
-                    <span
-                      key={i}
-                      onDragOver={(e) => {
-                        if (!locked) e.preventDefault();
-                      }}
-                      onDrop={(e) => {
-                        const dropped = e.dataTransfer.getData('text/plain');
-                        if (!locked && save.cards.some((x) => x.uid === dropped)) equip(dropped, i);
-                      }}
-                    >
-                      {c && !locked ? (
-                        cardButton(c, slot === i, () => {
-                          setSlot(i);
-                          setCardUid(c.uid);
-                        }, String(i + 1))
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={locked}
-                          onClick={() => setSlot(i)}
-                          title={locked ? tr(`Opens at level ${i - 1}`, `Mở ở cấp ${i - 1}`) : tr('Empty slot', 'Ô trống')}
-                          aria-label={locked ? tr(`Opens at level ${i - 1}`, `Mở ở cấp ${i - 1}`) : `${tr('Empty slot', 'Ô trống')} ${i + 1}`}
-                          className={`hud-slot hud-slot-empty ${slot === i ? 'hud-slot-aim' : ''}`}
-                        >
-                          {locked ? <span className="text-[11px] font-bold text-[#E8CF9E]">Lv.{i - 1}</span> : <span className="hud-key">{i + 1}</span>}
-                        </button>
-                      )}
-                    </span>
-                  );
-                })}
+              <div className="combo-row">{preset.map(comboCell)}</div>
+              <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <Chips
+                  label={tr('How cards play', 'Cách ra thẻ')}
+                  value={save.controlMode}
+                  options={MODES.map((mode) => [mode, modeText[mode][0]])}
+                  onChange={(controlMode) => {
+                    sfx.pickup();
+                    onUpdate({ ...save, controlMode });
+                  }}
+                />
+                <p className="text-soft text-sm">{modeText[save.controlMode][1]}</p>
               </div>
-              <div className="mt-4 flex flex-wrap gap-1">
-                {MODES.map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    className="btn btn-choice"
-                    aria-pressed={save.controlMode === mode}
-                    onClick={() => {
-                      sfx.pickup();
-                      onUpdate({ ...save, controlMode: mode });
-                    }}
-                  >
-                    {modeText[mode][0]}
-                  </button>
-                ))}
-              </div>
-              <p className="text-soft mt-1.5 text-sm">{modeText[save.controlMode][1]}</p>
             </Section>
 
-            <Section
-              title={tr('In your bag', 'Trong túi')}
-              aside={
-                <select
-                  value={element}
-                  onChange={(e) => setElement(e.target.value as typeof element)}
-                  aria-label={tr('Element', 'Hệ')}
-                  className="panel-input text-sm font-bold"
-                >
-                  <option value="all">{tr('Every element', 'Mọi hệ')}</option>
-                  {ELEMENTS.map((el) => (
-                    <option key={el} value={el}>
-                      {loc(ELEMENT_META[el].name)}
-                    </option>
-                  ))}
-                </select>
-              }
-            >
-              <div className="flex flex-wrap gap-1.5">
-                {cards.map((c) => (
-                  <span key={c.uid}>
-                    {cardButton(c, c.uid === cardUid, () => setCardUid(c.uid), slotOf(c.uid) >= 0 ? String(slotOf(c.uid) + 1) : undefined)}
-                  </span>
-                ))}
-              </div>
-              {cards.length === 0 && <p className="text-soft">{tr('No cards of this element.', 'Không có thẻ hệ này.')}</p>}
+            <Section title={tr(`Your cards (${save.cards.length})`, `Thẻ đang có (${save.cards.length})`)}>
+              <Chips
+                label={tr('Kind of card', 'Loại thẻ')}
+                value={filter}
+                options={[
+                  ['all', tr('All', 'Tất cả')],
+                  ...KINDS.map((k): [Kind, string] => [k, kindName[k]]),
+                  ...(fusable.size > 0 ? [['fuse', tr('Can fuse', 'Ghép được')] as ['fuse', string]] : []),
+                ]}
+                onChange={setShow}
+              />
+              <div className="tile-grid mt-3">{cards.map(cardTile)}</div>
+              {cards.length === 0 && <p className="text-soft">{tr('No cards of this kind yet.', 'Chưa có thẻ loại này.')}</p>}
             </Section>
           </div>
-          <div className="min-w-0">{card && renderCard(card)}</div>
+          {card && (
+            <Detail open={open} lang={lang} onClose={() => setOpen(false)}>
+              {renderCard(card)}
+            </Detail>
+          )}
         </div>
       )}
 
       {tab === 'skills' && (
-        <div className="grid gap-x-8 gap-y-6 md:grid-cols-[1fr_320px]">
-          <div className="grid content-start gap-x-2 sm:grid-cols-2">
-            {ACTIONS.map((id) => {
-              const owned = save.cards.some((c) => c.actionId === id);
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setSkillId(id)}
-                  aria-pressed={skillId === id}
-                  className="panel-pick"
-                >
-                  <CardSkillGlyph actionId={id} className={`h-7 w-7 shrink-0 ${owned ? '' : 'opacity-40 grayscale'}`} color={CARD_ACTIONS[id].accent} />
-                  <span className={owned ? 'font-bold' : 'text-soft'}>{loc(CARD_ACTIONS[id].name)}</span>
-                </button>
-              );
-            })}
+        <div className="panel-split">
+          <div className="min-w-0">
+            {KINDS.map((k) => (
+              <Section key={k} title={kindName[k]}>
+                <div className="tile-grid">
+                  {ACTIONS.filter((id) => kindOf(id) === k).map((id) => {
+                    const count = save.cards.filter((c) => c.actionId === id).length;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`tile ${count ? '' : 'tile-off'}`}
+                        aria-pressed={skillId === id}
+                        aria-label={loc(CARD_ACTIONS[id].name)}
+                        onClick={() => {
+                          setSkillId(id);
+                          setOpen(true);
+                        }}
+                      >
+                        <span className="panel-icon">
+                          <CardSkillGlyph actionId={id} color={CARD_ACTIONS[id].accent} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block leading-tight font-bold">{loc(CARD_ACTIONS[id].name)}</span>
+                          <span className="text-soft block text-[13px]">
+                            {count ? tr(`You own ${count}`, `Có ${count} thẻ`) : tr('Not owned', 'Chưa có')}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </Section>
+            ))}
           </div>
-          <div className="min-w-0">{renderSkill(skillId)}</div>
+          <Detail open={open} lang={lang} onClose={() => setOpen(false)}>
+            {renderSkill(skillId)}
+          </Detail>
         </div>
       )}
     </Panel>

@@ -10,7 +10,7 @@ import { HeroPortrait } from './HeroPortrait';
 import { HudIcon } from './HudIcons';
 import { PixelPortrait } from './PixelPortrait';
 
-export type HudModal = 'deck' | 'pets' | 'shop' | 'profile' | 'settings' | 'quests' | 'map';
+export type HudModal = 'bag' | 'deck' | 'pets' | 'shop' | 'profile' | 'settings' | 'quests' | 'map';
 
 interface HudOverlayProps {
   hud: LiveHudSnapshot;
@@ -439,7 +439,10 @@ export function HudOverlay({
           {t(lang, 'Day', 'Ngày')} {hud.dayCount}, {getWeatherLabel(hud.weather, lang).toLowerCase()}
           {!touch && `, ${getDayPhaseLabel(hud.dayPhaseLabel, lang).toLowerCase()}`}
         </p>
-        <div className="pointer-events-auto mt-1.5 flex gap-1">
+        <div className={`pointer-events-auto mt-1.5 flex flex-wrap justify-end gap-1 ${touch ? 'w-[156px]' : ''}`}>
+          <Slot label={t(lang, 'Bag', 'Túi đồ')} hotkey={key('I')} onClick={() => onOpenModal('bag')}>
+            <HudIcon name="bag" className="hud-glyph" />
+          </Slot>
           <Slot label={t(lang, 'Combo cards', 'Thẻ combo')} hotkey={key('C')} onClick={() => onOpenModal('deck')}>
             <PixelItemIcon kind="card_pack" className="hud-glyph" />
           </Slot>

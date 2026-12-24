@@ -100,6 +100,7 @@ export function HeroProfileModal({
     ['R', tr('Drink a potion', 'Uống bình máu')],
     ['Tab', tr('Next pet', 'Đổi thú cưng')],
     ['M', tr('Map', 'Bản đồ')],
+    ['I', tr('Bag', 'Túi đồ')],
     ['C', tr('Skill cards', 'Thẻ kỹ năng')],
     ['P', tr('Pets', 'Thú cưng')],
     ['B', tr('Village', 'Làng')],

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { BagModal } from './components/BagModal';
 import { ComboDeckModal } from './components/ComboDeckModal';
 import { HeroProfileModal } from './components/HeroProfileModal';
 import { HudOverlay } from './components/HudOverlay';
@@ -22,7 +23,7 @@ import {
 } from './game/storage';
 import { LanguageCode, LiveHudSnapshot, PlayerSave } from './game/types';
 
-type ActiveModal = null | 'deck' | 'pets' | 'shop' | 'forge' | 'kitchen' | 'home' | 'profile' | 'settings' | 'quests' | 'map';
+type ActiveModal = null | 'bag' | 'deck' | 'pets' | 'shop' | 'forge' | 'kitchen' | 'home' | 'profile' | 'settings' | 'quests' | 'map';
 
 export default function App() {
   const [screen, setScreen] = useState<'title' | 'playing'>('title');
@@ -178,6 +179,18 @@ export default function App() {
             engineRef.current?.teleportZone(zone);
             setActiveModal(null);
           }}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal === 'bag' && hud && (
+        <BagModal
+          save={save}
+          hp={hud.hp}
+          maxHp={hud.maxHp}
+          onUpdate={handleSaveUpdate}
+          onUsePotion={() => engineRef.current?.triggerPotion()}
+          onOpen={setActiveModal}
           onClose={() => setActiveModal(null)}
         />
       )}

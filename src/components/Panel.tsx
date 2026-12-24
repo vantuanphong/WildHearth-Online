@@ -73,6 +73,36 @@ export function Panel<T extends string>({
   );
 }
 
+/** What is picked in a list. Beside the list on a wide screen; on a phone it slides over it when `open`. */
+export function Detail({ open, lang, onClose, children }: { open: boolean; lang: LanguageCode; onClose: () => void; children: ReactNode }) {
+  return (
+    <>
+      {open && <div className="panel-shade" onClick={onClose} />}
+      <aside className={`panel-detail ${open ? 'is-open' : ''}`}>
+        <button type="button" className="btn btn-square panel-detail-close" onClick={onClose} aria-label={t(lang, 'Back to the list', 'Về danh sách')}>
+          <X className="h-4 w-4" />
+        </button>
+        {children}
+      </aside>
+    </>
+  );
+}
+
+/** A row of buttons of which one is on. */
+export function Chips<T extends string>({ label, value, options, onChange }: {
+  label: string; value: T; options: Array<[T, string]>; onChange: (value: T) => void;
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-1">
+      {options.map(([id, text]) => (
+        <button key={id} type="button" className="btn btn-choice" aria-pressed={value === id} onClick={() => onChange(id)}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** A short message at the bottom of a panel. */
 export function useNotice(): [string | null, (message: string) => void] {
   const [notice, setNotice] = useState<string | null>(null);
