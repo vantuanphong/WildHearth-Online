@@ -45,8 +45,17 @@ export function hasSavedGame(): boolean {
 export function loadSave(): PlayerSave {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createFreshSave();
-    const parsed = JSON.parse(raw) as Partial<PlayerSave>;
+    return (raw && parseSave(raw)) || createFreshSave();
+  } catch {
+    return createFreshSave();
+  }
+}
+
+/** Reads a stored save and mends what is missing or out of range. Null when it is not a save at all. */
+export function parseSave(raw: string): PlayerSave | null {
+  try {
+    const parsed = JSON.parse(raw) as Partial<PlayerSave> | null;
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.cards) || !Array.isArray(parsed.pets)) return null;
     const base = createFreshSave();
     if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) {
       return base;
@@ -213,7 +222,7 @@ export function loadSave(): PlayerSave {
       pets,
     };
   } catch {
-    return createFreshSave();
+    return null;
   }
 }
 

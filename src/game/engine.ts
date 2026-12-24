@@ -608,6 +608,7 @@ export class WildHearthEngine {
   }
 
   public setJoystick(x: number, y: number) {
+    if (x || y) this.pointerAim = false;
     this.joyX = x;
     this.joyY = y;
   }

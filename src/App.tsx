@@ -8,6 +8,7 @@ import { TitleScreen } from './components/TitleScreen';
 import { TOWN_TAB, TownModal } from './components/TownModal';
 import { TvModal } from './components/TvModal';
 import { WorldMapModal } from './components/WorldMapModal';
+import { useGamepad } from './components/useGamepad';
 import { sfx } from './game/audio';
 import { WildHearthEngine } from './game/engine';
 import { prepareGround } from './game/groundCover';
@@ -17,10 +18,12 @@ import {
   loadAudioPrefs,
   loadSave,
   loadScreenShake,
+  parseSave,
   resetSave,
   saveAudioPrefs,
   saveLanguage,
   saveScreenShake,
+  writeSave,
 } from './game/storage';
 import { LanguageCode, LiveHudSnapshot, PlayerSave } from './game/types';
 
@@ -47,6 +50,7 @@ export default function App() {
   const engineRef = useRef<WildHearthEngine | null>(null);
 
   useEffect(prepareGround, []);
+  useGamepad(engineRef, screen === 'title' || activeModal !== null);
 
   useEffect(() => {
     if (screen !== 'playing' || !canvasRef.current) return;
@@ -107,8 +111,8 @@ export default function App() {
     setScreen('playing');
   };
 
-  const handleReset = () => {
-    const fresh = resetSave();
+  const handleReset = () => startFrom(resetSave());
+  const startFrom = (fresh: PlayerSave) => {
     setSave(fresh);
     setHasSave(true);
     setActiveModal(null);
@@ -117,6 +121,15 @@ export default function App() {
     } else {
       setScreen('playing');
     }
+  };
+
+  /** Swaps the whole game for one from a file. False when the file is no save. */
+  const handleImport = (text: string): boolean => {
+    const read = parseSave(text);
+    if (!read) return false;
+    writeSave(read);
+    startFrom(read);
+    return true;
   };
 
   const handleScreenShake = (enabled: boolean) => {
@@ -256,6 +269,7 @@ export default function App() {
           onToggleLanguage={handleToggleLanguage}
           onZoom={(delta) => engineRef.current?.adjustZoom(delta)}
           onReset={handleReset}
+          onImport={handleImport}
           onClose={() => setActiveModal(null)}
         />
       )}

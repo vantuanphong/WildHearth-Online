@@ -1,4 +1,4 @@
-import { ReactNode, useState } from 'react';
+import { ReactNode, useRef, useState } from 'react';
 import { sfx } from '../game/audio';
 import { localize } from '../game/content';
 import { FISH_META, HERO_TINTS, MONSTER_META, WEAPON_META, getUnlockedSlots, getWeaponDamageBonus } from '../game/data';
@@ -7,7 +7,7 @@ import { getWeaponLabel, t } from '../game/i18n';
 import { AudioPrefs } from '../game/storage';
 import { PlayerSave } from '../game/types';
 import { HeroPortrait } from './HeroPortrait';
-import { Panel, Section } from './Panel';
+import { Panel, Section, useNotice } from './Panel';
 
 type ProfileTab = 'profile' | 'settings' | 'controls';
 
@@ -22,6 +22,8 @@ interface HeroProfileModalProps {
   onToggleLanguage: () => void;
   onZoom: (delta: number) => number | undefined;
   onReset: () => void;
+  /** Takes the text of a save file; false when it is not one. */
+  onImport: (text: string) => boolean;
   onClose: () => void;
 }
 
@@ -37,13 +39,25 @@ function Line({ label, children }: { label: ReactNode; children: ReactNode }) {
 }
 
 export function HeroProfileModal({
-  save, audioPrefs, initialTab = 'profile', onUpdate, onAudioChange, screenShake, onScreenShakeChange, onToggleLanguage, onZoom, onReset, onClose,
+  save, audioPrefs, initialTab = 'profile', onUpdate, onAudioChange, screenShake, onScreenShakeChange, onToggleLanguage, onZoom, onReset, onImport, onClose,
 }: HeroProfileModalProps) {
   const lang = save.language ?? 'en';
   const tr = (en: string, vi: string) => t(lang, en, vi);
   const [tab, setTab] = useState<ProfileTab>(initialTab);
   const [zoom, setZoom] = useState(() => onZoom(0) ?? DEFAULT_ZOOM);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [found, setFound] = useState<string | null>(null);
+  const [notice, flash] = useNotice();
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const exportSave = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(save)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `wildhearth-day${save.dayCount}-lv${save.level}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    flash(tr('Save file downloaded', 'Đã tải bản lưu về máy'));
+  };
 
   const pet = save.pets.find((p) => p.uid === save.activePetUid);
   const weaponLevel = save.weaponLevels?.[save.weapon] ?? 1;
@@ -88,6 +102,20 @@ export function HeroProfileModal({
     </Line>
   );
 
+  const pad: Array<[string, string]> = [
+    ['A', tr('Talk, farm, pick', 'Nói chuyện, làm vườn, chọn')],
+    ['X', tr('Attack, hold for a combo', 'Đánh, giữ để ra combo')],
+    ['B', tr('Dash, or go back', 'Lướt né, hoặc quay lại')],
+    ['Y', tr('Throw an orb', 'Ném cầu bắt thú')],
+    ['LT', tr('Block', 'Đỡ')],
+    ['RT', tr('Drink a potion', 'Uống bình máu')],
+    ['LB', tr('Next weapon, tab to the left', 'Đổi vũ khí, sang mục bên trái')],
+    ['RB', tr('Next pet, tab to the right', 'Đổi thú cưng, sang mục bên phải')],
+    ['D-pad', tr('Cards 1 to 4', 'Thẻ 1 tới 4')],
+    ['Start', tr('Bag', 'Túi đồ')],
+    ['Back', tr('Map', 'Bản đồ')],
+    ['L3 / R3', tr('Next orb / Pets', 'Đổi cầu / Thú cưng')],
+  ];
   const keys: Array<[string, string]> = [
     ['W A S D', tr('Move', 'Di chuyển')],
     [tr('Left mouse', 'Chuột trái'), tr('Attack, hold for a combo', 'Đánh, giữ để ra combo')],
@@ -96,7 +124,8 @@ export function HeroProfileModal({
     ['1 - 0', tr('Use a card', 'Dùng thẻ')],
     ['Q', tr('Next weapon', 'Đổi vũ khí')],
     ['E', tr('Talk, farm, fish', 'Nói chuyện, làm vườn, câu cá')],
-    ['F', tr('Throw a Heart Orb', 'Ném Cầu Tim')],
+    ['F', tr('Throw an orb', 'Ném cầu bắt thú')],
+    ['G', tr('Next kind of orb', 'Đổi loại cầu')],
     ['R', tr('Drink a potion', 'Uống bình máu')],
     ['Tab', tr('Next pet', 'Đổi thú cưng')],
     ['M', tr('Map', 'Bản đồ')],
@@ -118,6 +147,7 @@ export function HeroProfileModal({
       tab={tab}
       onTab={setTab}
       narrow
+      notice={notice}
       onClose={onClose}
     >
       {tab === 'profile' && (
@@ -257,6 +287,42 @@ export function HeroProfileModal({
           </Line>
           {volume(tr('Music', 'Nhạc'), 'bgmVolume')}
           {volume(tr('Effects', 'Hiệu ứng'), 'sfxVolume')}
+          <h3 className="font-display mt-6 text-2xl leading-none">{tr('Save file', 'Bản lưu')}</h3>
+          <p className="text-soft mt-1 mb-2 text-sm">
+            {tr('The game saves itself in this browser. Keep a file too, in case the browser is cleared or you change computers.', 'Game tự lưu trong trình duyệt này. Nên giữ thêm một file, phòng khi xóa dữ liệu trình duyệt hoặc đổi máy.')}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {found ? (
+              <>
+                <span className="w-full font-bold">{tr('Replace the game you are playing with the one in the file?', 'Thay game đang chơi bằng bản trong file?')}</span>
+                <button type="button" className="btn btn-danger" onClick={() => {
+                  if (!onImport(found)) flash(tr('That file is not a WildHearth save', 'File này không phải bản lưu của game'));
+                  setFound(null);
+                }}>
+                  {tr('Replace', 'Thay luôn')}
+                </button>
+                <button type="button" className="btn" onClick={() => setFound(null)}>{tr('Never mind', 'Thôi')}</button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="btn" onClick={exportSave}>{tr('Download', 'Tải về máy')}</button>
+                <button type="button" className="btn" onClick={() => fileRef.current?.click()}>{tr('Open a file', 'Mở file đã lưu')}</button>
+              </>
+            )}
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              aria-label={tr('Save file', 'Bản lưu')}
+              onChange={async (e) => {
+                const input = e.target;
+                const text = await input.files?.[0]?.text();
+                input.value = '';
+                if (text) setFound(text);
+              }}
+            />
+          </div>
           <div className="mt-6 flex flex-wrap items-center gap-2">
             {confirmReset ? (
               <>
@@ -285,6 +351,7 @@ export function HeroProfileModal({
       )}
 
       {tab === 'controls' && (
+        <>
         <div className="grid gap-x-10 sm:grid-cols-2">
           {keys.map(([key, action]) => (
             <Line key={key} label={action}>
@@ -292,6 +359,15 @@ export function HeroProfileModal({
             </Line>
           ))}
         </div>
+        <h3 className="font-display mt-6 mb-1 text-2xl leading-none">{tr('Controller', 'Tay cầm')}</h3>
+        <div className="grid gap-x-10 sm:grid-cols-2">
+          {pad.map(([key, action]) => (
+            <Line key={key} label={action}>
+              <kbd className="hud-kbd">{key}</kbd>
+            </Line>
+          ))}
+        </div>
+        </>
       )}
     </Panel>
   );

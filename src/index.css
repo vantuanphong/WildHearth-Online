@@ -555,6 +555,7 @@ h2, h3, h4 { font-weight: 400; }
   .btn-square { width: 44px; }
 }
 
+[data-pad] :where(button, input, select):focus,
 :where(button, input, select):focus-visible {
   outline: 3px solid #2F6FB0;
   outline-offset: 1px;
