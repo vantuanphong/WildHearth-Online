@@ -1,12 +1,15 @@
 import { FISH_META, generateCard, getUnlockedSlots } from './data';
 import { listFishOf } from './fish';
 import { CLOUD_GATES, getFlying } from './flight';
+import { CHALK, getBell } from './bell';
+import { getBreath } from './breath';
+import { getTutorialStep } from './tutorial';
 import { ISLAND } from './north';
 import { FishId, LanguageCode, PlayerSave, WaterSkill } from './types';
 import { LAKE } from './village';
 
 /** Skills nobody sells. A teacher sets four tasks; after the last one the skill is there for good and grows with use. */
-export const WATER_SKILLS: WaterSkill[] = ['swim', 'surf', 'fly'];
+export const WATER_SKILLS: WaterSkill[] = ['swim', 'surf', 'fly', 'bell', 'breath'];
 /** Step 0 is before the first word, 1 to 4 are the tasks, 5 is after the test. */
 export const LEARNED = 5;
 export const MAX_WATER_LEVEL = 10;
@@ -45,12 +48,14 @@ export const getSwimming = (level: number) => ({
 /** What a level of running on water is worth. */
 export const getSurfing = (level: number) => ({ drain: level >= MAX_WATER_LEVEL ? 0 : level ? 15 - level * 1.25 : 12, rides: level >= MAX_WATER_LEVEL });
 
-export const SKILL_NAMES: Record<WaterSkill, [string, string]> = { swim: ['Swimming', 'Bơi Lội'], surf: ['Wave Running', 'Lướt Sóng'], fly: ['Sword Flight', 'Ngự Kiếm Phi Hành'] };
+export const SKILL_NAMES: Record<WaterSkill, [string, string]> = { swim: ['Swimming', 'Bơi Lội'], surf: ['Wave Running', 'Lướt Sóng'], fly: ['Sword Flight', 'Ngự Kiếm Phi Hành'], bell: ['Falling Bell', 'Chuông Rơi'], breath: ['Still Breath', 'Tĩnh Tức'] };
 
 export const WHERE_TAUGHT: Record<WaterSkill, [string, string]> = {
   swim: ['Finn at the lake teaches this. It cannot be bought.', 'Finn ở Xóm Hồ dạy. Không mua được.'],
   surf: ['Someone behind Silver Falls teaches this. It cannot be bought.', 'Người sống sau Thác Bạc dạy. Không mua được.'],
   fly: ['An old man on the summit teaches this. It cannot be bought.', 'Ông lão sống trên đỉnh núi dạy. Không mua được.'],
+  bell: ['Nora at the gate teaches this from level 3. It cannot be bought.', 'Nora gác cổng Xóm Hồ dạy, từ cấp 3. Không mua được.'],
+  breath: ['Maple by the lake teaches this from level 2. It cannot be bought.', 'Bà Maple ở Xóm Hồ dạy, từ cấp 2. Không mua được.'],
 };
 
 export function getSkillEffect(skill: WaterSkill, level: number): [string, string] {
@@ -64,6 +69,20 @@ export function getSkillEffect(skill: WaterSkill, level: number): [string, strin
     const { speed, drain } = getFlying(level);
     const pace = Math.round((speed / getFlying(1).speed - 1) * 100);
     return [`Fly over trees, water and cliffs, ${drain.toFixed(1)} stamina a second.${pace ? ` ${pace}% faster.` : ''} Your hands are busy up there: no fighting.`, `Bay qua cây, qua nước, qua vách đá, mỗi giây tốn ${drain.toFixed(1)} thể lực.${pace ? ` Nhanh hơn ${pace}%.` : ''} Đang bay thì không đánh được.`];
+  }
+  if (skill === 'bell') {
+    const { reach, stun } = getBell(level);
+    return [
+      `Drop out of a jump or a flight and strike the ground. Monsters within ${reach} steps are hurt and stunned for ${stun.toFixed(1)} seconds. Breaks cracked ground.`,
+      `Đang nhảy hay đang bay thì lao xuống dậm đất. Quái trong vòng ${reach} bước bị đau và choáng ${stun.toFixed(1)} giây. Dậm vỡ được đất nứt.`,
+    ];
+  }
+  if (skill === 'breath') {
+    const { regen, spare } = getBreath(level);
+    return [
+      `Sit down: stamina comes back faster by ${regen} a second, then up to ${spare} spare breath gathers. Calm animals come closer and can be tied up unhurt. Those already after you still come.`,
+      `Ngồi xuống thở: thể lực hồi nhanh thêm ${regen} mỗi giây, rồi tích tối đa ${spare} hơi dự trữ. Thú đang yên sẽ lại gần, trói được mà không cần đánh. Con nào đang đuổi bạn thì vẫn đuổi.`,
+    ];
   }
   const { drain, rides } = getSurfing(level);
   return rides
@@ -81,7 +100,13 @@ const listLakeFish = (save: PlayerSave): FishId[] =>
 const countLakeFish = (save: PlayerSave): number => Math.min(FISH_ASKED, listLakeFish(save).reduce((n, id) => n + save.fishCaught[id], 0));
 
 /** Who teaches what. */
-export const TEACHERS: Record<string, WaterSkill> = { finn: 'swim', kelda: 'surf', sage: 'fly' };
+export const TEACHERS: Record<string, WaterSkill> = { finn: 'swim', kelda: 'surf', sage: 'fly', nora: 'bell', maple: 'breath' };
+/** These two have other work: they only bring it up when the hero is ready for it, or has done what they asked. */
+const FROM_LEVEL: Partial<Record<WaterSkill, number>> = { bell: 3, breath: 2 };
+export const hasOtherWork = (skill: WaterSkill): boolean => FROM_LEVEL[skill] !== undefined;
+/** From here on the move can be tried out, though it is not learned yet. */
+export const PUPIL = 2;
+export const KICKS = 3;
 
 /** For the blade the old master works on. */
 export const BLADE_ORES = { iron: 4, crystal: 2 };
@@ -92,6 +117,8 @@ export function isLessonDue(save: PlayerSave, npcId: string): boolean {
   const skill = TEACHERS[npcId];
   if (!skill) return false;
   const step = getLessonStep(save, skill);
+  const from = FROM_LEVEL[skill];
+  if (from !== undefined) return step === 4 || (step === 0 && save.level >= from && !getTutorialStep(save.tutorial));
   if (skill === 'surf') return step < 2;
   if (skill === 'fly') return step === 0 || (step === 1 && hasBladeOres(save)) || step === 4;
   return step === 0 || (step === 1 && countLakeFish(save) >= FISH_ASKED) || (step === 4 && Boolean(save.baitBox));
@@ -127,6 +154,21 @@ export function getTalk(save: PlayerSave, skill: WaterSkill): LessonTalk {
     if (step === 4) return { says: ['Ha! You flew like a goose, but you flew. The blade comes when you call it now.', 'Ha! Bay như con ngỗng, nhưng mà bay được. Từ giờ gọi là kiếm tới.'], action: ['Take the card', 'Nhận thẻ'], ready: true };
     return { says: ['Go and look at the world from above. Come back for tea.', 'Đi ngắm thế gian từ trên cao đi. Rảnh thì về uống trà.'] };
   }
+  if (skill === 'bell') {
+    if (step === 0) return { says: ['I guard this gate alone, so I hit the ground, not one monster at a time. They all sit down. Want to learn?', 'Tôi gác cổng có một mình, nên tôi không đánh từng con. Tôi dậm một phát cho tụi nó ngồi hết. Muốn học không?'], action: ['Learn', 'Học chứ'], ready: true };
+    if (step === 1) return { says: ['You need height first. Jump, then kick off the air. Three times.', 'Phải có độ cao đã. Nhảy lên rồi đạp thêm một nhịp trên không. Ba lần cho tôi xem.'] };
+    if (step === 2) return { says: ['I drew three chalk rings on the lane, either side of the gate. Jump over each and drop.', 'Tôi vẽ ba vòng phấn trên đường đất, hai bên cổng. Nhảy lên ngay trên vòng rồi lao xuống.'] };
+    if (step === 3) return { says: ['Now something real. Out in the woods the ground is cracked in places. Break one open.', 'Giờ thử thiệt. Ngoài rừng có chỗ đất nứt. Dậm vỡ một chỗ đi.'] };
+    if (step === 4) return { says: ['I heard that from here. The chickens did too.', 'Đứng đây còn nghe. Gà trong xóm cũng nghe.'], action: ['Thank you', 'Cảm ơn Nora'], ready: true };
+    return { says: ['Do not do it on a roof. Otto will come to me about it.', 'Đừng dậm trên mái nhà nha. Otto lại qua mắng vốn tôi.'] };
+  }
+  if (skill === 'breath') {
+    if (step === 0) return { says: ['Always running, you young ones. Sit with me a moment. There is something to learn in it.', 'Tụi trẻ các cháu chạy suốt. Ngồi xuống đây với bà một chút. Ngồi cũng phải học đó.'], action: ['Sit with Maple', 'Ngồi với bà'], ready: true };
+    if (step === 1) return { says: ['Here, beside me. In, and out when the ring closes.', 'Ngồi cạnh bà đây. Hít vào, vòng khép lại thì thở ra.'] };
+    if (step === 2 || step === 3) return { says: ['Now sit out in the woods, away from the noise. If you are truly still, something will come and look at you.', 'Giờ ra rừng, tìm chỗ vắng mà ngồi. Cháu ngồi yên thật thì sẽ có con vật lại gần xem.'] };
+    if (step === 4) return { says: ['It came right up to you? Then you have it, child.', 'Nó lại sát bên cháu luôn hả? Vậy là cháu biết ngồi rồi đó.'], action: ['Thank you', 'Con cảm ơn bà'], ready: true };
+    return { says: ['Tired? Sit. The world waits.', 'Mệt thì ngồi xuống. Trời đất chờ được mà.'] };
+  }
   if (step < 2) return { says: ['You came through the water to get here. Most turn back. Do you want to walk on it as well?', 'Bạn dám đi xuyên màn nước vào đây. Người ta toàn quay về. Có muốn đi luôn trên mặt nước không?'], action: ['Learn to run on water', 'Xin học Lướt Sóng'], ready: true };
   if (step === 2) return { says: ['First, stand. Go under the edge of the falls and let it push you. Lean back against it.', 'Trước hết là đứng. Ra mép thác cho nước dội vào người. Nước đẩy bên nào thì nghiêng ngược lại bên đó.'] };
   if (step === 3) return { says: ['Now step. There are stones in the pool. Jump when the ring closes. Stop to think and you sink.', 'Giờ thì bước. Trong vực có mấy tảng đá. Vòng khép lại là nhảy. Đứng nghĩ là chìm.'] };
@@ -139,6 +181,7 @@ export function answerTeacher(save: PlayerSave, skill: WaterSkill): PlayerSave {
   const step = getLessonStep(save, skill);
   if (!getTalk(save, skill).ready) return save;
   if (skill === 'surf') return setStep(save, 'surf', 2);
+  if (skill === 'bell' || skill === 'breath') return setStep(save, skill, step + 1);
   if (skill === 'fly') {
     const next = setStep(save, 'fly', step + 1);
     if (step === 1) return { ...next, ores: { ...save.ores!, iron: save.ores!.iron - BLADE_ORES.iron, crystal: save.ores!.crystal - BLADE_ORES.crystal } };
@@ -174,7 +217,7 @@ function giveFlightCard(save: PlayerSave): PlayerSave {
 export const setStep = (save: PlayerSave, skill: WaterSkill, step: number): PlayerSave => ({ ...save, lessons: { ...save.lessons, [skill]: step } });
 
 /** What to do next, for the list on the left of the screen. */
-export function getLessonLines(save: PlayerSave, lang: LanguageCode, floats: number, gates = 0): string[] {
+export function getLessonLines(save: PlayerSave, lang: LanguageCode, floats: number, gates = 0, tries = 0): string[] {
   const vi = lang === 'vi';
   const out: string[] = [];
   const swim = getLessonStep(save, 'swim');
@@ -196,6 +239,15 @@ export function getLessonLines(save: PlayerSave, lang: LanguageCode, floats: num
   } else if (fly === 2) out.push(vi ? 'Đứng vững trên kiếm của Hạc' : 'Keep your feet on the sword');
   else if (fly === 3) out.push(vi ? `Bay qua vòng mây ${gates}/${CLOUD_GATES.length}` : `Fly through the clouds ${gates}/${CLOUD_GATES.length}`);
   else if (fly === 4) out.push(vi ? 'Về gặp Hạc nhận thẻ' : 'Go back to Hạc');
+  const bell = getLessonStep(save, 'bell');
+  if (bell === 1) out.push(vi ? `Nhảy rồi đạp thêm nhịp trên không ${tries}/${KICKS}` : `Jump, then again in the air ${tries}/${KICKS}`);
+  else if (bell === 2) out.push(vi ? `Dậm trúng vòng phấn gần cổng Nora ${tries}/${CHALK.length}` : `Land the bell on the chalk rings ${tries}/${CHALK.length}`);
+  else if (bell === 3) out.push(vi ? 'Dậm vỡ một chỗ đất nứt ngoài rừng' : 'Break cracked ground in the woods');
+  else if (bell === 4) out.push(vi ? 'Về gặp Nora ở cổng' : 'Go back to Nora at the gate');
+  const breath = getLessonStep(save, 'breath');
+  if (breath === 1) out.push(vi ? 'Ngồi thở cạnh bà Maple' : 'Sit and breathe beside Maple');
+  else if (breath === 2 || breath === 3) out.push(vi ? 'Ngồi yên ngoài rừng, chờ thú lại gần' : 'Sit still in the woods until an animal comes');
+  else if (breath === 4) out.push(vi ? 'Về kể cho bà Maple' : 'Go and tell Maple');
   return out;
 }
 

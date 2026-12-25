@@ -130,6 +130,7 @@ h2, h3, h4 { font-weight: 400; }
   color: #4A2C12;
 }
 .hud-key { top: 2px; left: 3px; }
+.hud-slot-off .item-art { filter: grayscale(0.8) brightness(0.72); }
 .hud-slot-empty .hud-key { color: #D9BE8C; }
 .hud-count {
   right: 3px;

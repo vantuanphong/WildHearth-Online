@@ -201,6 +201,7 @@ export default function App() {
           onManualCard={(slot) => engineRef.current?.triggerManualCard(slot)}
           onDash={() => engineRef.current?.triggerDash()}
           onJump={() => engineRef.current?.triggerJump()}
+          onArt={() => engineRef.current?.triggerArt()}
           onBlockStart={() => engineRef.current?.setBlockingState(true)}
           onBlockEnd={() => engineRef.current?.setBlockingState(false)}
           onTame={() => engineRef.current?.triggerTame()}
@@ -280,7 +281,7 @@ export default function App() {
           save={save}
           teacher={host}
           onUpdate={handleSaveUpdate}
-          onShop={() => setActiveModal('shop')}
+          onService={setActiveModal}
           onClose={() => setActiveModal(null)}
         />
       )}

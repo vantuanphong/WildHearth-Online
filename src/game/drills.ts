@@ -1,5 +1,5 @@
 /** The short exercises of the lessons: two are pressed in time, the others are a matter of balance. */
-export type DrillKind = 'breath' | 'hop' | 'balance' | 'sword';
+export type DrillKind = 'breath' | 'hop' | 'balance' | 'sword' | 'calm';
 /** The ones where the hero must not tip over. */
 export const isBalance = (kind: DrillKind): kind is 'balance' | 'sword' => kind === 'balance' || kind === 'sword';
 
@@ -15,7 +15,7 @@ export interface Drill {
   flash: { good: boolean; life: number } | null;
 }
 
-const NEED = { breath: 6, hop: 6 };
+const NEED = { breath: 6, hop: 6, calm: 5 };
 const MISSES = 3;
 /** Either side of the beat, as part of the way there. */
 const WINDOW = 0.17;

@@ -16,11 +16,13 @@ CLOAK, TUNIC, SKIN, HAIR = 40, 80, 120, 160
 HAIR_BOX = {
     'hero': (16, 7, 42, 32), 'heroWalk': (24, 8, 56, 32), 'heroAttack': (34, 0, 72, 25), 'heroFall': (44, 0, 78, 26),
     'heroFly': (22, 0, 78, 25), 'heroLand': (47, 0, 80, 24), 'heroTuck': (40, 0, 72, 25), 'heroUp': (46, 0, 80, 25),
+    'heroSit': (38, 0, 68, 24), 'heroStomp': (35, 0, 76, 33),
 }
-HOODED = ('hero', 'heroWalk')
+HOODED = ('hero', 'heroWalk', 'heroSit')
 LEGS = {
     'hero': [(9, 62, 36, 84), (0, 76, 44, 84)], 'heroWalk': [(14, 60, 62, 84)], 'heroAttack': [(12, 60, 86, 88)], 'heroFall': [(22, 62, 70, 85)],
     'heroFly': [(34, 55, 70, 62), (20, 66, 80, 100)], 'heroLand': [(30, 52, 84, 76)], 'heroTuck': [(26, 40, 76, 67)], 'heroUp': [(14, 52, 82, 81)],
+    'heroSit': [(34, 57, 82, 78)], 'heroStomp': [(24, 77, 82, 110)],
 }
 
 
@@ -42,10 +44,13 @@ def part(px, x, y, name):
     red = (h >= 318 or h < 8.5) and s > 0.5 and v > 0.2 or h >= 318 and s > 0.4 and v > 0.13
     if name == 'heroFly' and red and inside(x, y, (37, 25, 60, 31)):
         return HAIR
+    # Shaded fingers of the raised fists
+    if name == 'heroStomp' and y < 28 and not inside(x, y, HAIR_BOX[name]):
+        return SKIN if red else 0
     if name == 'heroFly' and x < 42 and y < 74 and h >= 318 and red:
         return CLOAK
     if any(inside(x, y, box) for box in LEGS[name]):
-        return CLOAK if 318 <= h < 346 and name not in ('heroTuck', 'heroFly', 'heroLand') else 0
+        return CLOAK if 318 <= h < 346 and name not in ('heroTuck', 'heroFly', 'heroLand', 'heroSit', 'heroStomp') else 0
     if name in HOODED:
         if red or h < 14 and v > 0.2 and not inside(x, y, HAIR_BOX[name]) and y < 32:
             return CLOAK
@@ -87,7 +92,7 @@ def main():
         masks.append((im, grid))
     if '--sheet' in sys.argv:
         colors = {0: None, CLOAK: (255, 0, 0), TUNIC: (0, 120, 255), SKIN: (255, 220, 0), HAIR: (0, 220, 60)}
-        sheet = Image.new('RGB', (1640, 1000), (70, 70, 70))
+        sheet = Image.new('RGB', (1640, 1450), (70, 70, 70))
         for i, (im, grid) in enumerate(masks):
             k = 4
             big = im.resize((im.width * k, im.height * k), 0)

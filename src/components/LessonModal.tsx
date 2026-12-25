@@ -8,8 +8,8 @@ import { Keeper } from './Counter';
 import { Panel } from './Panel';
 
 /** A word with one of the teachers: what they want next, and handing it over. */
-export function LessonModal({ save, teacher, onUpdate, onShop, onClose }: {
-  save: PlayerSave; teacher: string; onUpdate: (next: PlayerSave) => void; onShop: () => void; onClose: () => void;
+export function LessonModal({ save, teacher, onUpdate, onService, onClose }: {
+  save: PlayerSave; teacher: string; onUpdate: (next: PlayerSave) => void; onService: (id: 'shop' | 'quests' | 'map') => void; onClose: () => void;
 }) {
   const lang = save.language ?? 'en';
   const tr = (en: string, vi: string) => t(lang, en, vi);
@@ -19,6 +19,7 @@ export function LessonModal({ save, teacher, onUpdate, onShop, onClose }: {
   const skill = TEACHERS[teacher];
   const talk = getTalk(save, skill);
   const learned = knows(save, skill);
+  const touch = window.matchMedia('(pointer: coarse)').matches;
   const name = tr(...SKILL_NAMES[skill]);
 
   const answer = () => {
@@ -36,6 +37,8 @@ export function LessonModal({ save, teacher, onUpdate, onShop, onClose }: {
           <b>{tr(`You learned ${name}`, `Bạn đã học được ${name}`)}</b>
           <p>{tr(...getSkillEffect(skill, 1))}</p>
           {skill === 'fly' && <p>{tr('It is a card. Open your cards (C) if it is not on the bar yet.', 'Kỹ năng này là một thẻ. Nếu chưa thấy trên thanh thì mở bảng Thẻ (C) để đặt vào.')}</p>}
+          {skill === 'bell' && <p>{touch ? tr('Jump, then tap the bell button.', 'Nhảy lên rồi bấm nút hình chuông.') : tr('Jump, then press X in the air.', 'Nhảy lên rồi bấm X khi đang ở trên không.')}</p>}
+          {skill === 'breath' && <p>{touch ? tr('Stand still and tap the button with the sitting figure.', 'Đứng yên rồi bấm nút hình người ngồi.') : tr('Press X while standing on the ground.', 'Đứng dưới đất rồi bấm X.')}</p>}
           <p className="text-soft">{tr('It grows as you use it.', 'Dùng nhiều thì lên cấp.')}</p>
         </div>
       )}
@@ -49,7 +52,9 @@ export function LessonModal({ save, teacher, onUpdate, onShop, onClose }: {
         {!talk.action && !learned && began !== getLessonStep(save, skill) && (
           <button type="button" className="btn btn-main" onClick={onClose}>{tr('On my way', 'Đi liền')}</button>
         )}
-        {npc.service === 'shop' && <button type="button" className="btn" onClick={onShop}>{tr('See the shop', 'Xem quầy hàng')}</button>}
+        {npc.service === 'shop' && <button type="button" className="btn" onClick={() => onService('shop')}>{tr('See the shop', 'Xem quầy hàng')}</button>}
+        {npc.service === 'quests' && <button type="button" className="btn" onClick={() => onService('quests')}>{tr('Any work today?', 'Hôm nay có việc gì không?')}</button>}
+        {npc.service === 'map' && <button type="button" className="btn" onClick={() => onService('map')}>{tr('Look at the map', 'Xem bản đồ')}</button>}
       </div>
     </Panel>
   );

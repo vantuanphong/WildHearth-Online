@@ -125,6 +125,8 @@ export function useGamepad(engine: RefObject<WildHearthEngine | null>, inMenu: b
         if (b === ATTACK) engine.current?.setAttackHeld(true);
         // With nothing at hand to use, the same button jumps
         else if (b === 0 && engine.current?.hasNothingToUse()) engine.current.triggerJump();
+        // With nothing to tie up or give to, the taught moves
+        else if (b === 3 && engine.current?.hasNothingToTie()) engine.current.triggerArt();
         else if (KEY[b]) send('keydown', KEY[b]);
       }
       for (const b of let_go) {

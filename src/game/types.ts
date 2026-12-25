@@ -14,7 +14,7 @@ export type CardElement = 'wind' | 'earth' | 'nature' | 'spirit' | 'fire';
 export type CardRole = 'attack' | 'control' | 'mobility' | 'support' | 'aura' | 'passive';
 
 /** What masters teach. */
-export type WaterSkill = 'swim' | 'surf' | 'fly';
+export type WaterSkill = 'swim' | 'surf' | 'fly' | 'bell' | 'breath';
 export type PassiveSkillId =
   | 'aura_ember'
   | 'aura_spring'
@@ -384,6 +384,8 @@ export interface LiveHudSnapshot {
   /** Set while the pet at the hero's side could carry them, or already does. */
   ride: 'up' | 'down' | null;
   swimming: boolean;
+  /** The taught move on its own button: the bell in the air, sitting down on the ground. */
+  art: { skill: 'bell' | 'breath'; ready: boolean; sitting: boolean; rest: number } | null;
   /** What the water teachers are waiting for. */
   lessons: string[];
   /** Nothing but the view is wanted now. */
@@ -501,6 +503,8 @@ export interface ActiveMonster {
   weakElement?: CardElement;
   resistElement?: CardElement;
   slowTimer?: number;
+  /** Seconds it stays calm next to a hero who sat still. */
+  calm?: number;
 }
 
 export interface WorldDrop {

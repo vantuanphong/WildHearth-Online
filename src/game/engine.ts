@@ -131,7 +131,7 @@ import { CLIFFS, RUBBLE, getSnowline, isOnCliff, setRubbleCleared } from './moun
 import { drawNorthWater, getNorthItems, getTent } from './northScene';
 import { Drill, DrillKind, isBalance, drawDrill, pressDrill, startDrill, stepDrill } from './drills';
 import {
-  BAIT_BOX, BUOYS, LEARNED, SKILL_NAMES, TEACHERS, WADE, getLessonLines, getLessonStep, getSurfing, getSwimming, getWaterLevel, isLessonDue, knows, setStep,
+  BAIT_BOX, BUOYS, LEARNED, SKILL_NAMES, TEACHERS, WADE, getLessonLines, getLessonStep, getSurfing, getSwimming, getWaterLevel, hasOtherWork, isLessonDue, knows, setStep, KICKS, PUPIL,
 } from './lessons';
 import { LOOKOUT, Vista, drawVistaLife, getLedgeTop, isByLookout, paintLedge, paintVista } from './vista';
 import { drawBaitBox, drawBuoy, drawShower } from './lessonScene';
@@ -158,6 +158,10 @@ import { getGatherItems, getReachLean, getStoop } from './gatherScene';
 import { GROW_DAYS, TreeStage, WOODS, WOOD_TREES, WoodTree, countSeeds, fell, getTreeStage, plantTree, readWoods, tidyTrees } from './wood';
 import { BITE, CHOP, CHOP_STAND, Chop, PUNCH, DOWN_AT, FALL_TIME, Falling, FlyingWood, drawAxe, drawFalling, drawFlyingWood, drawNotch, drawYoung, getChopPose, moveWood } from './woodScene';
 import { FEATHER_REACH, Flyover, LANDINGS, drawFeather, drawFlyover, hasLanded, isFlyoverDue, startFlyover } from './flyover';
+import {
+  BELL_COST, BELL_REST, CHALK, CHALK_REACH, CRACKS, HANG, Ring, STUCK, drawBell, drawChalk, drawCrack, drawHum, drawRing, getBell, isOpen, moveRing, startDive,
+} from './bell';
+import { CALM_TIME, NEAR, SPARE_RATE, Sit, drawAir, getBreath, getSitPose, getTurn, getUp, startSit, stepSit } from './breath';
 import { CLEAR, Jump, JUMP_COST, getJumpPose, kickOff, startFall, startJump, stepJump, touchDown, vault } from './jump';
 import { REACH, Roof, getRoofHeight, getRoofs, isOverHouse, isOverTiles, keepOffChimney } from './roofs';
 import { BLOW, Dig, FlyingOre, IMPACT, STAND, drawFlyingOre, drawOreRock, drawPick, getDigPose, moveOre } from './mining';
@@ -640,6 +644,12 @@ export class WildHearthEngine {
     this.pendingSlams = [];
     this.flyover = null;
     this.flyoverWait = 6;
+    this.sit = null;
+    this.spareBreath = 0;
+    this.bellRest = 0;
+    this.kicks = 0;
+    this.chalked.clear();
+    this.rings = [];
     this.juiceTimer = 0;
     this.dynamicLights = [];
     this.cardCooldowns.clear();
@@ -732,7 +742,7 @@ export class WildHearthEngine {
   }
 
   public triggerManualCard(slotIndex: number) {
-    if (this.indoors || this.drill) return;
+    if (this.indoors || this.drill || this.jump?.dive) return;
     const wanted = this.save.presets[this.save.activePreset][slotIndex];
     if (wanted && this.save.cards.find((c) => c.uid === wanted)?.actionId === 'sword_flight') {
       if (slotIndex < getUnlockedSlots(this.save.level)) this.toggleFlight(wanted);
@@ -800,6 +810,11 @@ export class WildHearthEngine {
   /** Whether the "use" button has no work here, so that a controller can jump with it. */
   public hasNothingToUse(): boolean {
     return !this.hintShown && this.fishingState === 'idle' && !this.drill && !this.vista && !this.indoors;
+  }
+
+  /** The same for the button that ties up and gives. */
+  public hasNothingToTie(): boolean {
+    return !this.drill && !this.indoors && !this.vista && !this.getTameTarget() && !this.getGiftTarget();
   }
 
   /** Off again when it is already in the air. */
@@ -967,7 +982,7 @@ export class WildHearthEngine {
   }
 
   public triggerJump() {
-    if (this.standUp()) return;
+    if (this.standUp() || this.jump?.dive && (this.jump.phase === 'air' || this.jump.t < STUCK)) return;
     if (this.flight) {
       this.landFlight();
       return;
@@ -983,6 +998,7 @@ export class WildHearthEngine {
       const { x, y } = this.getMoveVector();
       if (x || y) this.pFacing = Math.atan2(y, x);
       kickOff(this.jump, Boolean(x || y));
+      if (getLessonStep(this.save, 'bell') === 1) this.countTry();
       sfx.kickOff();
       this.airSteps.push({ x: this.px, y: this.py + 13 - this.jump.z, t: 0 });
       return;
@@ -997,6 +1013,7 @@ export class WildHearthEngine {
       return;
     }
     this.stamina -= JUMP_COST;
+    this.wantDive = false;
     this.stopWork();
     this.fishingState = 'idle';
     if (this.blocking) this.setBlockingState(false);
@@ -1033,6 +1050,8 @@ export class WildHearthEngine {
     if (event === 'off') {
       this.roof = null;
       sfx.jump();
+      if (this.wantDive) this.startDive();
+      else if (getLessonStep(this.save, 'bell') >= PUPIL) this.pushHud();
       puff(6, 46, 60);
     } else if (event === 'done') this.jump = null;
     if (event !== 'down') return;
@@ -1040,6 +1059,7 @@ export class WildHearthEngine {
       this.roof = house;
       this.walkRoof(house);
       touchDown(j);
+      if (j.dive) this.strikeBell(true);
       sfx.footstep('stone');
       sfx.land();
       puff(6, 60, 0);
@@ -1049,6 +1069,7 @@ export class WildHearthEngine {
     // Coming down on a rail or a rock: push off it and carry on
     const free = this.resolveWorldCollisions(this.px, this.py, 15, false);
     if (j.vaults < 3 && Math.hypot(free.x - this.px, free.y - this.py) > 1) {
+      j.dive = undefined;
       vault(j, this.pFacing);
       sfx.footstep('wood');
       return;
@@ -1070,6 +1091,243 @@ export class WildHearthEngine {
       this.waterRings.push({ x: this.px, y: this.py + 12, life: 0.9 });
     } else sfx.land();
     puff(8, 85, 0);
+    if (j.dive) this.strikeBell(false);
+  }
+
+  /** The taught moves share one button: the bell in the air, sitting still on the ground. */
+  public triggerArt() {
+    if (this.standUp() || this.drill || this.feast || this.placing) return;
+    if (this.sit) {
+      getUp(this.sit);
+      return;
+    }
+    if (this.jump?.dive) return;
+    // Pressed a moment before the feet leave the ground, or just as they come back to it
+    if (this.jump?.phase === 'crouch') {
+      this.wantDive = getLessonStep(this.save, 'bell') >= PUPIL;
+      return;
+    }
+    if (this.jump?.phase === 'air' || this.flight) this.startDive();
+    else if (!this.jump) this.startSitting();
+  }
+
+  private getArt(): LiveHudSnapshot['art'] {
+    const bell = getLessonStep(this.save, 'bell') >= PUPIL;
+    const breath = getLessonStep(this.save, 'breath') >= PUPIL;
+    if (!bell && !breath) return null;
+    const high = this.jump?.phase === 'air' || Boolean(this.flight);
+    const skill = bell && (high || !breath) ? 'bell' : 'breath';
+    return { skill, ready: skill === 'bell' ? high : !high && !this.swimming && !this.surfing && !this.wading, sitting: Boolean(this.sit), rest: skill === 'bell' ? this.bellRest : 0 };
+  }
+
+  private wantDive = false;
+  private bellRest = 0;
+  private rings: Ring[] = [];
+  /** Jumps done and chalk rings struck, for the two lessons that count. */
+  private kicks = 0;
+  private chalked = new Set<number>();
+  private crackTold = 0;
+
+  /** Whether the hero can come straight down here: on a roof, or on ground with room to stand. */
+  private canDropAt(x: number, y: number): boolean {
+    if (getRoofs(this.save.cottageLevel).some((r) => isOverTiles(r, x, y))) return true;
+    if (this.isTooDeep(x, y) || isOnCliff(x, y)) return false;
+    const free = this.resolveWorldCollisions(x, y, 15, false);
+    const kept = keepInValley(x, y, 15);
+    return Math.hypot(free.x - x, free.y - y) + Math.hypot(kept.x - x, kept.y - y) < 0.5;
+  }
+
+  private startDive() {
+    this.wantDive = false;
+    if (getLessonStep(this.save, 'bell') < PUPIL || this.bellRest > 0 || this.indoors) return;
+    if (this.stamina < BELL_COST) {
+      this.showToast(this.tr('Too tired to strike the bell', 'Mệt quá, chưa dậm nổi'), 'warn');
+      return;
+    }
+    if (!this.canDropAt(this.px, this.py)) {
+      this.showToast(this.tr('No ground to land on here', 'Dưới này không có chỗ đáp'), 'info');
+      return;
+    }
+    const f = this.flight;
+    if (f) {
+      this.partingSword = { x: this.px, y: this.py + 10 - f.z, left: f.left, t: 0 };
+      this.pFacing = f.left ? Math.PI : 0;
+      this.flight = null;
+      this.gatesPassed = 0;
+      this.jump = startFall(this.px, this.py, f.z);
+      this.petX = this.px + (f.left ? 28 : -28);
+      this.petY = this.py + 6;
+    }
+    const j = this.jump;
+    if (!j) return;
+    this.stamina -= BELL_COST;
+    this.bellRest = BELL_REST;
+    j.push = null;
+    j.dive = startDive(j.z, this.getFloor());
+    this.dashTimer = 0;
+    this.swingTimer = 0;
+    this.heroPose = 'none';
+    this.heroPoseTimer = 0;
+    this.bufferedAction = null;
+    if (this.blocking) this.setBlockingState(false);
+    sfx.bellDrop();
+    this.pushHud();
+  }
+
+  /** The hero meets the ground, and everything near it hears about it. */
+  private strikeBell(onRoof: boolean) {
+    const level = getWaterLevel(this.save, 'bell');
+    const { reach, stun, power } = getBell(level);
+    sfx.bell();
+    this.rings.push({ x: this.px, y: this.py - this.getFloor(), t: 0, reach: onRoof ? 40 : reach });
+    this.triggerShake(onRoof ? 3 : 6.5, 0.24);
+    this.pushLight(this.px, this.py - this.getFloor(), 150, '#FFD873', 0.6, 0.45);
+    if (onRoof) return;
+    this.zoomPunch = Math.max(this.zoomPunch, 0.04);
+    if (!this.getWater(this.px, this.py)) this.triggerEnvImpact(this.px, this.py + 8, reach * 0.8, 'crack', -Math.PI / 2, 1, 'earth');
+    const weapon = WEAPON_META[this.save.weapon];
+    const relicId = this.getEquippedRelicId();
+    const dmg = (weapon.baseDmg + getWeaponDamageBonus(this.save.weaponLevels?.[this.save.weapon] ?? 1) + (relicId ? RELIC_WEAPONS[relicId].dmgBonus : 0))
+      * (1 + (this.save.level - 1) * 0.12) * getStatBonus(this.save).damage * power;
+    let hits = 0;
+    for (const m of [...this.monsters]) {
+      if (m.tied || !this.isSameGround(m) || Math.hypot(m.x - this.px, (m.y - this.py) / 0.8) > reach + m.radius) continue;
+      hits += 1;
+      const firm = (m.steady ?? 0) > 0;
+      this.applyHitToMonster(m, dmg, 5, 0, 0, Math.atan2(m.y - this.py, m.x - this.px), 90, 'stun', 'earth');
+      if (!firm && m.state === 'stunned') m.stateTimer = Math.max(m.stateTimer, m.boss ? stun * 0.5 : stun);
+      // Whatever it was winding up is forgotten
+      if (!firm) this.hazards = this.hazards.filter((h) => h.owner !== m);
+    }
+    if (hits) this.hitstop = Math.max(this.hitstop, 0.05);
+    this.practise('bell', 1.5 + hits * 2.5);
+    const step = getLessonStep(this.save, 'bell');
+    if (step === 2) {
+      const i = CHALK.findIndex(([x, y], k) => !this.chalked.has(k) && Math.hypot(x - this.px, y - this.py) < CHALK_REACH);
+      if (i >= 0) {
+        this.chalked.add(i);
+        this.countTry();
+      }
+    }
+    const crack = step >= 3 && CRACKS.find((c) => !isOpen(this.save, c) && Math.hypot(c.x - this.px, c.y - this.py) < 56);
+    if (crack) this.breakCrack(crack);
+  }
+
+  private breakCrack(crack: (typeof CRACKS)[number]) {
+    this.save.chests = [...(this.save.chests ?? []), crack.id];
+    this.save.gold += crack.gold;
+    this.save.ores = { copper: 0, iron: 0, crystal: 0, ...this.save.ores, [crack.ore]: (this.save.ores?.[crack.ore] ?? 0) + crack.count };
+    sfx.crack();
+    for (let i = 0; i < 18; i += 1) this.spawnParticle(crack.x + (Math.random() - 0.5) * 40, crack.y + 6, (Math.random() - 0.5) * 190, -80 - Math.random() * 130, i % 3 ? '#8A6B49' : '#C9A877', 4 + (i % 3), 0.6, 'square', { gravity: 320 });
+    for (let i = 0; i < crack.count; i += 1) this.flyingOre.push({ ore: crack.ore, x: crack.x, y: crack.y, vx: (i - (crack.count - 1) / 2) * 34, wait: 0.2 + i * 0.12, t: 0 });
+    this.callbacks.onSaveChange({ ...this.save });
+    if (getLessonStep(this.save, 'bell') === 3) this.passLesson('bell', 4, this.tr('The ground gave way. Go and tell Nora.', 'Đất vỡ rồi! Về kể cho Nora nghe đi.'));
+    const [en, vi] = ORES[crack.ore].name;
+    this.tell(this.tr(`Under the ground: ${crack.gold} gold and ${crack.count} ${en}`, `Dưới đất có ${crack.gold} vàng và ${crack.count} ${vi}`), 'gold');
+    this.pushHud();
+  }
+
+  private countTry() {
+    const step = getLessonStep(this.save, 'bell');
+    sfx.pickup();
+    if (step === 1) this.kicks += 1;
+    if (step === 1 && this.kicks >= KICKS) {
+      this.kicks = 0;
+      this.chalked.clear();
+      this.passLesson('bell', 2, this.tr('High enough. Now the chalk rings on the lane by the gate. Jump, then strike down.', 'Đủ cao rồi. Giờ tới mấy vòng phấn trên đường ra cổng. Nhảy lên rồi lao xuống.'));
+    } else if (step === 2 && this.chalked.size >= CHALK.length) {
+      this.chalked.clear();
+      this.passLesson('bell', 3, this.tr('That is it! Now find cracked ground out in the woods.', 'Đúng rồi đó! Giờ ra rừng tìm chỗ đất nứt đi.'));
+    } else this.pushHud();
+  }
+
+  private updateBell(dt: number) {
+    this.bellRest = Math.max(0, this.bellRest - dt);
+    this.crackTold = Math.max(0, this.crackTold - dt);
+    if (this.rings.length) this.rings = this.rings.filter((r) => moveRing(r, dt));
+    if (this.crackTold > 0 || this.indoors || this.isAloft() || !CRACKS.some((c) => !isOpen(this.save, c) && Math.hypot(c.x - this.px, c.y - this.py) < 60)) return;
+    this.crackTold = 25;
+    this.showToast(getLessonStep(this.save, 'bell') >= 3
+      ? this.tr('Cracked ground. Drop on it from above.', 'Đất chỗ này nứt rồi. Lao từ trên cao xuống là vỡ.')
+      : this.tr('Cracked ground, hollow below. Nora at the gate knows how to break it.', 'Đất chỗ này nứt, bên dưới rỗng. Nora ở cổng biết cách dậm vỡ.'), 'info');
+  }
+
+  /** Seated, breathing. */
+  private sit: Sit | null = null;
+  /** Breath kept back for when stamina runs low. */
+  private spareBreath = 0;
+
+  private startSitting() {
+    if (getLessonStep(this.save, 'breath') < PUPIL) return;
+    if (this.indoors || this.swimming || this.surfing || this.wading || this.washed || this.sunk || this.plunge > 0) {
+      this.showToast(this.indoors ? this.tr('Sit outside, in the open', 'Ra ngoài trời rồi ngồi') : this.tr('Find a dry spot to sit', 'Tìm chỗ khô mà ngồi'), 'info');
+      return;
+    }
+    const move = this.getMoveVector();
+    if (move.x || move.y || this.dashTimer > 0) return;
+    this.dismount();
+    this.stopWork();
+    this.fishingState = 'idle';
+    this.swingTimer = 0;
+    this.heroPose = 'none';
+    this.heroPoseTimer = 0;
+    this.bufferedAction = null;
+    if (this.blocking) this.setBlockingState(false);
+    this.sit = startSit();
+    this.pushHud();
+  }
+
+  private updateSit(dt: number) {
+    const s = this.sit;
+    if (!s) return;
+    if (this.indoors || this.riding || this.jump || this.flight || this.swimming || this.surfing || this.plunge > 0 || this.vista || this.blocking || this.dashTimer > 0) {
+      this.sit = null;
+      return;
+    }
+    this.heroIdleTime = 0;
+    this.pMoveAmp = Math.max(0, this.pMoveAmp - dt * 8);
+    const move = this.getMoveVector();
+    if (!this.drill && (move.x || move.y)) getUp(s);
+    const before = s.t;
+    if (stepSit(s, dt)) {
+      this.sit = null;
+      this.pushHud();
+      return;
+    }
+    if (s.phase !== 'breathe') return;
+    const turn = getTurn(s.t < before ? 0 : before, s.t);
+    if (turn === 'in') sfx.breatheIn();
+    else if (turn) sfx.breatheOut();
+    if (this.drill) return;
+    const { regen, spare } = getBreath(getWaterLevel(this.save, 'breath'));
+    const most = getHeroMaxStamina(this.save);
+    if (this.stamina < most) this.stamina = Math.min(most, this.stamina + regen * dt);
+    else if (this.spareBreath < spare) this.spareBreath = Math.min(spare, this.spareBreath + SPARE_RATE * dt);
+    else return;
+    this.practise('breath', dt);
+  }
+
+  /** An animal that minds its own business comes to see who sits there. Says whether it did. */
+  private comeCloser(m: ActiveMonster, far: number, dt: number): boolean {
+    if (m.boss || m.state !== 'idle') return false;
+    const seated = Boolean(this.sit) && this.sit?.phase !== 'up' && !this.drill;
+    if (!seated) return (m.calm ?? 0) > 0;
+    if (far > getBreath(getWaterLevel(this.save, 'breath')).reach) return false;
+    if (far > NEAR + m.radius * 0.4) {
+      // A few steps, a pause to look, a few more
+      if (Math.sin(m.bobPhase * 0.4 + m.id) > -0.5) {
+        const pace = MONSTER_META[m.species].speed * 0.8 * dt;
+        m.x += ((this.px - m.x) / far) * pace;
+        m.y += ((this.py - m.y) / far) * pace;
+      }
+    }
+    if (far > NEAR + m.radius * 0.4 + 14) return true;
+    if (!m.calm) {
+      this.spawnParticle(m.x, m.y - 30, 0, -26, '#FF9EC6', 6, 0.8, 'heart');
+      if (getLessonStep(this.save, 'breath') === 2) this.passLesson('breath', 4, this.tr('It is not afraid of you. Go and tell Maple.', 'Nó không sợ bạn nữa. Về kể cho bà Maple đi.'));
+    }
+    m.calm = CALM_TIME;
+    return true;
   }
 
   /** Keeps the feet on the tiles, and lets go of them past the edge. */
@@ -1134,7 +1392,8 @@ export class WildHearthEngine {
       this.dartFlight(this.flight);
       return;
     }
-    if (this.indoors || this.drill) return;
+    if (this.indoors || this.drill || this.jump?.dive) return;
+    this.sit = null;
     if (this.dashCooldown > 0 || this.dashTimer > 0) {
       if (this.dashCooldown <= 0.2) {
         this.bufferedAction = { type: 'dash', timer: 0.18 };
@@ -1197,7 +1456,7 @@ export class WildHearthEngine {
   }
 
   public setBlockingState(active: boolean) {
-    if (active && (this.indoors || this.swimming || this.drill || this.flight)) return;
+    if (active && (this.indoors || this.swimming || this.drill || this.flight || this.jump?.dive)) return;
     if (active) this.dismount();
     if (active && !this.blocking) {
       this.blockStartTime = this.elapsed;
@@ -1849,6 +2108,10 @@ export class WildHearthEngine {
       this.callbacks.onOpenModal('story');
       return;
     }
+    if (this.sit && !this.drill) {
+      getUp(this.sit);
+      return;
+    }
     if (this.canLookOut()) {
       this.sitDown();
       return;
@@ -2490,7 +2753,7 @@ export class WildHearthEngine {
       return;
     }
     const taught = TEACHERS[npc.id];
-    if (taught && !knows(this.save, taught)) {
+    if (taught && !knows(this.save, taught) && (!hasOtherWork(taught) || isLessonDue(this.save, npc.id))) {
       this.callbacks.onOpenModal('lesson', npc.id);
       return;
     }
@@ -2755,6 +3018,7 @@ export class WildHearthEngine {
   }
 
   private stopWork() {
+    this.sit = null;
     this.dig = null;
     this.chop = null;
     this.planting = null;
@@ -3314,6 +3578,7 @@ export class WildHearthEngine {
     if (surf === 2 && Math.hypot(this.px - UNDER_FALLS.x, this.py - UNDER_FALLS.y) < 34) return 'balance';
     if (surf === 3 && Math.hypot(this.px - HOP_START.x, this.py - HOP_START.y) < 44) return 'hop';
     if (this.isByLentSword(2)) return 'sword';
+    if (getLessonStep(this.save, 'breath') === 1 && !this.isAloft() && !this.wading && this.npcsOutside.some((n) => n.id === 'maple' && !n.walking && Math.hypot(n.x - this.px, n.y - this.py) < NPC_REACH)) return 'calm';
     return null;
   }
 
@@ -3333,6 +3598,8 @@ export class WildHearthEngine {
     if (here === 'breath') return this.tr('Hold your breath', 'Tập nín thở');
     if (here === 'balance') return this.tr('Stand under the falls', 'Đứng dưới thác');
     if (here === 'hop') return this.tr('Jump the stones', 'Nhảy qua đá');
+    if (here === 'calm') return this.tr('Sit down beside Maple', 'Ngồi xuống cạnh bà Maple');
+    if (this.sit) return this.tr('Stand up', 'Đứng dậy');
     if (here === 'sword') return this.tr('Stand on the sword', 'Đứng lên kiếm');
     if (this.isByLentSword(3)) return this.tr('Fly', 'Bay lên');
     if (this.feast) return this.tr('Go on', 'Tiếp');
@@ -3354,7 +3621,8 @@ export class WildHearthEngine {
     this.blocking = false;
     this.mouseDownLeft = false;
     this.bufferedAction = null;
-    if (kind === 'sword') sfx.jump();
+    if (kind === 'calm') this.sit = startSit();
+    else if (kind === 'sword') sfx.jump();
     else sfx.splash();
     this.pushHud();
   }
@@ -3433,6 +3701,13 @@ export class WildHearthEngine {
 
   private endDrill(kind: DrillKind, won: boolean) {
     this.drill = null;
+    if (kind === 'calm') {
+      if (this.sit) getUp(this.sit);
+      if (won) this.passLesson('breath', 2, this.tr('There. Now do the same out in the woods, alone.', 'Đó, vậy đó. Giờ cháu ra rừng ngồi một mình thử xem.'));
+      else this.showToast(this.tr('Too hurried. Once more.', 'Thở vội quá. Làm lại nhé.'), 'info');
+      this.pushHud();
+      return;
+    }
     if (kind === 'hop') Object.assign(this, won ? { px: HOP_END.x, py: HOP_END.y } : { px: HOP_START.x, py: HOP_START.y });
     if (!won && kind === 'sword') {
       sfx.land();
@@ -3700,6 +3975,7 @@ export class WildHearthEngine {
   public teleportZone(zone: ZoneId) {
     this.vista = null;
     this.drill = null;
+    this.sit = null;
     this.dismount();
     this.fishingState = 'idle';
     this.doorFade = 1;
@@ -3869,6 +4145,7 @@ export class WildHearthEngine {
     if (e.repeat) return;
     if (e.code === 'Space') this.triggerDash();
     if (e.code === 'KeyV' && !e.repeat) this.triggerJump();
+    if (e.code === 'KeyX') this.triggerArt();
     if (e.code === 'Tab') this.cyclePet();
     if (e.code === 'KeyF') this.triggerTame();
     if (e.code === 'KeyG') this.cycleHeld();
@@ -4246,7 +4523,7 @@ export class WildHearthEngine {
   }
 
   private performAttack() {
-    if (this.standUp()) return;
+    if (this.standUp() || this.jump?.dive) return;
     if (this.placing) {
       if (this.attackCooldown > 0) return;
       this.attackCooldown = 0.35;
@@ -4912,6 +5189,7 @@ export class WildHearthEngine {
     element?: CardElement
   ) {
     if (m.tied) return;
+    m.calm = 0;
     // Real aura-based Elemental Reaction + Elemental Weakness/Resistance + Relic passives
     const lang = this.save.language ?? 'en';
     const equippedRelicId = this.getEquippedRelicId();
@@ -5306,7 +5584,8 @@ export class WildHearthEngine {
   }
 
   /** Worn out enough for the rope in hand. */
-  private canTie = (m: ActiveMonster): boolean => !m.boss && m.hp / m.maxHp <= ROPES[getRopeInHand(this.save)].below;
+  private canTie = (m: ActiveMonster): boolean => !m.boss && (this.isWorn(m) || (!m.elite && m.state === 'idle' && (m.calm ?? 0) > 0));
+  private isWorn = (m: ActiveMonster): boolean => m.hp / m.maxHp <= ROPES[getRopeInHand(this.save)].below;
 
   /** How much more each bite fills, from cards, a meal and the bow. */
   private getTameBonus(): number {
@@ -5386,7 +5665,8 @@ export class WildHearthEngine {
     const need = getTameNeed(m.size, m.elite);
     // One that fought back remembers half of what it was given
     const start = m.resisted ? need * 0.5 : 0;
-    const hold = ROPES[rope].hold * (hasKnack(this.save, 'care', 'five', 0) ? 1.3 : 1);
+    // One that is not worn out pulls harder
+    const hold = ROPES[rope].hold * (hasKnack(this.save, 'care', 'five', 0) ? 1.3 : 1) * (this.isWorn(m) ? 1 : 0.7);
     m.tied = { rope, fill: start, shown: start, need, left: hold, hold, chewing: 0, meals: 0, liked: 0 };
     m.vx = 0;
     m.vy = 0;
@@ -5777,7 +6057,7 @@ export class WildHearthEngine {
     if (id === 'bite') {
       m.vx += Math.cos(angle) * 210;
       m.vy += Math.sin(angle) * 210;
-      if (!this.flight && Math.hypot(this.px - m.x - Math.cos(angle) * 24, this.py - m.y - Math.sin(angle) * 24) < move.reach + 8) this.damagePlayer(m.dmg, m, angle);
+      if (!this.flight && !(this.jump?.dive && this.jump.phase === 'air') && Math.hypot(this.px - m.x - Math.cos(angle) * 24, this.py - m.y - Math.sin(angle) * 24) < move.reach + 8) this.damagePlayer(m.dmg, m, angle);
       if (Math.hypot(this.petX - m.x - Math.cos(angle) * 24, this.petY - m.y - Math.sin(angle) * 24) < move.reach) this.hurtPet(m.dmg);
     } else if (id === 'leap' || id === 'charge' || id === 'swoop' || id === 'pounce') {
       m.rush = id === 'leap' ? 0.3 : id === 'charge' ? 0.55 : 0.4;
@@ -7167,11 +7447,16 @@ export class WildHearthEngine {
     const regen = (this.blocking ? 9 : 30) * (activeAura === 'aura_spring' ? 1 + Math.min(0.35, 0.16 * auraScale) : 1.0) * staffRegenBonus * (this.juiceTimer > 0 ? JUICE_REGEN : 1);
     this.juiceTimer = Math.max(0, this.juiceTimer - dt);
     if (!this.swimming && !this.surfing && !this.flight) this.stamina = Math.min(maxStam, this.stamina + regen * dt);
+    if (this.spareBreath > 0 && this.stamina < maxStam * 0.5) {
+      const give = Math.min(this.spareBreath, 45 * dt);
+      this.spareBreath -= give;
+      this.stamina += give;
+    }
 
     // Periodic Aura skill pulses (Ember burn ring / Spring heal pulse scaled by card tier/level)
     if (activeAura === 'aura_ember' || activeAura === 'aura_spring') {
       this.auraTickTimer += dt;
-      if (activeAura === 'aura_ember' && this.auraTickTimer >= 1.2) {
+      if (activeAura === 'aura_ember' && this.auraTickTimer >= 1.2 && !this.sit) {
         this.auraTickTimer = 0;
         let hitAny = false;
         for (const m of [...this.monsters]) {
@@ -7253,7 +7538,7 @@ export class WildHearthEngine {
     } else if (this.flight) {
       this.steerFlight(this.flight, dt);
     } else {
-      const move = this.drill || this.plunge > 0 ? { x: 0, y: 0 } : this.jump?.push ?? this.getMoveVector();
+      const move = this.drill || this.plunge > 0 || this.sit || (this.jump?.dive && (this.jump.phase === 'air' || this.jump.t < STUCK)) ? { x: 0, y: 0 } : this.jump?.push ?? this.getMoveVector();
       const baseSpeed = this.save.weapon === 'bow' ? 231 : 210;
       const windSpeedMul = activeAura === 'aura_wind' ? 1 + Math.min(0.24, 0.12 * auraScale) : 1.0;
       const mealSpeedMul = 1 + (this.save.activeMealBuff?.speedPct ?? 0) / 100;
@@ -7330,6 +7615,8 @@ export class WildHearthEngine {
     if (this.plunge <= 0 && !this.swimming && this.drill?.kind !== 'hop' && !this.isAloft()) this.stayInShallows(from, dt);
     this.updateFlight(dt);
     this.updateJump(dt);
+    this.updateBell(dt);
+    this.updateSit(dt);
     this.updateLesson(dt);
     this.updateFlyover(dt);
     this.updateWood(dt);
@@ -7353,7 +7640,7 @@ export class WildHearthEngine {
     this.updateLivingWorld(dt);
 
     // Update facing toward mouse in zoomed world space
-    if (this.dig || this.chop || this.planting || this.gather) {
+    if (this.dig || this.chop || this.planting || this.gather || this.sit) {
       // Eyes on the work
     } else if (this.pointerAim) {
       const { x: wx, y: wy } = this.screenToWorld(this.mouseX, this.mouseY);
@@ -7759,7 +8046,7 @@ export class WildHearthEngine {
   /** Monsters within reach of the hero, the closest to the pet first. */
   private getPrey(range: number): ActiveMonster[] {
     return this.monsters
-      .filter((m) => m.hp > 0 && !m.tied && Math.hypot(m.x - this.px, m.y - this.py) < range && this.isSameGround(m))
+      .filter((m) => m.hp > 0 && !m.tied && !(m.state === 'idle' && !m.boss && (this.sit || m.calm)) && Math.hypot(m.x - this.px, m.y - this.py) < range && this.isSameGround(m))
       .sort((a, b) => Math.hypot(a.x - this.petX, a.y - this.petY) - Math.hypot(b.x - this.petX, b.y - this.petY));
   }
 
@@ -7966,8 +8253,11 @@ export class WildHearthEngine {
       const monWeather = WEATHER_META[this.save.weather];
       const aggroRadius = Math.round(260 * monPhase.aggroMul * monWeather.aggroMul);
       const slowMul = m.slowTimer && m.slowTimer > 0 ? 0.58 : 1.0;
+      if (m.calm) m.calm = Math.max(0, m.calm - dt);
       const chaseSpeed = meta.speed * monPhase.speedMul * slowMul;
-      if (playerInForest && distToPlayer < aggroRadius) {
+      if (playerInForest && this.comeCloser(m, distToPlayer, dt)) {
+        // Curious, or not yet done being so
+      } else if (playerInForest && distToPlayer < aggroRadius) {
         if (m.state === 'idle') sfx.monster(m.species, 'alert', m.x - this.px, Boolean(m.boss));
         m.state = 'chase';
         const angle = Math.atan2(this.py - m.y, this.px - m.x);
@@ -8308,7 +8598,7 @@ export class WildHearthEngine {
     this.callbacks.onHudUpdate({
       hp: Math.round(this.save.hp),
       maxHp,
-      stamina: Math.round(this.stamina),
+      stamina: Math.round(this.stamina + this.spareBreath),
       maxStamina: getHeroMaxStamina(this.save),
       level: this.save.level,
       freePoints: getFreePoints(this.save),
@@ -8320,9 +8610,10 @@ export class WildHearthEngine {
       giftTo: (!this.drill && this.getGiftTarget()?.name) || null,
       tame: this.getTameHud(),
       swimming: this.swimming,
+      art: this.indoors || this.riding || this.drill ? null : this.getArt(),
       quiet: this.vista !== null || this.feast !== null,
       caption: this.feast ? this.tr(...FEAST[Math.min(FEAST.length - 1, Math.floor(this.feast.t / FEAST_LINE))]) : null,
-      lessons: [getStoryLine(this.save, curLang === 'vi'), getStory(this.save).step === 3 && getLessonStep(this.save, 'swim') === 0 ? this.tr('Finn at the lake teaches swimming', 'Ghé Finn ở bờ hồ học bơi') : null, ...getLessonLines(this.save, curLang, this.floatsPassed.size, this.gatesPassed), ...getOpenFavors(this.save).slice(0, 2).map((id) => getFavorLine(this.save, id, curLang === 'vi'))].filter((l): l is string => l !== null),
+      lessons: [getStoryLine(this.save, curLang === 'vi'), getStory(this.save).step === 3 && getLessonStep(this.save, 'swim') === 0 ? this.tr('Finn at the lake teaches swimming', 'Ghé Finn ở bờ hồ học bơi') : null, ...getLessonLines(this.save, curLang, this.floatsPassed.size, this.gatesPassed, getLessonStep(this.save, 'bell') === 1 ? this.kicks : this.chalked.size), ...getOpenFavors(this.save).slice(0, 2).map((id) => getFavorLine(this.save, id, curLang === 'vi'))].filter((l): l is string => l !== null),
       ride: this.riding ? 'down' : !this.indoors && this.getActivePet() && !whyNotRide(this.save, this.getActivePet()!) ? 'up' : null,
       orbKind: getRopeInHand(this.save),
       heartOrbs: countRopes(this.save, getRopeInHand(this.save)),
@@ -8484,6 +8775,9 @@ export class WildHearthEngine {
     drawGroundCover(ctx, 'puddles', this.wetness, view);
     drawGroundCover(ctx, 'snow', this.snowCover, view);
     this.drawLavaBubbles(ctx, isVisible);
+    for (const c of CRACKS) if (isVisible(c.x, c.y)) drawCrack(ctx, c, isOpen(this.save, c));
+    if (getLessonStep(this.save, 'bell') === 2) CHALK.forEach(([x, y], i) => isVisible(x, y) && drawChalk(ctx, x, y, this.chalked.has(i)));
+    for (const r of this.rings) drawRing(ctx, r);
 
     // 1a. Live animated ocean waves, rolling foam, sunset/moonlight sea shimmer, swaying palms & beach bonfire
     const sky = getSkyColor(this.save.timeOfDay, this.save.weather, this.prevWeather, this.weatherBlend);
@@ -9367,6 +9661,13 @@ export class WildHearthEngine {
       });
     }
 
+    for (const r of this.rings) renderList.push({ y: heroDepth + 0.6, draw: () => drawHum(ctx, r) });
+    const dive = this.jump?.phase === 'air' ? this.jump.dive : undefined;
+    if (dive && dive.t > HANG - 0.06) {
+      // The sound takes shape above and catches up with the hero
+      const k = Math.min(1, (dive.t - HANG + 0.06) / 0.1);
+      renderList.push({ y: heroDepth + 0.6, draw: () => drawBell(ctx, this.px, this.py + 18 - this.getLift() - (1 - k) * 34, k * 0.42) });
+    }
     for (const s of this.airSteps) renderList.push({ y: heroDepth - 0.5, draw: () => this.drawAirStep(ctx, s) });
     if (this.swimming) {
       // A dive leaves only bubbles
@@ -9402,6 +9703,7 @@ export class WildHearthEngine {
           ctx.save();
           ctx.translate(0, -Math.round(this.getFloor()));
           this.drawPlayer(ctx);
+          if (this.sit) drawAir(ctx, this.sit, this.px, this.py + 13);
           if (evening > 0.45) this.drawHandLantern(ctx);
           ctx.restore();
         },
@@ -10537,7 +10839,7 @@ export class WildHearthEngine {
     const kneel = this.planting ? Math.sin(Math.min(1, this.planting.t / 0.72) * Math.PI) : stoop ?? 0;
     const leap = this.planting || (stoop ?? 0) > 0.12
       ? { sprite: 'heroLand' as const, turn: 0, wide: 1 + kneel * 0.04, tall: 1 - kneel * 0.08, lift: 0, hand: [-13, -18, 3.5] as [number, number, number] }
-      : this.jump && !isAttacking && !this.blocking ? getJumpPose(this.jump) : null;
+      : this.sit ? getSitPose(this.sit) : this.jump && !isAttacking && !this.blocking ? getJumpPose(this.jump) : null;
     const isWalkingFrame = this.pMoveAmp > 0.25 && Math.sin(this.pBob) > 0;
     const activeHeroKey = leap ? leap.sprite : isAttacking ? 'heroAttack' : isWalkingFrame ? 'heroWalk' : 'hero';
     const heroSprite = this.getHero(activeHeroKey) ?? this.getHero('hero');
@@ -10572,10 +10874,11 @@ export class WildHearthEngine {
       const stretchY = ((this.dashTimer > 0 || this.heroPose === 'lunge' ? 0.86 : breath + bob * 0.015) - slamSquash * 0.16 - (dig?.squash ?? 0)) * blockSquashY;
       if (leap) {
         const mid = targetH / 2;
-        ctx.translate(0, -leap.lift - (leap.sprite === 'heroLand' ? 0 : mid));
+        const planted = leap.sprite === 'heroLand' || leap.sprite === 'heroSit';
+        ctx.translate(0, -leap.lift - (planted ? 0 : mid));
         ctx.rotate(leap.turn);
         ctx.scale(leap.wide, leap.tall);
-        if (leap.sprite !== 'heroLand') ctx.translate(0, mid);
+        if (!planted) ctx.translate(0, mid);
         this.drawTrailingWeapon(ctx, leap.hand);
       } else ctx.rotate(waddle + swingLean + poseLean + (dig?.lean ?? 0) + getReachLean(this.gather) + (this.dashTimer > 0 ? 0.2 : 0) + (this.blocking ? -0.1 : 0));
       if (!leap) ctx.scale(stretchX, stretchY);
