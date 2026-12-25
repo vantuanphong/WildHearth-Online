@@ -3,7 +3,7 @@ import { ensureSpritesLoaded, getLoadedSprite, subscribeSpritesLoaded } from '..
 import { t } from '../game/i18n';
 import { tintSprite } from '../game/spriteTint';
 import { LanguageCode } from '../game/types';
-import { WorldNpc } from '../game/village';
+import { WorldNpc, getNpcName } from '../game/village';
 import { PixelItemIcon, PixelItemKind } from './CardArt';
 
 export interface ShelfItem {
@@ -70,7 +70,7 @@ export function Keeper({ npc, lang, children }: { npc: WorldNpc; lang: LanguageC
     <div className="keeper">
       <span className="keeper-face"><Face npc={npc} /></span>
       <div className="note keeper-says">
-        <b>{npc.name}</b>
+        <b>{getNpcName(npc, lang)}</b>
         <span className="text-soft">, {t(lang, ...npc.role)}{npc.hours && `, ${npc.hours[0]}:00–${npc.hours[1]}:00`}</span>
         <p>{children || t(lang, ...line)}</p>
       </div>

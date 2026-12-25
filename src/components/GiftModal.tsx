@@ -10,7 +10,7 @@ import { SHELL_IDS, countShells } from '../game/gather';
 import { WOOD_IDS, countWood } from '../game/wood';
 import { getThingName } from '../game/things';
 import { CropId, FishId, PlayerSave } from '../game/types';
-import { TOWN_NPCS } from '../game/village';
+import { TOWN_NPCS, getNpcName } from '../game/village';
 import { Keeper, Shelf } from './Counter';
 import { Panel } from './Panel';
 
@@ -45,7 +45,7 @@ export function GiftModal({ save, to, onUpdate, onClose }: { save: PlayerSave; t
   };
 
   return (
-    <Panel title={tr(`A gift for ${npc.name}`, `Tặng quà cho ${npc.name}`)} lang={lang} counter fit narrow onClose={onClose}>
+    <Panel title={tr(`A gift for ${getNpcName(npc, 'en')}`, `Tặng quà cho ${getNpcName(npc, 'vi')}`)} lang={lang} counter fit narrow onClose={onClose}>
       <Keeper npc={npc} lang={lang}>{reply ?? (isClose(save, to) ? tr(...TASTES[to].secret) : undefined)}</Keeper>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <span className="hearts" role="img" aria-label={tr(`${hearts} of ${MOST_HEARTS} hearts`, `${hearts}/${MOST_HEARTS} tim`)}>

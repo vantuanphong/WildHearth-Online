@@ -236,10 +236,10 @@ export function getLessonLines(save: PlayerSave, lang: LanguageCode, floats: num
   const fly = getLessonStep(save, 'fly');
   if (fly === 1) {
     const [iron, crystal] = [Math.min(BLADE_ORES.iron, save.ores?.iron ?? 0), Math.min(BLADE_ORES.crystal, save.ores?.crystal ?? 0)];
-    tell('fly', hasBladeOres(save) ? (vi ? 'Mang quặng lên đỉnh núi cho Hạc' : 'Take the ore up to Hạc') : vi ? `Quặng cho Hạc: sắt ${iron}/${BLADE_ORES.iron}, pha lê ${crystal}/${BLADE_ORES.crystal}` : `Ore for Hạc: iron ${iron}/${BLADE_ORES.iron}, crystal ${crystal}/${BLADE_ORES.crystal}`);
+    tell('fly', hasBladeOres(save) ? (vi ? 'Mang quặng lên đỉnh núi cho Hạc' : 'Take the ore up to Crane') : vi ? `Quặng cho Hạc: sắt ${iron}/${BLADE_ORES.iron}, pha lê ${crystal}/${BLADE_ORES.crystal}` : `Ore for Crane: iron ${iron}/${BLADE_ORES.iron}, crystal ${crystal}/${BLADE_ORES.crystal}`);
   } else if (fly === 2) tell('fly', vi ? 'Đứng vững trên kiếm của Hạc' : 'Keep your feet on the sword');
   else if (fly === 3) tell('fly', vi ? `Bay qua vòng mây ${gates}/${CLOUD_GATES.length}` : `Fly through the clouds ${gates}/${CLOUD_GATES.length}`);
-  else if (fly === 4) tell('fly', vi ? 'Về gặp Hạc nhận thẻ' : 'Go back to Hạc');
+  else if (fly === 4) tell('fly', vi ? 'Về gặp Hạc nhận thẻ' : 'Go back to Crane');
   const bell = getLessonStep(save, 'bell');
   if (bell === 1) tell('bell', vi ? `Nhảy rồi đạp thêm nhịp trên không ${tries}/${KICKS}` : `Jump, then again in the air ${tries}/${KICKS}`);
   else if (bell === 2) tell('bell', vi ? `Dậm trúng vòng phấn gần cổng Nora ${tries}/${CHALK.length}` : `Land the bell on the chalk rings ${tries}/${CHALK.length}`);

@@ -2,6 +2,7 @@ import { SAGE } from './flight';
 import { BEE_TENT } from './north';
 import { LoadedSpriteKey } from './assetLoader';
 import { SpriteTint } from './spriteTint';
+import { LanguageCode } from './types';
 
 /** What opens when the hero talks to someone. Villagers without a service just chat. */
 export type NpcService = 'shop' | 'forge' | 'deck' | 'kitchen' | 'home' | 'quests' | 'pets' | 'map' | 'tv' | 'gift' | 'lesson' | 'story' | 'favor' | 'tower';
@@ -9,6 +10,8 @@ export type NpcService = 'shop' | 'forge' | 'deck' | 'kitchen' | 'home' | 'quest
 export interface WorldNpc {
   id: string;
   name: string;
+  /** Where the name means something, it is said in Vietnamese too. */
+  nameVi?: string;
   /** English, then Vietnamese. */
   role: [string, string];
   service?: NpcService;
@@ -139,7 +142,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
   {
-    id: 'sage', name: 'Hạc', role: ['old master', 'sư phụ'], x: SAGE.x, y: SAGE.y, sprite: 'sage', height: 56,
+    id: 'sage', name: 'Crane', nameVi: 'Hạc', role: ['old master', 'sư phụ'], x: SAGE.x, y: SAGE.y, sprite: 'sage', height: 56,
     lines: [
       ['Thin air, good tea.', 'Trên này không khí loãng, được cái trà ngon.'],
       ['Walking down takes me all day. So I do not walk.', 'Đi bộ xuống núi mất cả ngày. Nên tôi không đi bộ.'],
@@ -193,6 +196,8 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
 ];
+
+export const getNpcName = (npc: Pick<WorldNpc, 'name' | 'nameVi'>, lang?: LanguageCode): string => (lang === 'vi' && npc.nameVi) || npc.name;
 
 export interface House {
   x: number;

@@ -10,7 +10,7 @@ import { CHAPTERS, getStory, getStoryLine, getStoryPlace, getStoryStep } from '.
 import { TOWER, getTowerLine } from './tower';
 import { getTutorialStep, getTutorialText } from './tutorial';
 import { LanguageCode, PlayerSave, WaterSkill } from './types';
-import { LAKE, TOWN_NPCS } from './village';
+import { LAKE, TOWN_NPCS, getNpcName } from './village';
 import { getZoneAt } from './zones';
 
 type Text = [en: string, vi: string];
@@ -37,7 +37,10 @@ export interface LessonCounts { floats: number; gates: number; tries: number }
 
 const FOREST = { x: 1110, y: 520 };
 const TEACHER_OF = Object.fromEntries(Object.entries(TEACHERS).map(([id, skill]) => [skill, id])) as Record<WaterSkill, string>;
-const getName = (id: string) => TOWN_NPCS.find((n) => n.id === id)?.name ?? '';
+const getName = (id: string, lang: LanguageCode) => {
+  const npc = TOWN_NPCS.find((n) => n.id === id);
+  return npc ? getNpcName(npc, lang) : '';
+};
 
 function getLessonPlace(save: PlayerSave, skill: WaterSkill): Place | null {
   const step = getLessonStep(save, skill);
@@ -79,7 +82,7 @@ export function listQuests(save: PlayerSave, lang: LanguageCode, counts: LessonC
     const name = tr(SKILL_NAMES[skill]);
     if (line) out.push({ id: `lesson_${skill}`, from: who, name, line, ready: getLessonStep(save, skill) > 0 && isLessonDue(save, who), place: getLessonPlace(save, skill), where: skill === 'fly' ? tr(['Caves and the mountain', 'Trong hang và trên núi']) : undefined });
     else if (skill === 'swim' && swimFirst) out.push({ id: 'lesson_swim', from: who, name, line: tr(['Finn at the lake teaches swimming', 'Ghé Finn ở bờ hồ học bơi']), place: { who } });
-    else if (!early && getLessonStep(save, skill) === 0 && isKnown(save, `met_${who}`) && isLessonDue(save, who)) out.push({ id: `lesson_${skill}`, from: who, name, line: tr([`${getName(who)} can teach you this`, `${getName(who)} dạy được, ghé hỏi thử`]), fresh: true, place: { who } });
+    else if (!early && getLessonStep(save, skill) === 0 && isKnown(save, `met_${who}`) && isLessonDue(save, who)) out.push({ id: `lesson_${skill}`, from: who, name, line: tr([`${getName(who, lang)} can teach you this`, `${getName(who, lang)} dạy được, ghé hỏi thử`]), fresh: true, place: { who } });
   }
 
   for (const id of getOpenFavors(save)) {
@@ -90,7 +93,7 @@ export function listQuests(save: PlayerSave, lang: LanguageCode, counts: LessonC
   const tower = early ? null : getTowerLine(save, vi);
   if (tower) out.push({ id: 'tower', from: 'otto', name: tr(['The Lantern Tower', 'Tháp Đèn']), line: tower, place: TOWER });
   if (!early) for (const id of Object.keys(FAVORS)) {
-    if (!getFavor(save, id) && isKnown(save, `met_${id}`) && getFavorTalk(save, id) === 'new') out.push({ id: `favor_${id}`, from: id, name: getName(id), line: tr([`${getName(id)} wants to ask you something`, `${getName(id)} có chuyện muốn nhờ`]), fresh: true, place: { who: id } });
+    if (!getFavor(save, id) && isKnown(save, `met_${id}`) && getFavorTalk(save, id) === 'new') out.push({ id: `favor_${id}`, from: id, name: getName(id, lang), line: tr([`${getName(id, lang)} wants to ask you something`, `${getName(id, lang)} có chuyện muốn nhờ`]), fresh: true, place: { who: id } });
   }
   return out;
 }
@@ -110,7 +113,7 @@ export function describePlace(quest: Quest, lang: LanguageCode): string {
   if (!place) return where ?? '';
   if (!('who' in place)) return getZoneLabel(getZoneAt(place.x, place.y), lang);
   const npc = TOWN_NPCS.find((n) => n.id === place.who);
-  return npc ? `${npc.name}, ${getZoneLabel(getZoneAt(npc.x, npc.y), lang)}` : '';
+  return npc ? `${getNpcName(npc, lang)}, ${getZoneLabel(getZoneAt(npc.x, npc.y), lang)}` : '';
 }
 
 /** What is behind the hero, the latest of each kind first. */
@@ -119,7 +122,7 @@ export function listDone(save: PlayerSave, lang: LanguageCode): Array<{ id: stri
   const chapter = getStoryStep(save)?.chapter ?? CHAPTERS.length;
   return [
     ...CHAPTERS.slice(0, chapter).map((c, i) => ({ id: `chapter_${i}`, from: 'maple', name: c.name[at], told: c.told[at] })).reverse(),
-    ...WATER_SKILLS.filter((s) => getLessonStep(save, s) >= LEARNED).map((s) => ({ id: s, from: TEACHER_OF[s], name: SKILL_NAMES[s][at], told: at ? `Đã học từ ${getName(TEACHER_OF[s])}.` : `Learnt from ${getName(TEACHER_OF[s])}.` })),
-    ...getDoneFavors(save).map((id) => ({ id: `favor_${id}`, from: id, name: FAVORS[id].title[at], told: `${getName(id)}: "${FAVORS[id].thanks[at]}"` })),
+    ...WATER_SKILLS.filter((s) => getLessonStep(save, s) >= LEARNED).map((s) => ({ id: s, from: TEACHER_OF[s], name: SKILL_NAMES[s][at], told: at ? `Đã học từ ${getName(TEACHER_OF[s], lang)}.` : `Learnt from ${getName(TEACHER_OF[s], lang)}.` })),
+    ...getDoneFavors(save).map((id) => ({ id: `favor_${id}`, from: id, name: FAVORS[id].title[at], told: `${getName(id, lang)}: "${FAVORS[id].thanks[at]}"` })),
   ];
 }

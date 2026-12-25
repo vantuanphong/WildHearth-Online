@@ -1,6 +1,8 @@
 import { MONSTER_META, PET_EVOLVED_META, getXpForNextLevel } from './data';
+import { getVariantName } from './bestiary';
+import { localize } from './content';
 import { FoodChoice, getFoodBond, takeItem } from './petFood';
-import { CaughtPet, FoodId, PetSpecies, PetRarity, PetSize, PetTrait, PlayerSave } from './types';
+import { CaughtPet, FoodId, PetSpecies, PetRarity, PetSize, PetTrait, LanguageCode, PlayerSave } from './types';
 
 export const TEAM_SIZE = 3;
 const PEN_ROOM = [20, 26, 32, 40];
@@ -124,6 +126,27 @@ export function trainPet(pet: CaughtPet, amount: number, heroLevel: number): num
 export function hasGivenName(pet: CaughtPet): boolean {
   const { titles, titlesVi } = PET_EVOLVED_META[pet.species];
   return / #\d+$/.test(pet.nickname) || [...titles, ...titlesVi, MONSTER_META[pet.species].name].includes(pet.nickname);
+}
+
+const STARTER = ['Sprout Slime', 'Slime Lá'];
+/** Every name the game gives by itself, in both languages. */
+const getGivenNames = (species: CaughtPet['species']): Array<[string, string]> => {
+  const { titles, titlesVi } = PET_EVOLVED_META[species];
+  const plain = MONSTER_META[species].name;
+  const variants = (['ember', 'frost'] as const).flatMap((v) => getVariantName(species, v) ?? []);
+  return [
+    ...titles.map((en, i): [string, string] => [en, titlesVi[i]]), [plain, localize(plain, 'vi')], [STARTER[0], STARTER[1]],
+    ...(variants.length ? Array.from({ length: variants.length / 2 }, (_, i): [string, string] => [variants[i * 2], variants[i * 2 + 1]]) : []),
+  ];
+};
+/** Names the game gave change with the language; those the player chose stay. */
+export function renamePets(pets: CaughtPet[], lang: LanguageCode) {
+  const [from, to] = lang === 'vi' ? [0, 1] : [1, 0];
+  for (const pet of pets) {
+    const [, name, tail] = /^(.*?)( #\d+)?$/.exec(pet.nickname)!;
+    const pair = getGivenNames(pet.species).find((p) => p[from] === name);
+    if (pair) pet.nickname = pair[to] + (tail ?? '');
+  }
 }
 
 export function getMealsLeft(pet: CaughtPet, day: number): number {

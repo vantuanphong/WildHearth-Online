@@ -6,7 +6,7 @@ import { LanguageCode } from './types';
 import { HOUSES, HOUSE_IDS, NpcService } from './village';
 
 /** What a piece of furniture does: opens a screen, puts the hero to bed, gives seeds, or says something. */
-export type FurnitureUse = { open: NpcService } | { sleep: true } | { seeds: true } | { say: [string, string] };
+export type FurnitureUse = { open: NpcService } | { sleep: true } | { seeds: true } | { sit: true } | { say: [string, string] };
 
 export interface Furniture {
   sprite: Extract<LoadedSpriteKey, FurnitureSpriteKey | 'slime' | 'sheep' | 'fox' | 'flowerPot' | 'berryBush' | 'blueberryBush' | 'barrel'>;
@@ -55,6 +55,7 @@ export function getDoorAt(x: number, y: number): Door | null {
   return DOORS.find((d) => Math.abs(d.x - x) < 38 && y > d.y - 12 && y < d.y + 46) ?? null;
 }
 
+const CHAIR: [[string, string], FurnitureUse] = [['Sit down', 'Ngồi nghỉ'], { sit: true }];
 const at = (sprite: Furniture['sprite'], x: number, y: number, h: number, label?: [string, string], use?: FurnitureUse): Furniture =>
   ({ sprite, x, y, h, label, use });
 
@@ -97,7 +98,7 @@ const VILLAGE: Record<string, Omit<Room, 'id'>> = {
       at('inShelf', 156, 16, 92, ['Old books', 'Tủ sách cũ'], say('"The first hearth was lit beside the great cherry tree."', '"Bếp lửa đầu tiên được nhóm bên gốc anh đào lớn."')),
       at('inWheel', 282, 40, 58, ['Cart wheel', 'Bánh xe cũ'], say('From the cart that brought the first villagers here.', 'Của chiếc xe chở những người đầu tiên tới làng.')),
       at('inTable', 160, 118, 50, ['Quests', 'Nhiệm vụ'], { open: 'quests' }),
-      at('inChair', 112, 122, 40), at('inPlant', 300, 176, 44), at('inPlant', 20, 176, 44),
+      at('inChair', 112, 122, 44, ...CHAIR), at('inPlant', 300, 176, 44), at('inPlant', 20, 176, 44),
     ],
   },
   hana: {
@@ -107,7 +108,7 @@ const VILLAGE: Record<string, Omit<Room, 'id'>> = {
       at('inStove', 64, 26, 100, ['Cook', 'Nấu ăn'], { open: 'kitchen' }),
       at('inCounter', 222, 26, 60, ['Worktop', 'Bàn bếp'], say('Carrots, chopped very evenly.', 'Cà rốt thái đều tăm tắp.')),
       at('inBarrels', 296, 30, 50, ['Stores', 'Đồ dự trữ'], say('Flour, salted fish and pickles.', 'Bột mì, cá muối với dưa chua.')),
-      at('inTable', 210, 124, 50), at('inChair', 164, 128, 40), at('inPlant', 22, 168, 42),
+      at('inTable', 210, 124, 50), at('inChair', 164, 128, 44, ...CHAIR), at('inPlant', 22, 168, 42),
     ],
   },
   otto: {
@@ -118,7 +119,7 @@ const VILLAGE: Record<string, Omit<Room, 'id'>> = {
       at('inBarrels', 144, 26, 48, ['Barrels', 'Thùng gỗ'], say('Nails, sorted by size.', 'Đinh, xếp theo từng cỡ.')),
       at('inWardrobe', 224, 18, 86, ['Wardrobe', 'Tủ áo'], say('Six identical green shirts.', 'Sáu cái áo xanh y như nhau.')),
       at('inBed', 278, 112, 82, ['Bed', 'Giường'], say('He built it himself. It does not creak.', 'Otto tự đóng, nằm không kêu cót két.')),
-      at('inChair', 80, 112, 40), at('inChest', 34, 168, 38, ['Chest', 'Rương'], say('Locked. Otto keeps the key.', 'Khoá rồi. Otto giữ chìa.')),
+      at('inChair', 80, 112, 44, ...CHAIR), at('inChest', 34, 168, 38, ['Chest', 'Rương'], say('Locked. Otto keeps the key.', 'Khoá rồi. Otto giữ chìa.')),
     ],
   },
   iris: {
@@ -150,7 +151,7 @@ const VILLAGE: Record<string, Omit<Room, 'id'>> = {
       at('inRack', 90, 0, 60, ['Trade fish', 'Mua bán cá'], { open: 'shop' }), at('inWindow', 166, -18, 42),
       at('inBarrels', 36, 32, 50, ['Barrels', 'Thùng gỗ'], say('Do not open. Bait.', 'Đừng mở. Mồi câu đó.')),
       at('inBed', 260, 76, 82, ['Bed', 'Giường'], say('There is sand in the sheets.', 'Ga giường toàn cát.')),
-      at('inTable', 150, 114, 48), at('inChair', 104, 118, 40),
+      at('inTable', 150, 114, 48), at('inChair', 104, 118, 44, ...CHAIR),
       at('inChest', 32, 164, 38, ['Chest', 'Rương'], say('A map with one corner torn off.', 'Tấm bản đồ rách mất một góc.')),
     ],
   },
@@ -170,7 +171,7 @@ function getHome(level: number): Omit<Room, 'id'> {
     at('inStove', w - 58, 26, 100, ['Cook', 'Nấu ăn'], { open: 'kitchen' }),
     at('inChest', 124, 24, 40, ['Improve your house', 'Sửa nhà'], { open: 'home' }),
     at('inTable', w / 2 + 16, 116, 50),
-    at('inChair', w / 2 - 32, 120, 40),
+    at('inChair', w / 2 - 32, 120, 44, ...CHAIR),
     at('inBasket', 36, 166, 34, ['Your pets', 'Thú cưng'], { open: 'pets' }),
     at('inTv', w - 62, 150, 50, ['Watch the forecast', 'Xem dự báo thời tiết'], { open: 'tv' }),
   ];

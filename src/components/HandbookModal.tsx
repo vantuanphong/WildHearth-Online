@@ -15,7 +15,7 @@ import { LessonCounts } from '../game/quests';
 import { getThingName } from '../game/things';
 import { ORES } from '../game/trades';
 import { MonsterSpecies, OreId, PetSpecies, PlayerSave, ZoneId } from '../game/types';
-import { TOWN_NPCS } from '../game/village';
+import { TOWN_NPCS, getNpcName } from '../game/village';
 import { getZoneAt } from '../game/zones';
 import { PixelItemIcon, PixelItemKind } from './CardArt';
 import { Face } from './Counter';
@@ -104,7 +104,7 @@ export function HandbookModal({ save, counts, onUpdate, onClaimQuest, onClose }:
                 <li key={n.id} className="panel-row">
                   <span className="panel-icon"><Face npc={n} /></span>
                   <span className="min-w-0 flex-1">
-                    <span className="block"><b>{n.name}</b><span className="text-soft">, {tr(...n.role)}, {getZoneLabel(getZoneAt(n.x, n.y), lang)}</span></span>
+                    <span className="block"><b>{getNpcName(n, lang)}</b><span className="text-soft">, {tr(...n.role)}, {getZoneLabel(getZoneAt(n.x, n.y), lang)}</span></span>
                     {notes.length > 0 && <span className="text-soft block text-[13px]">{notes.join('. ')}.</span>}
                   </span>
                   <span className="hearts" role="img" aria-label={tr(`${hearts} of ${MOST_HEARTS} hearts`, `${hearts}/${MOST_HEARTS} tim`)}>

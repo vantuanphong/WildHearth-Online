@@ -114,6 +114,9 @@ const VI: Record<string, string> = {
 };
 
 /** The player's language for a text that comes from data.ts. */
+/** What someone is called who picked no name. */
+export const NAMELESS: [string, string] = ['Wayfarer', 'Lữ khách'];
+
 export function localize(text: string, lang: LanguageCode = 'en'): string {
   return lang === 'vi' ? VI[text] ?? text : text;
 }

@@ -38,14 +38,14 @@ import {
   isPassiveCardAction,
   isStrikeCard,
 } from './data';
-import { localize } from './content';
+import { NAMELESS, localize } from './content';
 import {
   BAITS, BITES_A_DAY, BaitId, FishPlace, PLACE_NAME, RODS, getBaitOn, getBitesToday, getPulls, getRodLevel, getSetPrize, getWait, landFish, pickFish, rollSize as rollFishSize,
 } from './fish';
 import {
   BITE_TIME, RARITY, TIE_LEASH, TIE_REACH, Tied, getFill, getLuck, getResist, getTameNeed, listTameFood, rollRarity, rollSize,
 } from './taming';
-import { HOUSES, LAKE, NpcService, TOWN_NPCS, VILLAGE_PROPS, VILLAGE_STALLS, WorldNpc } from './village';
+import { HOUSES, LAKE, NpcService, TOWN_NPCS, VILLAGE_PROPS, VILLAGE_STALLS, WorldNpc, getNpcName } from './village';
 import { getHouseImage, getNpcImage, getStallImage, getVillageItems } from './villageScene';
 import { getQuestTitle, getWeaponLabel, getWeatherLabel, t } from './i18n';
 import { SLAM_IMPACT_DELAY, drawVfx, isVfxKind, prewarmVfx, vfxDuration } from './vfx';
@@ -125,6 +125,7 @@ import { BACK_AT, EPITHETS, MEETING_TIME, Meeting, RISE_AT, ROAR_AT, SKIP_FROM, 
 import { Gain, HOP, LANDED, addGain, drawDrop, drawDropNames, getDropColor, getDropRank, getDropReach, getInk, isDropGone, moveDrop, share, throwDrop } from './drops';
 import {
   TEAM_SIZE, TRAITS, getPetHp, getPetMaxHp, getTeam, getTraitEffect, hasGivenName, isPenFull, isResting, pickActive, rollTraits, strokePet, trainPet, SIZES, rollTraitsFor,
+  renamePets,
 } from './pets';
 import { takeItem } from './petFood';
 import { MOUNTS, whyNotRide } from './riding';
@@ -134,7 +135,7 @@ import {
 } from './north';
 import { drawNorthCover, drawNorthGround, getNorthOverview } from './northGround';
 import { countSlain, getBeastId, note, noteBag } from './handbook';
-import { CLOTHES, canRun, getBody, getClothesDue, getWornId } from './wardrobe';
+import { CLOTHES, canRun, getBody, getClothesDue, getSleeve, getWornId } from './wardrobe';
 import { getZoneAt } from './zones';
 import { drawDragonflies, getNorthLife, updateNorthLife } from './northLife';
 import { CLIFFS, RUBBLE, getSnowline, isOnCliff, setRubbleCleared } from './mountain';
@@ -171,6 +172,8 @@ import {
 } from './tower';
 import { drawBeam, drawCrewTool, drawFarLights, getCrewLean, getTowerImage, getTowerItems, getTowerLights } from './towerScene';
 import { BLOW_CARDS, BLOW_END, BladePose, Blow, DROP, FREE, FLAT, HOLD, ON_BACK, READY, SHOULDER, TOUCH, TRAILING, WALL, getBladeLine, getBlowPose, getBlowWalk, getFling, isCommitted } from './heavy';
+import { STROKES, getSeated, getSwimmer } from './posture';
+import { BENCHES, Seat, getBenchNear } from './seats';
 import { Gust, drawGust, isGustOver, makeGust } from './gust';
 import { getNoticeBoard, getWildPlot } from './signpost';
 import { WEAPONS, WeaponId, getChosen, getHeld, holdWeapon, ownsWeapon } from './weapons';
@@ -210,8 +213,6 @@ interface Villager extends WorldNpc {
 }
 
 const NPC_REACH = 76;
-/** Benches around the fountain. */
-const BENCHES: Array<[number, number]> = [[274, 344], [470, 344], [372, 458]];
 
 const TOWN_SPAWN = { x: 418, y: 412 };
 
@@ -516,6 +517,7 @@ export class WildHearthEngine {
     this.ctx = canvas.getContext('2d')!;
     this.callbacks = callbacks;
     this.save = initialSave;
+    this.translateNames(this.save.language ?? 'en');
 
     this.stamina = getHeroMaxStamina(this.save);
     this.spawnCooldowns = SPAWN_POINTS.map(() => 0);
@@ -1307,6 +1309,55 @@ export class WildHearthEngine {
       : this.tr('Cracked ground, hollow below. Nora at the gate knows how to break it.', 'Đất chỗ này nứt, bên dưới rỗng. Nora ở cổng biết cách dậm vỡ.'), 'info');
   }
 
+  /** On a bench or a chair. */
+  private seat: Seat | null = null;
+
+  private takeSeat(x: number, y: number, up: number) {
+    this.dismount();
+    this.stopWork();
+    this.jump = null;
+    this.sit = null;
+    this.fishingState = 'idle';
+    this.swingTimer = 0;
+    this.heroPose = 'none';
+    this.heroPoseTimer = 0;
+    this.bufferedAction = null;
+    if (this.blocking) this.setBlockingState(false);
+    this.seat = { x, y, from: { x: this.px, y: this.py }, since: this.elapsed, up };
+    [this.px, this.py] = [x, y];
+    this.pFacing = Math.PI / 2;
+    sfx.pickup();
+    this.pushHud();
+  }
+
+  /** Back to where he stood before, which is always free ground. */
+  private leaveSeat() {
+    if (!this.seat) return;
+    [this.px, this.py] = [this.seat.from.x, this.seat.from.y];
+    this.seat = null;
+    this.pushHud();
+  }
+
+  /** Keeps him in place, or lets him up as soon as he does anything else. */
+  private updateSeat(dt: number) {
+    const s = this.seat;
+    if (!s) return;
+    // Carried off somewhere: a door, the map, a night's sleep
+    if (Math.hypot(this.px - s.x, this.py - s.y) > 60) {
+      this.seat = null;
+      return;
+    }
+    const move = this.getMoveVector();
+    if (move.x || move.y || this.sit || this.jump || this.flight || this.riding || this.blocking || this.blow || this.swingTimer > 0 || this.dashTimer > 0 || this.heroPoseTimer > 0 || this.hitFlash > 0 || this.vista || this.placing) {
+      this.leaveSeat();
+      return;
+    }
+    [this.px, this.py] = [s.x, s.y];
+    this.pMoveAmp = 0;
+    this.heroIdleTime = 0;
+    if (!this.getPrey(260).length) this.save.hp = Math.min(this.getEffectiveMaxHp(), this.save.hp + this.getEffectiveMaxHp() * 0.012 * dt);
+  }
+
   /** Seated, breathing. */
   private sit: Sit | null = null;
   /** Breath kept back for when stamina runs low. */
@@ -1775,8 +1826,16 @@ export class WildHearthEngine {
     this.pushHud();
   }
 
+  /** Names nobody chose follow the language; chosen ones stay. */
+  private translateNames(lang: LanguageCode) {
+    renamePets(this.save.pets, lang);
+    if (!this.save.heroName || NAMELESS.includes(this.save.heroName)) this.save.heroName = this.tr(...NAMELESS);
+  }
+
   public setLanguage(lang: LanguageCode) {
     this.save.language = lang;
+    this.npcSpeech = {};
+    this.translateNames(lang);
     writeSave(this.save);
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
@@ -1966,6 +2025,7 @@ export class WildHearthEngine {
     const { use } = piece;
     if (!use) return;
     if ('sleep' in use) this.sleepUntilMorning();
+    else if ('sit' in use) this.takeSeat(piece.x, piece.y - 11, 5);
     else if ('seeds' in use) this.gatherSeeds();
     else if ('open' in use) this.callbacks.onOpenModal(use.open, this.indoors?.door.id);
     else {
@@ -2022,7 +2082,8 @@ export class WildHearthEngine {
       this.pMoveAmp = Math.max(0, this.pMoveAmp - dt * 8);
       this.heroIdleTime += dt;
     }
-    const spot = moveInRoom(room, this.px + move.x * 150 * dt, this.py + move.y * 150 * dt, 12);
+    this.updateSeat(dt);
+    const spot = this.seat ? { ...this.seat, leaving: false } : moveInRoom(room, this.px + move.x * 150 * dt, this.py + move.y * 150 * dt, 12);
     this.px = spot.x;
     this.py = spot.y;
     if (spot.leaving && move.y > 0) {
@@ -2204,6 +2265,13 @@ export class WildHearthEngine {
       this.callbacks.onOpenModal('story');
       return;
     }
+    if (this.seat) {
+      // One's own bench can be taken along while it is in hand
+      const own = this.indoors ? null : this.getPieceNear();
+      this.leaveSeat();
+      if (own?.id === 'bench') this.pickUpPiece(own);
+      return;
+    }
     if (this.sit && !this.drill) {
       getUp(this.sit);
       return;
@@ -2340,6 +2408,11 @@ export class WildHearthEngine {
       else this.startChop(wild);
       return;
     }
+    const bench = this.getBench();
+    if (bench) {
+      this.takeSeat(bench.x, bench.y - 4, 5);
+      return;
+    }
     const dear = this.getPetToStroke();
     if (dear) {
       let gain = strokePet(dear.pet, this.save.dayCount);
@@ -2367,6 +2440,11 @@ export class WildHearthEngine {
       return;
     }
     this.showToast(this.tr('Nothing to do here', 'Ở đây không có gì để làm'), 'info');
+  }
+
+  private getBench() {
+    if (this.indoors || this.isAloft() || this.swimming || this.riding || this.fishingState !== 'idle' || this.getPrey(200).length) return null;
+    return getBenchNear(this.save, this.px, this.py);
   }
 
   private isBy(spot: { x: number; y: number }): boolean {
@@ -3612,7 +3690,7 @@ export class WildHearthEngine {
     this.save = save;
     const who = this.npcs.find((n) => n.id === ready[0]);
     if (who) {
-      this.tell(this.tr(`Done. ${who.name} will want to hear about it.`, `Xong rồi, về kể cho ${who.name} nghe đi.`), 'good');
+      this.tell(this.tr(`Done. ${getNpcName(who, 'en')} will want to hear about it.`, `Xong rồi, về kể cho ${getNpcName(who, 'vi')} nghe đi.`), 'good');
       sfx.synergy();
     }
     this.callbacks.onSaveChange({ ...this.save });
@@ -3739,6 +3817,7 @@ export class WildHearthEngine {
       this.py += bank.y * 125 * dt;
     }
     this.swimStroke -= dt * (moving ? 1 : 0.35);
+    this.armRound = (this.armRound + dt * (moving ? 1.25 : 0.5)) % 1;
     if (this.swimStroke <= 0) {
       this.swimStroke = 0.55;
       this.waterRings.push({ x: this.px, y: this.py + 4, life: 1 });
@@ -4018,6 +4097,8 @@ export class WildHearthEngine {
   private swimming = false;
   private washed = false;
   private swimStroke = 0;
+  /** How far round both arms are, in turns. */
+  private armRound = 0;
 
   /** Not while in the water. Says so, but not every time. */
   private isBusySwimming(roofToo = true): boolean {
@@ -7955,6 +8036,7 @@ export class WildHearthEngine {
     this.updateDig(dt);
     this.updateSwim(dt);
     this.updateGust(dt);
+    this.updateSeat(dt);
     if (!this.indoors) this.noteForFriends({ at: { x: this.px, y: this.py } });
     // The better the fire burns, the more good it does to stand by it
     if (this.isByHearth(120) && !this.getPrey(260).length) this.save.hp = Math.min(this.getEffectiveMaxHp(), this.save.hp + this.getEffectiveMaxHp() * 0.012 * getHearthLevel(this.save) * dt);
@@ -9018,7 +9100,7 @@ export class WildHearthEngine {
     } else if (door) {
       hint = door.id === 'grotto' ? this.tr('Step through the falls', 'Bước qua màn nước') : this.tr('Go inside', 'Vào nhà');
     } else if (npc) {
-      hint = `${npc.name}, ${this.tr(npc.role[0], npc.role[1])}`;
+      hint = `${getNpcName(npc, this.save.language)}, ${this.tr(npc.role[0], npc.role[1])}`;
     } else if (!this.indoors && this.isBy(CHEST)) {
       hint = this.tr('Farm chest', 'Rương nông trại');
     } else if (!this.indoors && this.isBy(TROUGH)) {
@@ -9027,7 +9109,7 @@ export class WildHearthEngine {
       const { room } = this.indoors;
       const piece = getFurnitureNear(room, this.px, this.py);
       const host = this.getHostNear();
-      if (host) hint = `${host.name}, ${this.tr(host.role[0], host.role[1])}`;
+      if (host) hint = `${getNpcName(host, this.save.language)}, ${this.tr(host.role[0], host.role[1])}`;
       else if (piece?.label) hint = roomLabel(piece.label, this.save.language);
       else if (isNearExit(room, this.px, this.py)) hint = this.tr('Go outside', 'Ra ngoài');
     } else {
@@ -9074,6 +9156,7 @@ export class WildHearthEngine {
     if (ripe) hint = this.tr(`Pick ${FRUIT_META[ripe.fruit].name}`, `Hái ${localize(FRUIT_META[ripe.fruit].name, 'vi')}`);
     const wild = hint || this.dig || this.chop || this.planting || this.fishingState !== 'idle' ? null : this.getWoodNear();
     if (wild) hint = this.getWoodHint(wild);
+    if (!hint && this.getBench()) hint = this.tr('Sit down', 'Ngồi nghỉ');
     const dear = hint ? null : this.getPetToStroke();
     if (dear) hint = this.tr(`Stroke ${dear.pet.nickname}`, `Vuốt ve ${dear.pet.nickname}`);
     if (!hint && this.fishingState !== 'idle') hint = this.fishingState === 'bite' ? this.tr('Reel in!', 'Kéo cần!') : this.tr('Waiting for a bite...', 'Đang chờ cá cắn câu...');
@@ -9106,6 +9189,7 @@ export class WildHearthEngine {
       windAuraCard?.actionId === 'aura_wind'
         ? 0.85 * Math.max(0.68, 1 - 0.13 * this.getPassiveScale(windAuraCard))
         : 0.85;
+    if (this.seat) hint = !this.indoors && this.getPieceNear()?.id === 'bench' ? this.tr('Pick up the bench', 'Cất ghế gỗ') : this.tr('Stand up', 'Đứng dậy');
     // Out of reach of everything below
     if (this.roof) hint = null;
     this.hintShown = Boolean(hint);
@@ -9166,7 +9250,7 @@ export class WildHearthEngine {
       invulnActive: this.invulnTimer > 0.1,
       dashCooldownSec: Math.max(0, Number(this.dashCooldown.toFixed(1))),
       knockoutFade: this.knockoutFade,
-      heroName: this.save.heroName ?? 'Wanderer',
+      heroName: this.save.heroName ?? this.tr(...NAMELESS),
       heroTint: this.save.heroTint ?? '#F2C864',
       look: this.save.look,
       worn: this.save.worn,
@@ -10096,7 +10180,7 @@ export class WildHearthEngine {
     }
     const houseBelow = this.getHouseBelow();
     /** On a roof the hero is in front of the house. */
-    const heroDepth = houseBelow ? Math.max(this.py, houseBelow.front + 1) : this.py;
+    const heroDepth = this.seat ? this.seat.y + 5 : houseBelow ? Math.max(this.py, houseBelow.front + 1) : this.py;
     renderList.push(
       ...getVillageItems(ctx, {
         elapsed: this.elapsed,
@@ -10163,7 +10247,7 @@ export class WildHearthEngine {
     for (const s of this.airSteps) renderList.push({ y: heroDepth - 0.5, draw: () => this.drawAirStep(ctx, s) });
     if (this.swimming) {
       // A dive leaves only bubbles
-      if (this.dashTimer <= 0) renderList.push({ y: this.py, draw: () => this.drawAfloat(ctx, this.px, this.py, 15, () => this.drawPlayer(ctx)) });
+      if (this.dashTimer <= 0) renderList.push({ y: this.py, draw: () => this.drawAfloat(ctx, this.px, this.py, 11, () => this.drawPlayer(ctx)) });
     } else if (this.drill?.kind === 'breath') {
       renderList.push({ y: this.py, draw: () => this.drawAfloat(ctx, this.px, this.py, 27, () => this.drawPlayer(ctx)) });
     } else if (this.flight) {
@@ -10196,7 +10280,7 @@ export class WildHearthEngine {
           ctx.translate(0, -Math.round(this.getFloor()));
           this.drawPlayer(ctx);
           if (this.sit) drawAir(ctx, this.sit, this.px, this.py + 13);
-          if (evening > 0.45) this.drawHandLantern(ctx);
+          if (evening > 0.45 && !this.seat) this.drawHandLantern(ctx);
           ctx.restore();
         },
       });
@@ -11422,8 +11506,15 @@ export class WildHearthEngine {
       : this.sit ? getSitPose(this.sit) : this.jump && !isAttacking && !this.blocking ? getJumpPose(this.jump) : null;
     const isWalkingFrame = this.pMoveAmp > 0.25 && Math.sin(this.pBob) > 0;
     const activeHeroKey = blowPose ? blowPose.sprite === 'hero' && isWalkingFrame ? 'heroWalk' : blowPose.sprite : leap ? leap.sprite : isAttacking ? 'heroAttack' : run ? run.key : isWalkingFrame ? 'heroWalk' : 'hero';
-    const heroSprite = this.getHero(activeHeroKey) ?? this.getHero('hero');
-    const heroFlashKey = getLoadedSprite(activeHeroKey) ? activeHeroKey : 'hero';
+    const standing = this.getHero('hero');
+    const paddles = this.swimming && this.pMoveAmp > 0.3;
+    const stroke = Math.floor(this.armRound * STROKES) % STROKES;
+    // Now and then a foot swings
+    const idle = this.seat ? (this.elapsed - this.seat.since) % 7 : 0;
+    const foot = idle > 3 && idle < 5.4 ? (Math.floor(idle / 0.3) % 2 ? (Math.floor(idle / 0.6) % 2 ? 1 : -1) : 0) : 0;
+    const posture = !standing ? null : this.swimming ? getSwimmer(standing, stroke, paddles, getSleeve(this.save.worn)) : this.seat ? getSeated(standing, foot) : null;
+    const heroSprite = posture ?? this.getHero(activeHeroKey) ?? standing;
+    const heroFlashKey = posture ? (this.swimming ? `swim${stroke}${paddles}` : `seat${foot}`) : getLoadedSprite(activeHeroKey) ? activeHeroKey : 'hero';
     const facingLeft = Math.cos(this.pFacing) < -0.15;
     const invulnBlink = this.invulnTimer > 0.08 && Math.floor(this.elapsed * 18) % 2 === 0;
     // Snappy cubic swing curve: anticipation windup -> explosive whip-through -> soft settle
@@ -11453,15 +11544,15 @@ export class WildHearthEngine {
 
     ctx.save();
     if (invulnBlink) ctx.globalAlpha = 0.55;
-    ctx.translate(Math.round(this.px) + jolt, Math.round(this.py + 13 - (run ? 0 : bob) - poseJumpY));
+    ctx.translate(Math.round(this.px) + jolt, Math.round(this.py + 13 - (run ? 0 : bob) - poseJumpY - (this.seat?.up ?? 0)));
     if (facingLeft) {
       ctx.scale(-1, 1);
     }
     if (heroSprite) {
-      const targetH = leap || blowPose || run ? Math.round(heroSprite.height * HERO_SCALE) : Math.round(((isAttacking ? 58 : 56) * heroSprite.height) / getBody(heroSprite).height);
+      const targetH = leap || blowPose || run ? Math.round(heroSprite.height * HERO_SCALE) : Math.round(((isAttacking ? 58 : 56) * heroSprite.height) / getBody((posture && standing) || heroSprite).height);
       const dw = Math.round((heroSprite.width / heroSprite.height) * targetH);
       const breath = 1 + Math.sin(this.elapsed * 3.8) * 0.022;
-      const waddle = isAttacking || this.blocking || run ? 0 : Math.sin(this.pBob) * 0.072 * this.pMoveAmp;
+      const waddle = isAttacking || this.blocking || run ? 0 : this.swimming ? Math.sin(this.armRound * Math.PI * 4) * 0.05 + 0.1 * this.pMoveAmp : Math.sin(this.pBob) * 0.072 * this.pMoveAmp;
       const swingLean = blowPose ? blowPose.lean : this.swingTimer > 0 ? 0.16 * swingEase : 0;
       const slamSquash = this.heroPose === 'slam' && poseP > slamLand ? Math.sin(((poseP - slamLand) / (1 - slamLand)) * Math.PI) : 0;
       const blockSquashX = this.blocking ? 1.07 * blockBrace : 1;
@@ -11501,7 +11592,7 @@ export class WildHearthEngine {
     ctx.restore();
 
     if (blade && !bladeBehind) putBlade();
-    if (this.swimming || leap) return;
+    if (posture || leap) return;
     if (dig) {
       // The weapon hangs away while both hands are on the pick or the axe
       ctx.save();
@@ -11691,7 +11782,7 @@ export class WildHearthEngine {
     if (!speech && !this.feast && (this.isStoryWith(npc.id) || isTowerDue(this.save, npc.id) || isLessonDue(this.save, npc.id) || getFavorTalk(this.save, npc.id))) this.drawDueMark(ctx, x, y - height - (near ? 24 : 6));
     if (this.feast) return;
     if (!speech && !near) return;
-    const text = speech ? speech.text : npc.name;
+    const text = speech ? speech.text : getNpcName(npc, this.save.language);
     ctx.save();
     ctx.globalAlpha = speech ? Math.min(1, speech.timer / 0.3) : 1;
     ctx.font = '14px "VT323", monospace';

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { sfx } from '../game/audio';
-import { localize } from '../game/content';
+import { NAMELESS, localize } from '../game/content';
 import { FISH_META, HERO_TINTS, getUnlockedSlots, getWeaponDamageBonus } from '../game/data';
 import { JOBS } from '../game/petWork';
 import { NO_STATS, STAT_META, StatId, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getResetCost, getStatBonus } from '../game/stats';
@@ -38,7 +38,7 @@ export function HeroProfileModal({ save, onUpdate, onClose }: HeroProfileModalPr
   const species = new Set([...(save.caughtSpecies ?? []), ...save.pets.map((p) => p.species)]).size;
 
   const rename = (draft: string) => {
-    const heroName = draft.trim().slice(0, 18) || 'Wayfarer';
+    const heroName = draft.trim().slice(0, 18) || tr(...NAMELESS);
     if (heroName === save.heroName) return;
     sfx.pickup();
     onUpdate({ ...save, heroName });
@@ -98,7 +98,7 @@ export function HeroProfileModal({ save, onUpdate, onClose }: HeroProfileModalPr
               <input
                 type="text"
                 maxLength={18}
-                defaultValue={save.heroName ?? 'Wayfarer'}
+                defaultValue={save.heroName ?? tr(...NAMELESS)}
                 aria-label={tr('Name', 'Tên')}
                 onBlur={(e) => rename(e.target.value)}
                 onKeyDown={(e) => {

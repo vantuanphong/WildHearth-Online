@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PixelIcon } from './PixelIcon';
 import { sfx } from '../game/audio';
+import { NAMELESS } from '../game/content';
 import { DYES, LOOK_PARTS, PART_NAMES, readLook, rollLook } from '../game/heroLook';
 import { t } from '../game/i18n';
 import { HeroLook, LanguageCode, Worn } from '../game/types';
@@ -32,7 +33,7 @@ export function HeroMaker({ lang, look: worn, clothes, onDone, onClose }: HeroMa
     sfx.pickup();
     setLook(next);
   };
-  const done = () => onDone(look, name.trim() || tr('Wayfarer', 'Lữ khách'));
+  const done = () => onDone(look, name.trim() || tr(...NAMELESS));
 
   return (
     <Panel title={worn ? tr('Change colours', 'Đổi màu') : tr('Who are you?', 'Bạn là ai?')} lang={lang} narrow fit onClose={onClose}>

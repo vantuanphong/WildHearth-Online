@@ -14,6 +14,8 @@ interface Clothes {
 }
 interface Outfit extends Clothes {
   drawn: Partial<Record<LookPart, Shades>>;
+  /** Where a sleeve shows in the standing picture. */
+  sleeve: Box;
 }
 type Box = [left: number, top: number, right: number, bottom: number];
 interface Hat extends Clothes {
@@ -31,6 +33,7 @@ export const OUTFITS: Record<OutfitId, Outfit> = {
     does: ['Water one bed and the beds next to it are watered too.', 'Tưới một luống, các luống sát bên cũng ướt theo.'],
     from: { trade: 'farm', level: 3 },
     drawn: { cloak: [48, 65, 92], tunic: [150, 203, 241] },
+    sleeve: [5, 45, 10, 51],
   },
 };
 
@@ -87,6 +90,9 @@ export function getOutfit(pose: string, worn: Worn | undefined) {
   const mask = getClothing(`outfits/${worn.outfit}/${pose}.mask`);
   return sprite && mask ? { sprite, mask, drawn: OUTFITS[worn.outfit].drawn } : null;
 }
+
+/** The part of the standing picture swimming arms take their cloth from. */
+export const getSleeve = (worn: Worn | undefined) => (getOutfit('hero', worn) ? OUTFITS[worn!.outfit!].sleeve : undefined);
 
 /** Whether the run is drawn in these clothes; without it he takes the old two steps. */
 export const canRun = (worn: Worn | undefined): boolean => !worn?.outfit || Boolean(getClothing(`outfits/${worn.outfit}/heroRun1`));
