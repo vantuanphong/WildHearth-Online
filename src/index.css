@@ -440,7 +440,7 @@ h2, h3, h4 { font-weight: 400; }
 
 /* A shop counter or an open bag: things on dark wood, writing on paper notes */
 .panel-counter {
-  border-image: none;
+  border-image-source: none;
   border-color: #2A170C;
   background: linear-gradient(rgba(35, 18, 8, 0.62), rgba(35, 18, 8, 0.62)), url('./assets/ui/planks.png') 0 0 / 192px 96px;
   box-shadow: inset 0 6px 0 rgba(20, 10, 4, 0.45);
