@@ -159,7 +159,7 @@ export function HeroProfileModal({
         <>
           <div className="mb-6 flex items-end gap-4">
             <span className="panel-icon h-24 w-24 p-1">
-              <HeroPortrait look={save.look} />
+              <HeroPortrait look={save.look} worn={save.worn} />
             </span>
             <div className="min-w-0 flex-1">
               <input

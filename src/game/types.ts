@@ -326,6 +326,7 @@ export interface PlayerSave {
   heroTint?: string;
   /** Places in the lists of colours in heroLook.ts. */
   look?: HeroLook;
+  worn?: Worn;
   presetNames?: [string, string];
   caughtSpecies?: PetSpecies[];
   caughtFishSpecies?: FishId[];
@@ -426,6 +427,7 @@ export interface LiveHudSnapshot {
   heroName: string;
   heroTint: string;
   look?: HeroLook;
+  worn?: Worn;
   activeSynergySlots: number[];
   hitCombo: number;
   lastCardFiredAt: number;
@@ -453,6 +455,14 @@ export interface LiveHudSnapshot {
   language: LanguageCode;
   nightMiniBossAlive: boolean;
   equippedRelic: RelicWeaponId | null;
+}
+
+export type OutfitId = 'farmer';
+export type HatId = 'straw';
+/** What the hero has on. Without an outfit, the traveller's cloak he came in. */
+export interface Worn {
+  outfit?: OutfitId;
+  hat?: HatId;
 }
 
 export interface HeroLook {
