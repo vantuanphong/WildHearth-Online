@@ -109,17 +109,22 @@ export type LoadedTileKey =
 const spriteUrls = import.meta.glob<string>('../assets/sprites/*.png', { eager: true, query: '?url', import: 'default' });
 /** Which part of the hero each pixel is, see tools/hero_masks.py. */
 const maskUrls = import.meta.glob<string>('../assets/masks/*.png', { eager: true, query: '?url', import: 'default' });
+/** Outfits, their masks and hats, see wardrobe.ts. */
+const clothUrls = import.meta.glob<string>('../assets/{outfits,hats}/*/*.png', { eager: true, query: '?url', import: 'default' });
 const tileUrls = import.meta.glob<string>('../assets/tiles/*.png', { eager: true, query: '?url', import: 'default' });
 
 const cache = new Map<LoadedSpriteKey | LoadedPoseKey, HTMLCanvasElement>();
 const tileCache = new Map<LoadedTileKey, HTMLCanvasElement>();
 const maskCache = new Map<string, HTMLCanvasElement>();
+const clothCache = new Map<string, HTMLCanvasElement>();
 const listeners = new Set<() => void>();
 let tileRevision = 0;
 let started = false;
-let left = Object.keys(spriteUrls).length + Object.keys(maskUrls).length + Object.keys(tileUrls).length;
+let left = Object.keys(spriteUrls).length + Object.keys(maskUrls).length + Object.keys(clothUrls).length + Object.keys(tileUrls).length;
 
-function loadAll(urls: Record<string, string>, done: (key: string, canvas: HTMLCanvasElement) => void) {
+const getFileName = (path: string) => path.slice(path.lastIndexOf('/') + 1, -4);
+
+function loadAll(urls: Record<string, string>, done: (key: string, canvas: HTMLCanvasElement) => void, toKey = getFileName) {
   for (const [path, url] of Object.entries(urls)) {
     const img = new Image();
     img.onload = () => {
@@ -128,7 +133,7 @@ function loadAll(urls: Record<string, string>, done: (key: string, canvas: HTMLC
       canvas.height = img.height;
       canvas.getContext('2d')!.drawImage(img, 0, 0);
       rememberOriginal(canvas, img);
-      done(path.slice(path.lastIndexOf('/') + 1, -4), canvas);
+      done(toKey(path), canvas);
       left -= 1;
       listeners.forEach((cb) => cb());
     };
@@ -145,6 +150,7 @@ export function ensureSpritesLoaded(): void {
   started = true;
   loadAll(spriteUrls, (key, canvas) => cache.set(key as LoadedSpriteKey | LoadedPoseKey, canvas));
   loadAll(maskUrls, (key, canvas) => maskCache.set(key, canvas));
+  loadAll(clothUrls, (key, canvas) => clothCache.set(key, canvas), (path) => path.slice('../assets/'.length, -4));
   loadAll(tileUrls, (key, canvas) => {
     tileCache.set(key as LoadedTileKey, canvas);
     tileRevision += 1;
@@ -157,6 +163,11 @@ export function getLoadedSprite(key: LoadedSpriteKey | LoadedPoseKey): HTMLCanva
 
 export function getLoadedMask(key: LoadedSpriteKey): HTMLCanvasElement | null {
   return maskCache.get(key) ?? null;
+}
+
+/** By its path under src/assets, like "outfits/farmer/hero". */
+export function getClothing(path: string): HTMLCanvasElement | null {
+  return clothCache.get(path) ?? null;
 }
 
 export function getLoadedTile(key: LoadedTileKey): HTMLCanvasElement | null {

@@ -1,6 +1,7 @@
-import { getLoadedMask, getLoadedSprite, LoadedSpriteKey } from './assetLoader';
+import { getLoadedMask, getLoadedSprite, getSpritesLeft, LoadedSpriteKey } from './assetLoader';
 import { readPixels } from './tileAverage';
-import { HeroLook } from './types';
+import { HeroLook, Worn } from './types';
+import { getOutfit, getWornId, putOnHat, Shades } from './wardrobe';
 
 export type LookPart = keyof HeroLook;
 type Ramp = [dark: string, mid: string, light: string];
@@ -52,7 +53,7 @@ export const DYES: Record<LookPart, Dye[]> = {
 /** Red channel of a mask, see tools/hero_masks.py. */
 const MARK: Record<number, LookPart> = { 40: 'cloak', 80: 'tunic', 120: 'skin', 160: 'hair' };
 /** How bright the shadow, body and light of each part were drawn, 0 to 255. */
-const DRAWN: Record<LookPart, [number, number, number]> = { cloak: [29, 54, 94], tunic: [54, 117, 156], skin: [102, 196, 217], hair: [33, 66, 130] };
+const DRAWN: Record<LookPart, Shades> = { cloak: [29, 54, 94], tunic: [54, 117, 156], skin: [102, 196, 217], hair: [33, 66, 130] };
 
 export const PLAIN: HeroLook = { hair: 0, skin: 0, cloak: 0, tunic: 0 };
 
@@ -70,9 +71,8 @@ export const rollLook = (): HeroLook => {
 const parse = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
 /** The colour for every brightness, running through the three of the dye. */
-function buildRamp(part: LookPart, ramp: Ramp): Uint8ClampedArray {
+function buildRamp(ramp: Ramp, [low, mid, high]: Shades): Uint8ClampedArray {
   const table = new Uint8ClampedArray(256 * 3);
-  const [low, mid, high] = DRAWN[part];
   const stops: Array<[number, number[]]> = [[0, parse(ramp[0]).map((v) => v * 0.35)], [low, parse(ramp[0])], [mid, parse(ramp[1])], [high, parse(ramp[2])], [255, parse(ramp[2]).map((v) => v + (255 - v) * 0.45)]];
   for (let l = 0; l < 256; l += 1) {
     const i = Math.max(1, stops.findIndex(([at]) => at >= l));
@@ -85,14 +85,24 @@ function buildRamp(part: LookPart, ramp: Ramp): Uint8ClampedArray {
 
 const dressed = new Map<LoadedSpriteKey, { look: string; image: HTMLCanvasElement }>();
 
-/** A drawing of the hero in the chosen colours. */
-export function getDressedHero(key: LoadedSpriteKey, look: HeroLook | undefined): HTMLCanvasElement | null {
-  const plain = getLoadedSprite(key);
-  if (!plain || !look || LOOK_PARTS.every((part) => !look[part])) return plain;
-  const id = LOOK_PARTS.map((part) => look[part]).join();
+/** A drawing of the hero in the chosen colours and clothes. */
+export function getDressedHero(key: LoadedSpriteKey, look: HeroLook | undefined, worn?: Worn): HTMLCanvasElement | null {
+  const outfit = getOutfit(key, worn);
+  const plain = outfit?.sprite ?? getLoadedSprite(key);
+  const dyed = look && LOOK_PARTS.some((part) => look[part]);
+  if (!plain || (!dyed && !outfit)) return plain;
+  const id = `${dyed ? LOOK_PARTS.map((part) => look[part]).join() : ''}/${outfit ? getWornId(worn) : ''}`;
   const known = dressed.get(key);
   if (known?.look === id) return known.image;
-  const mask = getLoadedMask(key);
+  const coloured = dyed ? dyeHero(plain, outfit?.mask ?? getLoadedMask(key), look, { ...DRAWN, ...outfit?.drawn }) : plain;
+  // Hats go on bare heads only, and the traveller has his hood up
+  const image = outfit ? putOnHat(key, worn, coloured) : coloured;
+  // While pictures are still on their way it may lack its hat
+  if (image !== plain && !getSpritesLeft()) dressed.set(key, { look: id, image });
+  return image;
+}
+
+function dyeHero(plain: HTMLCanvasElement, mask: HTMLCanvasElement | null, look: HeroLook, drawn: Record<LookPart, Shades>): HTMLCanvasElement {
   if (!mask) return plain;
 
   const image = readPixels(plain);
@@ -100,7 +110,7 @@ export function getDressedHero(key: LoadedSpriteKey, look: HeroLook | undefined)
   const { data } = image;
   const ramps = LOOK_PARTS.reduce<Partial<Record<LookPart, Uint8ClampedArray>>>((all, part) => {
     const { ramp } = DYES[part][look[part]] ?? {};
-    return ramp ? { ...all, [part]: buildRamp(part, ramp) } : all;
+    return ramp ? { ...all, [part]: buildRamp(ramp, drawn[part]) } : all;
   }, {});
   for (let i = 0; i < data.length; i += 4) {
     const table = ramps[MARK[marks[i]]];
@@ -112,6 +122,5 @@ export function getDressedHero(key: LoadedSpriteKey, look: HeroLook | undefined)
   canvas.width = plain.width;
   canvas.height = plain.height;
   canvas.getContext('2d')!.putImageData(image, 0, 0);
-  dressed.set(key, { look: id, image: canvas });
   return canvas;
 }
