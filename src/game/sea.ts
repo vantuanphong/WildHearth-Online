@@ -9,6 +9,8 @@ export const SEA_TOP = 76;
 export const SEA_BOTTOM = 1850;
 /** Past this line the swell throws a small boat back. */
 export const SWELL_X = -4240;
+/** As far as anybody gets under oars, before the wind is back. */
+export const CALM_X = -1900;
 
 export type IsleId = 'gull' | 'rest' | 'bar' | 'keeper' | 'wreck';
 export interface Isle { id: IsleId; name: Text; x: number; y: number; rx: number; ry: number; ground: 'rock' | 'grass' | 'sand' }
@@ -55,7 +57,7 @@ export function getSeaName(x: number, y: number): Text {
   const isle = getIsleAt(x, y);
   if (isle) return isle.name;
   if (isOnReef(x, y)) return REEF.name;
-  return x > -1900 ? ['Lantern Bay', 'Vịnh Đèn'] : ['Coral Shelf', 'Thềm San Hô'];
+  return x > CALM_X ? ['Lantern Bay', 'Vịnh Đèn'] : ['Coral Shelf', 'Thềm San Hô'];
 }
 
 /** The way to the closest shore. */

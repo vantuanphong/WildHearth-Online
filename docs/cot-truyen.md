@@ -32,7 +32,7 @@ Thợ mộc Otto kể gần cầu tàu từng có Tháp Đèn do ông nội mìn
 
 ## 3. Những nơi xa làng
 
-**Ngoài biển.** Bạn đóng xuồng ra khơi, tới Đảo Người Giữ Đèn, chính là nơi có người thắp đèn. Tháp bên làng mà sáng lên là Orla bên này thắp đèn trả lời.
+**Ngoài biển.** Khi chim ưng còn giữ gió, ngoài biển lặng ngắt: xuồng chỉ chèo tay loanh quanh trong vịnh, ra xa là bị dòng nước đẩy về. Hạ chim xong gió mới thổi ra tới biển, lúc đó căng buồm đi về phía tây được. Bạn tới Đảo Người Giữ Đèn, chính là nơi có người thắp đèn. Tháp bên làng mà sáng lên là Orla bên này thắp đèn trả lời.
 - **Orla** giữ đèn. Đêm tàu Chim Cắt chìm là phiên trực của Orla. Đèn vẫn sáng mà không đủ. Từ đó Orla chưa dám ra coi xác tàu, nên nhờ bạn ra đứng đó một lát.
 - **Runa** hun khói cá, từng gặp một chiếc thuyền trôi, trong thùng cá có nhóc **Pip** đang ngủ, rồi đem về nuôi.
 - **Bo** vá thuyền cho cả đảo mà bị say sóng, khách nào cũng giấu.
@@ -78,8 +78,7 @@ Thợ mộc Otto kể gần cầu tàu từng có Tháp Đèn do ông nội mìn
 - Bức vẽ giống bạn, và câu Iris nói thẻ của bạn có người vẽ từ trước khi bạn sinh ra: có thể là chìa khóa để gộp hai thế giới.
 
 **Cần bạn quyết:**
-1. Hạ chim ưng xong thì mở đường về phía nào? Mình đề xuất phía tây, ra biển sâu.
-2. Nhân vật chính từ đâu tới? Game cũng chưa nói.
-3. Rùa khổng lồ là quái để đánh, hay là bạn để dỗ dành?
-4. "Trung đông" ở hướng đông là Ả Rập sa mạc, hay là phương Đông kiểu tu tiên?
-5. Phía nam là thần thoại nào? Mình gợi ý thần thoại Việt Nam.
+1. Nhân vật chính từ đâu tới? Game cũng chưa nói.
+2. Rùa khổng lồ là quái để đánh, hay là bạn để dỗ dành?
+3. "Trung đông" ở hướng đông là Ả Rập sa mạc, hay là phương Đông kiểu tu tiên?
+4. Phía nam là thần thoại nào? Mình gợi ý thần thoại Việt Nam.

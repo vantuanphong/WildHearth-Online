@@ -179,9 +179,9 @@ import { BENCHES, Seat, getBenchNear } from './seats';
 import { Blocked, findRoom, findWay, rememberBlocked } from './walk';
 import { Gust, drawGust, isGustOver, makeGust } from './gust';
 import { getNoticeBoard, getWildPlot } from './signpost';
-import { PEARLS, SEA_CHESTS, SEA_MIN_X, SEA_TOP, SEA_BOTTOM, SWELL_X, getSeaDepth } from './sea';
+import { PEARLS, SEA_CHESTS, SEA_MIN_X, SEA_TOP, SEA_BOTTOM, SWELL_X, CALM_X, getSeaDepth } from './sea';
 import { drawSeaGround, drawSeaWaves, getSeaOverview } from './seaGround';
-import { Boat, COST, HULL, LAUNCHED, REPAIR, SLIP, canAfford, canRepair, isAfloat, launchOvernight, makeBoat, orderBoat, repairBoat, sail } from './boat';
+import { ROWING, SAILING, hasWind, Boat, COST, HULL, LAUNCHED, REPAIR, SLIP, canAfford, canRepair, isAfloat, launchOvernight, makeBoat, orderBoat, repairBoat, sail } from './boat';
 import { drawBoat, drawSlip } from './boatScene';
 import { SEA_HOUSES } from './islanders';
 import { JETTY, SEA_FIRE, SEA_RECTS, SEA_SOLIDS, getSeaItems, getSeaLights, isOnJetty } from './seaScene';
@@ -2610,6 +2610,8 @@ export class WildHearthEngine {
     return Boolean(b && !this.aboard && !this.indoors && !this.flight && !this.riding && Math.hypot(b.x - this.px, (b.y - this.py) * 1.15) < 92);
   }
 
+  private calmTold = false;
+
   private board() {
     if (!this.boat) return;
     if (this.fishingState !== 'idle') this.fishingState = 'idle';
@@ -2619,6 +2621,10 @@ export class WildHearthEngine {
     this.boat.vx = 0;
     this.boat.vy = 0;
     this.placeInBoat();
+    if (!hasWind(this.save) && !this.calmTold) {
+      this.calmTold = true;
+      this.showToast(this.tr('Not a breath of wind. You will have to row, and only around the bay.', 'Không có chút gió nào. Đành chèo tay, loanh quanh trong vịnh thôi.'), 'info');
+    }
     sfx.footstep('wood');
     sfx.pickup();
     this.pushHud();
@@ -2693,7 +2699,7 @@ export class WildHearthEngine {
   private steerBoat(dt: number) {
     const b = this.boat!;
     const broken = this.save.boat!.hull <= 0;
-    const hit = sail(b, this.getMoveVector(), (broken ? 130 : 265) * (this.blocking ? 0.45 : 1), dt);
+    const hit = sail(b, this.getMoveVector(), (hasWind(this.save) ? (broken ? SAILING / 2 : SAILING) : broken ? ROWING / 2 : ROWING) * (this.blocking ? 0.45 : 1), dt);
     if (hit) {
       sfx.wallSlam();
       this.triggerShake(4, 0.2);
@@ -2773,6 +2779,17 @@ export class WildHearthEngine {
       if (this.deepWarning <= 0) {
         this.deepWarning = 9;
         this.showToast(this.tr('The swell is as high as a house. The skiff is too small for it.', 'Sóng cao bằng cái nhà. Xuồng nhỏ vầy không qua nổi đâu.'), 'info');
+      }
+    }
+    // Without wind the current out there carries everything home again
+    const afloat = this.aboard || this.flight || (this.py >= 0 && this.getWater(this.px, this.py));
+    if (shove < CALM_X && shove >= SWELL_X && this.py >= 0 && afloat && !hasWind(this.save)) {
+      const push = Math.min(300, (CALM_X - shove) * 1.4 + 90);
+      if (this.aboard && b) b.vx += push * 1.8 * dt;
+      else this.px += push * dt;
+      if (this.deepWarning <= 0) {
+        this.deepWarning = 9;
+        this.showToast(this.tr('No wind, and the current pushes back. Somebody up on the mountain is keeping it.', 'Lặng gió, dòng nước cứ đẩy về. Có kẻ trên núi đang giữ hết gió rồi.'), 'info');
       }
     }
     if (!b) return;
@@ -6402,6 +6419,7 @@ export class WildHearthEngine {
       } else if (isNightAlpha) {
         this.save.nightMiniBossDefeats = (this.save.nightMiniBossDefeats ?? 0) + 1;
       } else if (isHawk) {
+        if (!hasWind(this.save)) this.tell(this.tr('The wind blows out to sea again. A sail will carry you far now.', 'Gió thổi ra tới biển rồi. Giờ căng buồm là đi xa được.'), 'gold');
         this.save.hawkDefeats = (this.save.hawkDefeats ?? 0) + 1;
       } else {
         this.save.bossDefeats += 1;
@@ -10782,7 +10800,7 @@ export class WildHearthEngine {
     if (isVisible(SLIP.x, SLIP.y)) renderList.push({ y: SLIP.y - 4, draw: () => drawSlip(ctx, this.save.boat) });
     const { boat } = this;
     if (boat && this.save.boat && isVisible(boat.x, boat.y)) {
-      renderList.push({ y: boat.y + 8, draw: () => drawBoat(ctx, boat, this.save.boat!, this.elapsed, this.aboard ? () => this.drawPlayer(ctx) : undefined) });
+      renderList.push({ y: boat.y + 8, draw: () => drawBoat(ctx, boat, this.save.boat!, this.elapsed, hasWind(this.save), this.aboard ? () => this.drawPlayer(ctx) : undefined) });
     }
     for (const p of props) {
       if (isVisible(p.x, p.y)) renderList.push({ y: p.y, draw: p.draw });

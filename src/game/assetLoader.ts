@@ -89,6 +89,9 @@ export type LoadedSpriteKey =
   | WildOnly
   | 'boat'
   | 'boatFront'
+  | 'boatBare'
+  | 'boatFrontBare'
+  | 'boatBackBare'
   | 'boatBack'
   | 'bush'
   | 'well'

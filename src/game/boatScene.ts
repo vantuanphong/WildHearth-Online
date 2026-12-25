@@ -19,10 +19,36 @@ export function getSway(b: Boat, elapsed: number): { up: number; tilt: number } 
   return { up: Math.sin(elapsed * 1.9) * 2, tilt: Math.sin(elapsed * 1.4 + 1) * (0.022 + speed * 0.00006) };
 }
 
+/** Out, down, back through the water and up again. Held still over the water when nobody pulls. */
+function drawOars(ctx: CanvasRenderingContext2D, b: Boat, side: Side, elapsed: number, up: number, speed: number) {
+  const t = speed > 14 ? (elapsed * (0.7 + speed / 260)) % 1 : 0.75;
+  // The blade is in the water for the first half of the stroke
+  const pull = t < 0.5 ? 1 - t * 4 : -1 + (t - 0.5) * 4;
+  const lift = t < 0.5 ? 0 : Math.sin((t - 0.5) * Math.PI * 2) * 11;
+  const fore = Math.cos(b.dir) < 0 ? -1 : 1;
+  const oar = (x: number, y: number, bx: number, by: number) => {
+    const n = Math.ceil(Math.max(Math.abs(bx - x), Math.abs(by - y)) / 2);
+    for (const [w, off, light] of [[6, -1, false], [2, 1, true]] as const) {
+      for (let i = 0; i <= n; i += 1) {
+        const f = i / n;
+        const blade = f > 0.72 ? 2 : 0;
+        px(ctx, x + (bx - x) * f + off - blade, y + (by - y) * f + off - blade, w + blade * 2, w + blade * 2, light ? (blade ? '#C99A5B' : '#A5743F') : OUT);
+      }
+    }
+    if (t < 0.5 && speed > 14) {
+      px(ctx, bx - 9, by + 4, 20, 2, '#E9FBFF');
+      px(ctx, bx - 5, by + 8, 12, 2, '#A9DDF2');
+    }
+  };
+  if (side === 'side') oar(b.x + fore * 4, b.y - 6 + up, b.x + fore * (4 + pull * 22), b.y + 28 - lift);
+  else for (const arm of [-1, 1]) oar(b.x + arm * 22, b.y - 8 + up, b.x + arm * 46, b.y + 10 + pull * 10 * (side === 'front' ? 1 : -1) - lift);
+}
+
 /** The skiff, with whoever stands in it between the far side and the near side of the hull. */
-export function drawBoat(ctx: CanvasRenderingContext2D, b: Boat, state: BoatState, elapsed: number, crew?: () => void) {
+export function drawBoat(ctx: CanvasRenderingContext2D, b: Boat, state: BoatState, elapsed: number, wind: boolean, crew?: () => void) {
   const side = getSide(b.dir);
-  const image = getLoadedSprite(side === 'side' ? 'boat' : side === 'front' ? 'boatFront' : 'boatBack');
+  const name = side === 'side' ? 'boat' : side === 'front' ? 'boatFront' : 'boatBack';
+  const image = getLoadedSprite(wind ? name : `${name}Bare`);
   const { up, tilt } = getSway(b, elapsed);
   const left = side === 'side' && Math.cos(b.dir) < 0;
   const speed = Math.hypot(b.vx, b.vy);
@@ -69,6 +95,7 @@ export function drawBoat(ctx: CanvasRenderingContext2D, b: Boat, state: BoatStat
     ctx.restore();
     // The near side of the hull hides the feet
     pic(side === 'side' ? 0.83 : 0.8);
+    if (!wind) drawOars(ctx, b, side, elapsed, up, speed);
   }
   if (state.hull < HULL) {
     const [x, y] = [Math.round(b.x) - 24, Math.round(b.y) + 30];

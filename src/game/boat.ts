@@ -45,6 +45,11 @@ export function readBoat(raw: unknown): BoatState | undefined {
 
 export const LAUNCHED: Text = ['Your skiff is in the water, by the pier.', 'Xuồng đóng xong rồi, neo cạnh cầu tàu đó.'];
 
+/** The hawk kept the wind on its mountain; until it is beaten a sail only hangs there. */
+export const hasWind = (save: PlayerSave): boolean => (save.hawkDefeats ?? 0) > 0;
+export const SAILING = 265;
+export const ROWING = 120;
+
 export interface Boat { x: number; y: number; vx: number; vy: number; /** Where the bow points. */ dir: number; /** Seconds until it can be hurt by a rock again. */ bumped: number }
 export const makeBoat = (): Boat => ({ ...BERTH, vx: 0, vy: 0, dir: Math.PI, bumped: 0 });
 
