@@ -28,7 +28,7 @@ Người chơi không biết phần này từ đầu, chỉ ráp lại dần.
 4. Đêm đó **Kelda** chạy trên sóng ra tàu, chỉ kịp mang về đứa bé. Kelda tìm được đường vào bờ nhờ ngọn đèn của Orla.
 5. Kelda gửi đứa bé cho một đoàn buôn sa mạc đi ngang, rồi ngược sông lên thác, vừa đi vừa cười vì đứa bé còn sống. Đó là người đi chân đất mà Nora ghi thiếu trong sổ.
 6. Chim ưng gom hết gió lên đỉnh núi. Không gió thì không bão, Kraken ngủ lại. Nhưng tàu hết đi, các con đường đóng băng, hai nửa thế giới quên nhau.
-7. Đứa bé lớn lên trong đoàn buôn, rồi một ngày đi bộ tới ngôi làng này. **Đứa bé đó là bạn.**
+7. Đứa bé lớn lên trong đoàn buôn ở Chợ Cát. Ba năm trước nó bỏ đi xem thế giới, rồi một ngày đi bộ tới ngôi làng này. **Đứa bé đó là bạn.**
 
 ---
 
@@ -109,17 +109,17 @@ Sáng hôm sau, Hạc xuống làng. Lần đầu tiên trong tám mươi năm.
 
 Hạc chỉ lên núi. Hai mươi năm nay bức tường gió trên đỉnh chắn hết đường. Giờ tường tan rồi.
 
-> **Hạc:** Lên trên là băng. Qua phải là nhà cũ của tôi. Còn ngoài kia là biển. Muốn thắng nó thì cả ba nơi bạn đều phải tới.
+> **Hạc:** Lên trên là băng. Qua phải là xuống Rừng Sương Mù, đi hết rừng thì tới sa mạc, nhà cũ của tôi còn xa hơn nữa. Còn ngoài kia là biển. Muốn thắng nó thì cả ba nơi bạn đều phải tới.
 
 **Ba đường mở cùng lúc:**
 
 | Đường | Tới đâu | Lấy được gì để đánh Kraken |
 |---|---|---|
 | Lên trên, qua đỉnh núi | Băng Cực | Neo Cổ, giữ được Kraken lại |
-| Ra phải, theo sống núi | Tông môn Vọng Phong | Tiếng Chuông, gọi được rùa khổng lồ |
+| Ra phải, xuống Rừng Sương Mù | Chợ Cát, rồi tông môn Vọng Phong | Tiếng Chuông, gọi được rùa khổng lồ |
 | Ra biển, phía tây | Chín ngọn đèn | Cánh buồm lớn, vượt được sóng |
 
-Băng Cực và tông môn đi trước sau tùy thích. Biển sâu thì phải có đủ ba thứ.
+Đường băng và đường sa mạc đi trước sau tùy thích. Biển sâu thì phải có đủ ba thứ.
 
 ## Chương 6. Lên trên: Băng Cực [Chưa làm]
 
@@ -142,14 +142,47 @@ Băng Cực và tông môn đi trước sau tùy thích. Biển sâu thì phải
 
 **Lấy được:** Neo Cổ, skill Trượt Băng, bắt được voi con để cưỡi trên tuyết.
 
-## Chương 7. Ra phải: Tông môn Vọng Phong [Chưa làm]
+## Chương 7. Ra phải: Rừng Sương Mù và Chợ Cát
 
-**Nơi:** đường đá men theo sống núi về phía đông, nhìn xuống là Rừng Sương Mù. Mái ngói, cầu treo, sân luyện kiếm trên mây.
+**Rừng Sương Mù, lính canh, cổng đá [Có rồi]. Đường từ núi xuống và sa mạc [Chưa làm].**
+
+**Đường đi:** từ đỉnh núi rẽ phải, men theo sống núi rồi đổ dốc xuống Rừng Sương Mù. Đi hết rừng tới cổng đá. Qua cổng là sa mạc.
+
+**Cảnh cổng đá.** Gió về thổi tan bớt sương. Doran với Sela dẫn bạn tới cái cổng chưa ai mở được. Đang đứng nhìn thì có tiếng đẩy từ phía bên kia. Cổng mở ra, cát nóng tràn vào, một con lạc đà thò đầu qua.
+
+> **Doran:** Thấy chưa, tôi nói sau cổng chỉ có gió thôi mà.
+>
+> **Sela:** Gió cái gì. Có nguyên con lạc đà kìa.
+
+**Nơi:** cồn cát, thành phố đất nung, chợ đêm đèn lồng, mái vòm xanh.
+**Người ở:** **Zahra**, trưởng đoàn buôn. **Idris**, bán bản đồ, nói giá nào cũng bị chê.
+
+Người dắt lạc đà nhìn bạn, rồi gọi đúng tên bạn.
+
+> **Zahra:** Đi ba năm mới về. Ốm nhom. Ngồi xuống ăn đã rồi kể.
+
+**Bạn lớn lên ở đây.** Zahra kể lại đêm có người chân đất, ướt sũng, đưa cho mình một đứa bé.
+
+> **Zahra:** Ta hỏi con ai. Người đó chỉ cười, nói: "Con của gió. Giữ giùm." Rồi chạy mất.
+
+**Vấn đề:** gió về, cát chôn dần các giếng nước. Dưới cát có thứ đang đẩy cát lên.
+
+**Việc của bạn:**
+1. Dắt đoàn buôn qua cồn cát, đi đêm nghỉ ngày.
+2. Tìm bốn cái giếng bị vùi, đào lại.
+3. Xuống thành phố cổ dưới cát, nơi vẽ cả vòng gió lên tường.
+
+**Boss:** Bọ Hung Khổng Lồ, đang lăn một quả cầu đá to bằng ngôi nhà.
+**Lấy được:** nửa tấm bản đồ quấn trong tã của bạn ngày xưa, skill **Bước Cát**, thuần được lạc đà.
+
+## Chương 8. Xa hơn nữa: Tông môn Vọng Phong [Chưa làm]
+
+**Nơi:** qua hết sa mạc, đi thêm thật xa về phía đông. Núi đá dựng trong mây, mái ngói, cầu treo, sân luyện kiếm.
 **Người ở:** **Yên**, chưởng môn. **Lam**, đại sư tỷ, nóng tính. **Mộc**, đệ tử quét sân, biết hết mọi chuyện.
 
 > **Lam:** Kiếm này là của Hạc. Người đó đi tám mươi năm không gửi về một chữ, giờ sai bạn tới à?
 
-**Vấn đề:** tông môn tin Hạc bỏ trốn nên đóng cổng. Tiếng chuông mà Sela nghe mỗi đêm là chuông tự kêu, vì Kraken trở mình dưới biển. Yên biết, mà giấu.
+**Vấn đề:** tông môn tin Hạc bỏ trốn nên đóng cửa, không tiếp ai từ phía núi. Chuông của họ tự kêu mỗi khi Kraken trở mình dưới biển. Đêm lặng, tiếng chuông đi qua cả sa mạc, tới tận cổng đá. Đó là tiếng Sela nghe thấy. Yên biết vì sao chuông kêu, mà giấu.
 
 **Việc của bạn:**
 1. Đấu với Lam giữa sân. Lam còn nửa máu thì dừng tay.
@@ -163,15 +196,15 @@ Băng Cực và tông môn đi trước sau tùy thích. Biển sâu thì phải
 >
 > **Mộc:** Vậy là hồi xưa có người của mình xuống núi thiệt.
 
-**Kết:** Yên cho mở cổng đá từ bên trong. Cổng thông thẳng ra Rừng Sương Mù, thành đường tắt về làng. Doran và Sela đứng ngoài nhìn trân trân.
+**Kết:** Yên giao cho bạn chiếc chuông nhỏ đúc cùng mẻ với chuông lớn. Hạc về thăm nhà lần đầu.
 
-> **Doran:** Thấy chưa, tôi nói là gió mà.
+> **Yên:** Tám mươi năm, sao huynh không về?
 >
-> **Sela:** Gió cái gì. Có nguyên cái nhà trong đó kìa.
+> **Hạc:** Đường về có nhiều bậc thang quá.
 
-**Lấy được:** Tiếng Chuông, skill **Kiếm Khí**. Hạc về thăm nhà lần đầu.
+**Lấy được:** Tiếng Chuông, skill **Kiếm Khí**.
 
-## Chương 8. Ra biển: Chín ngọn đèn
+## Chương 9. Ra biển: Chín ngọn đèn
 
 **Đảo Người Giữ Đèn, xác tàu, rạn san hô [Có rồi]. Phần truyện nối tiếp [Chưa làm].**
 
@@ -191,7 +224,7 @@ Băng Cực và tông môn đi trước sau tùy thích. Biển sâu thì phải
 
 > **Bo:** Tôi đi theo với. Mà nói trước, tôi... thôi, không có gì. Đi đi.
 
-## Chương 9. Con rùa [Chưa làm]
+## Chương 10. Con rùa [Chưa làm]
 
 **Nơi:** biển sâu, sau vùng sóng lớn. Nước sẫm màu, có một hòn đảo mọc cây mà trên bản đồ không có.
 
@@ -208,7 +241,7 @@ Bạn cập vào đảo, nhóm lửa. Hòn đảo mở mắt.
 
 **Kết:** rùa chịu chở bạn. Lưng rùa thành căn cứ giữa biển, có chỗ nghỉ, trồng cây, sửa xuồng.
 
-## Chương 10. Kraken [Chưa làm]
+## Chương 11. Kraken [Chưa làm]
 
 **Nơi:** mắt bão, giữa biển sâu. Trời đen, tám cái xúc tu dựng quanh như cột nhà.
 
@@ -231,13 +264,15 @@ Trên đường về đảo, Kelda đứng chờ trên mặt nước.
 >
 > *Orla không nói gì. Tối đó ngọn hải đăng sáng hơn mọi khi.*
 
-Kelda nhìn bạn, rồi nhìn đi chỗ khác. Chưa nói hết.
+> **Kelda:** Tôi đưa nó cho một đoàn buôn. Người ta hỏi con ai, tôi nói đại là con của gió.
+>
+> *Kelda nhìn bạn, cười y như trong lời kể của Zahra.*
 
 ---
 
 # HỒI 3. NỐI LẠI VÒNG GIÓ
 
-## Chương 11. Bờ bên kia: Cối Gió [Chưa làm]
+## Chương 12. Bờ bên kia: Cối Gió [Chưa làm]
 
 **Nơi:** thành phố của thợ máy ở phía tây biển. Cối xay cao như tháp, đường ray, khinh khí cầu, và Viện Đo Gió, nơi người ta học phép thuật bằng thước và đồng hồ.
 **Người ở:** **Tesk**, kỹ sư trưởng. **Mara**, thợ đóng tàu, mất con tám năm trước. **Quill**, thủ thư của Viện.
@@ -255,9 +290,15 @@ Pip chọn ở cả hai nơi. Mara đóng một chiếc tàu chạy qua lại, t
 **Vấn đề:** hai mươi năm thiếu gió, thành phố xây **Cỗ Máy Hút Gió**. Giờ gió về, máy hút hết, gió không đi tiếp được. Họ đang làm đúng cái việc con chim ưng đã làm.
 
 **Việc của bạn:**
-1. Vào Viện học ghép máy với thẻ.
-2. Chế một món đồ máy cho riêng mình.
+1. Vào Viện học ghép máy với thẻ, chế một món đồ máy cho riêng mình.
+2. Đưa Quill hai nửa bản đồ, một từ xác tàu, một từ tay Zahra.
 3. Vào trong cỗ máy. Nó mất kiểm soát và chạy loạn.
+
+> **Quill:** Nét này là của thầy tôi. Thầy lên tàu Chim Cắt đi về phía đông, mang theo cả gia đình.
+
+Ghép hai nửa lại, vòng gió hiện ra: từ núi qua sa mạc, qua biển, qua Cối Gió, còn một chỗ trống ở phía nam. Mặt sau có chữ.
+
+> *"Nếu con đọc được dòng này thì ba mẹ đã đúng: hai bên đi tới nhau được."*
 
 **Boss:** Cỗ Máy Hút Gió. Phá từng cánh quạt, tránh luồng hút.
 
@@ -265,34 +306,7 @@ Pip chọn ở cả hai nơi. Mara đóng một chiếc tàu chạy qua lại, t
 >
 > *Chọn:* Con chim trên núi cũng sợ vậy.
 
-**Lấy được:** Khinh Khí Cầu, skill **Phóng Dây Móc**. Từ đây bay được tới mọi vùng đã tới.
-
-## Chương 12. Sa mạc: Chợ Cát [Chưa làm]
-
-**Nơi:** phía đông, qua khỏi tông môn. Cồn cát, thành phố đất nung, chợ đêm đèn lồng. Tới bằng khinh khí cầu.
-**Người ở:** **Zahra**, trưởng đoàn buôn. **Idris**, bán bản đồ, nói giá nào cũng bị chê.
-
-Vừa đáp xuống, cả chợ gọi tên bạn.
-
-> **Zahra:** Đi ba năm mới về. Ốm nhom. Ngồi xuống ăn đã rồi kể.
-
-**Bạn lớn lên ở đây.** Zahra kể lại đêm có người chân đất, ướt sũng, đưa cho mình một đứa bé.
-
-> **Zahra:** Ta hỏi con ai. Người đó chỉ cười, nói: "Con của gió. Giữ giùm." Rồi chạy mất.
-
-**Vấn đề:** gió về, cát chôn dần các giếng nước. Dưới cát có thứ đang đẩy cát lên.
-
-**Việc của bạn:**
-1. Dắt đoàn buôn qua cồn cát, đi đêm nghỉ ngày.
-2. Tìm bốn cái giếng bị vùi, đào lại.
-3. Xuống thành phố cổ dưới cát, nơi vẽ cả vòng gió lên tường.
-
-**Boss:** Bọ Hung Khổng Lồ, đang lăn một quả cầu đá to bằng ngôi nhà.
-**Lấy được:** nửa bản đồ còn lại, skill **Bước Cát**.
-
-Ghép hai nửa bản đồ, vòng gió hiện ra: từ núi qua biển, qua Cối Gió, qua sa mạc, và một chỗ còn trống ở phía nam. Mặt sau có chữ.
-
-> *"Nếu con đọc được dòng này thì ba mẹ đã đúng: hai bên đi tới nhau được."*
+**Lấy được:** Khinh Khí Cầu, skill **Phóng Dây Móc**. Bay được tới mọi vùng đã tới, và tới chỗ trống ở phía nam.
 
 ## Chương 13. Phía nam: Đất Rồng Tiên [Chưa làm]
 
@@ -367,7 +381,7 @@ Hiện tên game. Chơi tiếp được, mọi vùng đều mở.
 
 | Ai | Ở đâu | Chuyện riêng |
 |---|---|---|
-| Doran, Sela | bìa Rừng Sương Mù | Doran sợ dơi. Sela nghe chuông kêu sau cổng đá |
+| Doran, Sela | bìa Rừng Sương Mù | Doran sợ dơi. Sela nghe chuông kêu sau cổng đá, là chuông của tông môn |
 | Kelda | hang sau Thác Bạc | Người đi chân đất trong sổ của Nora |
 | Hạc | đỉnh núi | Học bay vì sợ bậc thang |
 | Orla | Đảo Người Giữ Đèn | Trực đêm tàu Chim Cắt chìm |
@@ -379,19 +393,20 @@ Hiện tên game. Chơi tiếp được, mọi vùng đều mở.
 | Vùng | Hướng | Skill mới | Boss | Kết cục của boss |
 |---|---|---|---|---|
 | Băng Cực | lên trên | Trượt Băng | Voi Lông Dài | được chữa |
-| Tông môn | ra phải | Kiếm Khí | Lam, đại sư tỷ | dừng tay |
+| Chợ Cát | ra phải, qua hết Rừng Sương Mù | Bước Cát | Bọ Hung Khổng Lồ | bị hạ |
+| Tông môn | qua hết sa mạc | Kiếm Khí | Lam, đại sư tỷ | dừng tay |
 | Biển sâu | trái | Tiếng Chuông dùng ở đây | Rùa, Kraken | rùa thành bạn, Kraken bị hạ |
 | Cối Gió | hết biển | Phóng Dây Móc | Cỗ Máy Hút Gió | bị phá |
-| Chợ Cát | qua tông môn | Bước Cát | Bọ Hung Khổng Lồ | bị hạ |
 | Đất Rồng Tiên | phía nam | không, dùng lại mọi skill | cơn bão | dịu lại |
 
 ## Thứ tự nên làm
 
-1. Chương 5: đêm gió về, Hạc xuống làng.
-2. Chương 7: tông môn. Đã có sẵn cổng đá và tiếng chuông để nối.
-3. Chương 6: Băng Cực.
-4. Chương 8 đến 10: chín ngọn đèn, rùa, Kraken.
-5. Hồi 3, làm sau khi bản đầu đã bán.
+1. Chương 5: đêm gió về, Hạc xuống làng, mở hai đường trên núi.
+2. Chương 7: Rừng Sương Mù đã có sẵn, chỉ cần mở cổng đá ra sa mạc.
+3. Chương 8: tông môn.
+4. Chương 6: Băng Cực.
+5. Chương 9 đến 11: chín ngọn đèn, rùa, Kraken.
+6. Hồi 3, làm sau khi bản đầu đã bán.
 
 Hồi 1 và hồi 2 tự khép lại được ở Kraken, nên bán trên Steam với hai hồi này là đủ một game trọn vẹn.
 
