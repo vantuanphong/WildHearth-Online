@@ -73,7 +73,9 @@ export interface ComboCard {
 
 export type PetSpecies = 'slime' | 'mushroom' | 'fox' | 'sheep' | 'golem' | 'bat' | 'wisp' | 'otter' | 'goat';
 /** The hawk only comes as a boss and is nobody's pet. */
-export type MonsterSpecies = PetSpecies | 'hawk';
+export type MonsterSpecies = PetSpecies | WildOnly;
+/** Those nobody can keep. */
+export type WildOnly = 'hawk' | 'crab' | 'jelly' | 'puffer' | 'shark';
 
 export type PetTrait = 'fierce' | 'sturdy' | 'timid' | 'bright' | 'cuddly' | 'glutton' | 'lucky' | 'handsome' | 'diligent' | 'lazy' | 'hearthborn';
 
@@ -296,6 +298,10 @@ export interface PlayerSave {
   shells?: Record<ShellId, number>;
   /** The village's lantern tower, from the day Otto spoke of it. */
   tower?: TowerState;
+  /** The skiff: being built until the morning of `due`, afterwards how sound its hull is. */
+  boat?: BoatState;
+  /** Day on which each oyster was last opened. */
+  pearls?: Record<string, number>;
   /** Which of that day's shells are picked up already. */
   shore?: { day: number; taken: number[] };
   honey?: number;
@@ -364,7 +370,9 @@ export interface PlayerSave {
   stats?: { str: number; vit: number; agi: number; spi: number };
 }
 
-export type ZoneId = 'beach' | 'town' | 'farm' | 'lakeside' | 'forest' | 'cavern' | 'frost_cavern' | 'meadow' | 'pinewood' | 'mistwood' | 'falls' | 'foothill' | 'peak';
+export interface BoatState { hull: number; due?: number }
+
+export type ZoneId = 'sea' | 'beach' | 'town' | 'farm' | 'lakeside' | 'forest' | 'cavern' | 'frost_cavern' | 'meadow' | 'pinewood' | 'mistwood' | 'falls' | 'foothill' | 'peak';
 
 export interface LiveHudSnapshot {
   hp: number;
@@ -560,6 +568,8 @@ export interface ActiveMonster {
   flee?: number;
   /** Wandered off towards the guards' post. */
   astray?: boolean;
+  /** Index into SEA_SPAWNS of what belongs to the sea. */
+  seaSlot?: number;
 }
 
 export interface WorldDrop {

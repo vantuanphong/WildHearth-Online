@@ -757,6 +757,10 @@ export const MONSTER_META: Record<
     hp: 120, dmg: 20, speed: 96, radius: 34, xp: 70, gold: 44,
     seed: 'ember_flower', petBonusDmg: 0, petBonusHp: 0, color: '#5C86A0',
   },
+  crab: { name: 'Lantern Crab', role: '', ability: '', hp: 62, dmg: 13, speed: 74, radius: 20, xp: 26, gold: 15, seed: 'gold_shroom', petBonusDmg: 0, petBonusHp: 0, color: '#3FA79A' },
+  jelly: { name: 'Bell Jelly', role: '', ability: '', hp: 48, dmg: 12, speed: 46, radius: 18, xp: 25, gold: 14, seed: 'moon_berry', petBonusDmg: 0, petBonusHp: 0, color: '#C98BE0' },
+  puffer: { name: 'Thorn Puffer', role: '', ability: '', hp: 54, dmg: 14, speed: 82, radius: 19, xp: 27, gold: 15, seed: 'ember_flower', petBonusDmg: 0, petBonusHp: 0, color: '#F2862E' },
+  shark: { name: 'Sicklefin', role: '', ability: '', hp: 92, dmg: 19, speed: 150, radius: 25, xp: 46, gold: 28, seed: 'ember_flower', petBonusDmg: 0, petBonusHp: 0, color: '#2E4A6E' },
 };
 
 /** `growHours` is in hours of the game day, for a crop that is kept watered. */

@@ -10,7 +10,7 @@ import { PlayerSave } from './types';
 type Visible = (x: number, y: number) => boolean;
 interface Item { y: number; draw: () => void }
 
-function getFirePit(): HTMLCanvasElement {
+export function getFirePit(): HTMLCanvasElement {
   return bake('fire-pit', 26, 13, '#1C120C', (x, y) => {
     const d = Math.hypot((x - 12.5) / 12.5, (y - 7) / 5.6);
     if (d > 1) return null;

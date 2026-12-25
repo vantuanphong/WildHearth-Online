@@ -7,6 +7,7 @@ import { localize } from './content';
 import { JUICE_IDS } from './press';
 import { CropId, MonsterSpecies, OreId, PlayerSave, WoodId, ZoneId } from './types';
 import { TOWN_NPCS } from './village';
+import { SEA_SPAWNS } from './seaLife';
 import { WOOD_IDS } from './wood';
 import { getZoneAt } from './zones';
 
@@ -16,7 +17,8 @@ export interface Beast { id: string; species: MonsterSpecies; variant?: Variant;
 
 /** Every kind of monster there is and where it lives, read off the places they come out. */
 export const BEASTS: Beast[] = [];
-for (const { x, y, species, zone, level } of SPAWN_POINTS) {
+const HOMES = [...SPAWN_POINTS, ...SEA_SPAWNS.map((s) => ({ ...s, species: [s.species] as MonsterSpecies[], zone: 'sea' as const }))];
+for (const { x, y, species, zone, level } of HOMES) {
   const place = getZoneAt(x, y);
   for (const s of species) {
     const cave: Variant | undefined = zone === 'cavern' ? 'ember' : zone === 'frost_cavern' ? 'frost' : zone === 'mist' ? 'mist' : undefined;
@@ -48,6 +50,10 @@ export const FIGHTS: Record<Exclude<MonsterSpecies, 'hawk'>, Text> = {
   bat: ['Swoops fast. Block just before it hits.', 'Bổ nhào rất nhanh. Đỡ ngay trước lúc nó tới.'],
   wisp: ['Lets go of slow orbs. Hit it right after.', 'Thả mấy quả cầu bay chậm. Vừa thả xong là lúc đánh.'],
   otter: ['Skips stones at you. Step off their line.', 'Lia đá nảy về phía bạn. Bước khỏi đường đá bay.'],
+  crab: ['Lives where it can stand. Hides behind its claw, then pounds.', 'Sống ở bãi cạn. Giơ càng che mặt rồi nện xuống.'],
+  jelly: ['Tolls like a bell: two rings, one after the other. Stay outside.', 'Ngân như chuông: hai vòng nối nhau. Đứng ngoài là yên.'],
+  puffer: ['Swells up, then shoots thorns to every side.', 'Phồng lên rồi bắn gai ra tứ phía.'],
+  shark: ['Only its fin shows. Leaps where you are heading. Lure it onto rocks.', 'Chỉ thấy cái vây. Nó phóng lên đớp. Dụ nó đâm vào đá.'],
   goat: ['Charges, or jumps over and lands on you.', 'Húc thẳng, hoặc nhảy bổng lên đáp xuống chỗ bạn.'],
 };
 export const BOSS_FIGHTS: Record<BossId, Text> = {

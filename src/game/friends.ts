@@ -35,6 +35,10 @@ export const TASTES: Record<string, Taste> = {
   timo: { likes: ['red_berry', 'honey'], secret: ['I dug a tunnel behind the elder’s house! It goes nowhere yet.', 'Em đào hầm sau nhà bà Maple đó! Mà chưa thông đi đâu hết.'] },
   bee: { likes: ['blue_berry', 'shell_star'], secret: ['When I grow up I will ride a golem to the sea.', 'Lớn lên em sẽ cưỡi golem ra biển.'] },
   wren: { likes: ['shell_spiral', 'blue_berry'], secret: ['Most stings are my fault. The bees are only surprised.', 'Bị chích toàn là lỗi của mình thôi. Tụi ong nó giật mình ấy mà.'] },
+  orla: { likes: ['wool', 'orange'], secret: ['Some nights something big turns over under the swells, and the lamp sways. I write down the hour.', 'Có đêm con gì to lắm trở mình dưới sóng, làm cái đèn đung đưa. Lần nào tôi cũng ghi lại giờ.'] },
+  bo: { likes: ['wood_oak', 'apple'], secret: ['I get seasick. I have never told a customer.', 'Tôi bị say sóng. Khách nào tôi cũng giấu.'] },
+  runa: { likes: ['wood_maple', 'coral_bream'], secret: ['Pip was asleep in a fish crate when I found that boat. Best catch of my life.', 'Hồi mình gặp chiếc thuyền đó, Pip đang ngủ trong thùng cá. Mẻ cá đáng giá nhất đời mình.'] },
+  pip: { likes: ['red_berry', 'shell_star'], secret: ['I named the biggest shark Biscuit. Runa does not know we are friends.', 'Con cá mập bự nhất em đặt tên là Bánh Quy. Runa không biết em chơi với nó đâu.'] },
   jun: { likes: ['koi_flower', 'moss_fruit'], secret: ['I was only going to stay one night. That was in spring.', 'Mình định ở lại một đêm thôi. Mà đó là từ hồi mùa xuân.'] },
 };
 

@@ -1,7 +1,9 @@
 import { SAGE } from './flight';
 import { BEE_TENT } from './north';
 import { LoadedSpriteKey } from './assetLoader';
+import { ISLANDERS } from './islanders';
 import { SpriteTint } from './spriteTint';
+import { dress, hair, hood, overalls, tunic } from './tints';
 import { LanguageCode } from './types';
 
 /** What opens when the hero talks to someone. Villagers without a service just chat. */
@@ -29,6 +31,8 @@ export interface WorldNpc {
   tent?: { x: number; y: number };
   /** Holds the path into the Misty Wood, with a spear. */
   guard?: boolean;
+  /** Lives out at sea, on Keepers' Isle. */
+  islander?: boolean;
   /** Never leaves the house. */
   recluse?: boolean;
   /** Stops on a walk around the village, visited in order. */
@@ -37,12 +41,6 @@ export interface WorldNpc {
   /** English, then Vietnamese. */
   lines: Array<[string, string]>;
 }
-
-const hair = (to: string): SpriteTint => ({ hue: [8, 36], sat: 0.25, light: [0.14, 0.5], y: [0, 0.42], to });
-const dress = (to: string): SpriteTint => ({ hue: [345, 18], sat: 0.4, light: [0.14, 0.6], y: [0.4, 0.93], to });
-const hood = (to: string): SpriteTint => ({ hue: [340, 12], sat: 0.35, light: [0.12, 0.55], y: [0, 0.93], to });
-const tunic = (to: string): SpriteTint => ({ hue: [190, 230], sat: 0.25, light: [0.2, 0.8], y: [0.4, 0.9], to });
-const overalls = (to: string): SpriteTint => ({ hue: [85, 175], sat: 0.08, light: [0.15, 0.75], y: [0.4, 0.95], to });
 
 export const TOWN_NPCS: WorldNpc[] = [
   {
@@ -215,6 +213,7 @@ export const TOWN_NPCS: WorldNpc[] = [
       ['The road was long.', 'Đi đường xa mệt quá.'],
     ],
   },
+  ...ISLANDERS,
 ];
 
 export const getNpcName = (npc: Pick<WorldNpc, 'name' | 'nameVi'>, lang?: LanguageCode): string => (lang === 'vi' && npc.nameVi) || npc.name;

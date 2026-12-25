@@ -16,6 +16,7 @@ import { readYard, readYardStock } from './yard';
 import { readFelled, readWoods } from './wood';
 import { readBook, readSlain, writeBookFor } from './handbook';
 import { readTower } from './tower';
+import { readBoat } from './boat';
 import { readHives, readShells, readShore } from './gather';
 import { readStory } from './story';
 import { readFavors } from './favors';
@@ -205,6 +206,7 @@ export function parseSave(raw: string): PlayerSave | null {
       shells: readShells(parsed.shells),
       shore: readShore(parsed.shore),
       tower: readTower(parsed.tower),
+      boat: readBoat(parsed.boat),
       honey: count(parsed.honey),
       hives: readHives(parsed.hives, Number.isFinite(parsed.dayCount) ? (parsed.dayCount as number) : base.dayCount),
       mined: parsed.mined && typeof parsed.mined === 'object' ? parsed.mined : {},

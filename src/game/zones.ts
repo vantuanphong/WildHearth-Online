@@ -10,6 +10,7 @@ export function getZoneAt(x: number, y: number): ZoneId {
   if (y < -4180) return 'falls';
   if (y < -1470) return 'pinewood';
   if (y < 0) return 'meadow';
+  if (x < -330) return 'sea';
   if (x < 85) return 'beach';
   if (x >= 1120 && y >= 865) return 'frost_cavern';
   if (x >= 1560) return 'cavern';

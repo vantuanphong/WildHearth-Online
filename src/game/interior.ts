@@ -3,6 +3,7 @@ import { Light } from './lighting';
 import { noise } from './noise';
 import { getCrystalImage } from './scenery';
 import { LanguageCode } from './types';
+import { SEA_HOUSES } from './islanders';
 import { HOUSES, HOUSE_IDS, NpcService } from './village';
 
 /** What a piece of furniture does: opens a screen, puts the hero to bed, gives seeds, or says something. */
@@ -46,6 +47,7 @@ const HOME = { x: 136, y: 720 };
 export const DOORS: Door[] = [
   { id: 'home', ...HOME },
   ...HOUSES.map((h, i) => ({ id: HOUSE_IDS[i], x: h.x, y: h.y })),
+  ...SEA_HOUSES.map(({ id, x, y }) => ({ id, x, y })),
   { id: 'greenhouse', x: 572, y: 666 },
   { id: 'grotto', x: 1104, y: -4772 },
 ];
@@ -153,6 +155,38 @@ const VILLAGE: Record<string, Omit<Room, 'id'>> = {
       at('inBed', 260, 76, 82, ['Bed', 'Giường'], say('There is sand in the sheets.', 'Ga giường toàn cát.')),
       at('inTable', 150, 114, 48), at('inChair', 104, 118, 44, ...CHAIR),
       at('inChest', 32, 164, 38, ['Chest', 'Rương'], say('A map with one corner torn off.', 'Tấm bản đồ rách mất một góc.')),
+    ],
+  },
+  orla: {
+    w: 300, h: 180, name: ["Orla's house", 'Nhà của Orla'], wall: '#A9B7BC', rug: { x: 158, y: 116, w: 112, h: 58, ...BLUE },
+    furniture: [
+      at('inShelf', 44, 16, 92, ['Log books', 'Sổ trực đèn'], say('"Lamp lit at dusk. Fog. Nobody came." Forty years of it.', '"Chập tối thắp đèn. Sương mù. Không ai tới." Bốn chục năm trang nào cũng vậy.')),
+      at('inWindow', 122, -18, 42), at('inWindow', 196, -18, 42),
+      at('inBed', 260, 76, 82, ['Bed', 'Giường'], say('Made up for the day. Orla sleeps when the sun is up.', 'Trải sẵn cho ban ngày. Trời sáng Orla mới ngủ.')),
+      at('inTable', 158, 118, 50, ['Sea chart', 'Hải đồ'], say('The reef is drawn in seven colours. West of it there is only the word "no".', 'Rạn san hô tô đủ bảy màu. Phía tây rạn chỉ ghi đúng một chữ "đừng".')),
+      at('inChair', 110, 122, 44, ...CHAIR),
+      at('inBarrels', 34, 162, 46, ['Lamp oil', 'Dầu đèn'], say('Enough for one winter.', 'Đủ thắp một mùa đông.')),
+    ],
+  },
+  bo: {
+    w: 320, h: 180, name: ["Bo's workshop", 'Xưởng của Bo'], wall: '#C2A27C',
+    furniture: [
+      at('inWorkbench', 72, 30, 60, ['Workbench', 'Bàn thợ'], say('Tar, oakum, and half a rudder.', 'Nhựa đường, xơ dừa với nửa cái bánh lái.')),
+      at('inWindow', 158, -18, 42),
+      at('inWheel', 214, 36, 60, ["Ship's wheel", 'Bánh lái tàu'], say('From the Kestrel. It still turns to starboard on its own.', 'Của tàu Chim Cắt. Để yên nó vẫn tự quay qua phải.')),
+      at('inBed', 280, 108, 82, ['Bed', 'Giường'], say('Bolted to the floor, just in case.', 'Bắt vít xuống sàn cho chắc ăn.')),
+      at('inTable', 142, 120, 48), at('inChair', 96, 124, 44, ...CHAIR),
+      at('inBarrels', 34, 164, 46, ['Nails', 'Đinh'], say('Copper ones. Iron rusts out here.', 'Đinh đồng đó. Ngoài này đinh sắt gỉ hết.')),
+    ],
+  },
+  runa: {
+    w: 320, h: 184, name: ["Runa's house", 'Nhà của Runa'], wall: '#B9A98A', rug: { x: 186, y: 120, w: 112, h: 58, ...GREEN },
+    furniture: [
+      at('inStove', 60, 26, 100, ['Cook', 'Nấu ăn'], { open: 'kitchen' }),
+      at('inRack', 136, 0, 60, ['Trade fish', 'Mua bán cá'], { open: 'shop' }), at('inWindow', 208, -18, 42),
+      at('inBed', 280, 76, 82, ['Bed', 'Giường'], say('Smells of smoke and salt.', 'Mùi khói với mùi muối biển.')),
+      at('inTable', 186, 122, 50), at('inChair', 138, 126, 44, ...CHAIR),
+      at('inBasket', 36, 168, 32, ["Pip's treasures", 'Kho báu của Pip'], say('Nine shells, a bent spoon and one shoe.', 'Chín vỏ sò, một cái muỗng cong và một chiếc giày.')),
     ],
   },
 };

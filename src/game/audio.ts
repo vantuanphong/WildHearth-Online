@@ -605,6 +605,18 @@ class SoundFX {
       } else if (species === 'hawk') {
         this.tone(1750 * p, 860 * p * end, 0.5 * long, 'sawtooth', 0.028 * v);
         this.tone(1790 * p, 900 * p * end, 0.5 * long, 'square', 0.012 * v, 0.02);
+      } else if (species === 'jelly') {
+        // A struck bell under water
+        this.tone(392 * p, 388 * p, 0.9 * long, 'sine', 0.05 * v);
+        this.tone(980 * p, 970 * p * end, 0.5 * long, 'sine', 0.018 * v, 0.01);
+      } else if (species === 'crab') {
+        for (let i = 0; i < 3; i += 1) this.noiseBurst(0.035, 2400 + i * 500, 1200, 'bandpass', 0.07 * v, 4, i * 0.07);
+      } else if (species === 'puffer') {
+        this.tone(150 * p, 330 * p * end, 0.22 * long, 'triangle', 0.06 * v);
+        this.noiseBurst(0.18, 900, 2600, 'bandpass', 0.035 * v, 1);
+      } else if (species === 'shark') {
+        this.noiseBurst(0.42 * long, 520, 1600, 'lowpass', 0.11 * v, 0.8);
+        this.tone(88 * p, 58 * p * end, 0.34 * long, 'sawtooth', 0.05 * v);
       } else if (species === 'bat') {
         this.tone(2500 * p, 3300 * p * end, 0.05, 'square', 0.009);
         this.tone(3100 * p, 2100 * p * end, 0.07 * long, 'square', 0.009, 0.06);
@@ -633,6 +645,12 @@ class SoundFX {
       } else if (kind === 'bolt') {
         this.noiseBurst(0.07, 6200, 3000, 'highpass', 0.08, 1);
         this.noiseBurst(0.42, 900, 90, 'lowpass', 0.12, 0.8, 0.05);
+      } else if (kind === 'wave') {
+        this.noiseBurst(0.4, 1800, 380, 'lowpass', 0.13, 0.7);
+        this.noiseBurst(0.3, 3800, 1400, 'highpass', 0.03, 0.8, 0.08);
+      } else if (kind === 'toll') {
+        this.tone(523, 519, 1.1, 'sine', 0.06);
+        this.tone(1310, 1300, 0.6, 'sine', 0.02, 0.01);
       } else if (kind === 'moon') {
         this.tone(980, 330, 0.3, 'sine', 0.05);
         this.noiseBurst(0.2, 2600, 700, 'bandpass', 0.04, 1.6);

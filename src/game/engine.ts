@@ -178,6 +178,13 @@ import { STROKES, getSeated, getSwimmer } from './posture';
 import { BENCHES, Seat, getBenchNear } from './seats';
 import { Gust, drawGust, isGustOver, makeGust } from './gust';
 import { getNoticeBoard, getWildPlot } from './signpost';
+import { PEARLS, SEA_CHESTS, SEA_MIN_X, SEA_TOP, SEA_BOTTOM, SWELL_X, getSeaDepth } from './sea';
+import { drawSeaGround, drawSeaWaves, getSeaOverview } from './seaGround';
+import { Boat, COST, HULL, LAUNCHED, REPAIR, SLIP, canAfford, canRepair, isAfloat, launchOvernight, makeBoat, orderBoat, repairBoat, sail } from './boat';
+import { drawBoat, drawSlip } from './boatScene';
+import { SEA_HOUSES } from './islanders';
+import { JETTY, SEA_FIRE, SEA_RECTS, SEA_SOLIDS, getSeaItems, getSeaLights, isOnJetty } from './seaScene';
+import { FORGET, RETURN, SEA_SPAWNS, WAKE, drawFin, isSeaKind, keepInSea } from './seaLife';
 import { WEAPONS, WeaponId, getChosen, getHeld, holdWeapon, ownsWeapon } from './weapons';
 import { GROW_DAYS, TreeStage, WOODS, WOOD_TREES, WoodTree, countSeeds, fell, getTreeStage, plantTree, readWoods, tidyTrees } from './wood';
 import { BITE, CHOP, CHOP_STAND, Chop, PUNCH, DOWN_AT, FALL_TIME, Falling, FlyingWood, drawAxe, drawFalling, drawFlyingWood, drawNotch, drawYoung, getChopPose, moveWood } from './woodScene';
@@ -229,7 +236,7 @@ export interface EngineCallbacks {
   onSlow: () => void;
 }
 
-const HAZARD_COLOR: Record<HazardKind, string> = { rock: '#F2A33C', fire: '#FF5A2E', ice: '#7CD8FF', spore: '#C070E0', moon: '#B07CFF', bolt: '#E08A14' };
+const HAZARD_COLOR: Record<HazardKind, string> = { rock: '#F2A33C', fire: '#FF5A2E', ice: '#7CD8FF', spore: '#C070E0', moon: '#B07CFF', bolt: '#E08A14', wave: '#5FC8F0', toll: '#C98BE0' };
 
 /** World pixels per pixel of the hero's drawings. */
 const HERO_SCALE = 58 / 88;
@@ -328,6 +335,15 @@ export class WildHearthEngine {
   private airSteps: Array<{ x: number; y: number; t: number }> = [];
   private hintShown = false;
   private flight: Flight | null = null;
+  private boat: Boat | null = null;
+  private aboard = false;
+  /** Seconds the skiff has been on its way to whoever whistled for it. */
+  private hailed = 0;
+  /** From 0 on land to 1 at sea: how far the camera may look west. */
+  private seaView = 0;
+  private seaRest: number[] = SEA_SPAWNS.map(() => 0);
+  /** Asked once before the wood and gold are handed over. */
+  private askedBuild = -9;
   private partingSword: PartingSword | null = null;
   private flyover: Flyover | null = null;
   private flyoverWait = 6;
@@ -745,6 +761,8 @@ export class WildHearthEngine {
     this.stones = [];
     this.gust = null;
     this.hawkRespawnTimer = 0;
+    this.boat = null;
+    this.aboard = false;
     this.bossRespawnTimer = 0;
     this.cavernBossRespawnTimer = 0;
     this.frostBossRespawnTimer = 0;
@@ -890,6 +908,7 @@ export class WildHearthEngine {
     }
     this.stamina -= TAKE_OFF_COST;
     this.dismount();
+    this.aboard = false;
     this.stopWork();
     const from = this.getFloor();
     this.jump = null;
@@ -915,7 +934,7 @@ export class WildHearthEngine {
   }
 
   private canStandAt(x: number, y: number): boolean {
-    if ((y >= 0 && x < -276) || x > WORLD_WIDTH - 46 || y > WORLD_HEIGHT - 44 || this.isUnderRoof(x, y) || this.isTooDeep(x, y) || isOnCliff(x, y)) return false;
+    if ((y >= 0 && (x < SEA_MIN_X + 60 || (x < -276 && y < SEA_TOP))) || x > WORLD_WIDTH - 46 || y > WORLD_HEIGHT - 44 || this.isUnderRoof(x, y) || this.isTooDeep(x, y) || isOnCliff(x, y)) return false;
     const free = this.resolveWorldCollisions(x, y, 15, false);
     const kept = keepInValley(x, y, 15);
     return Math.abs(free.x - x) + Math.abs(free.y - y) + Math.abs(kept.x - x) + Math.abs(kept.y - y) < 0.5;
@@ -989,7 +1008,8 @@ export class WildHearthEngine {
     const down = stepFlight(f, dt, far, house && goal ? getRoofHeight(house, goal.x, goal.y) : 0);
     const pace = Math.hypot(f.vx, f.vy);
     if (f.phase !== 'drop') {
-      this.stamina = Math.max(0, this.stamina - getFlying(getWaterLevel(this.save, 'fly')).drain * (pace > 40 ? 1 : 0.5) * dt);
+      const level = getWaterLevel(this.save, 'fly');
+      this.stamina = Math.max(0, this.stamina - this.atSea(getFlying(level).drain, 5 + level * 0.5) * (pace > 40 ? 1 : 0.5) * dt);
       if (pace > 40) this.practise('fly', dt);
       this.watchGates();
       if (this.stamina <= 0) {
@@ -1042,7 +1062,7 @@ export class WildHearthEngine {
       this.landFlight();
       return;
     }
-    if (this.indoors || this.drill || this.swimming || this.washed || this.sunk || this.plunge > 0) return;
+    if (this.indoors || this.drill || this.aboard || this.swimming || this.washed || this.sunk || this.plunge > 0) return;
     if (this.riding) {
       this.showToast(this.tr('Get off your pet to jump ({ride})', 'Xuống thú rồi mới nhảy được ({ride})'), 'info');
       return;
@@ -1154,7 +1174,7 @@ export class WildHearthEngine {
   /** The taught moves share one button: the bell in the air, sitting still on the ground. */
   public triggerArt() {
     if (this.skipMeeting()) return;
-    if (this.standUp() || this.drill || this.feast || this.placing) return;
+    if (this.standUp() || this.drill || this.feast || this.placing || this.aboard) return;
     if (this.sit) {
       getUp(this.sit);
       return;
@@ -1506,6 +1526,10 @@ export class WildHearthEngine {
       return;
     }
     if (this.indoors || this.drill || this.jump?.dive) return;
+    if (this.aboard) {
+      this.pullOars();
+      return;
+    }
     this.sit = null;
     if (this.dashCooldown > 0 || this.dashTimer > 0) {
       if (this.dashCooldown <= 0.2) {
@@ -1608,7 +1632,7 @@ export class WildHearthEngine {
       else this.tieUp(worn);
       return;
     }
-    const near = this.getPrey(TIE_REACH + 60).some((m) => !m.boss);
+    const near = this.getPrey(TIE_REACH + 60).some((m) => !m.boss && !isSeaKind(m.species));
     if (near) this.showToast(this.tr('Wear it down first, then tie it up', 'Đánh cho nó mệt đã rồi mới trói được'), 'info');
   }
 
@@ -1668,7 +1692,7 @@ export class WildHearthEngine {
       return;
     }
     const pet = this.getActivePet();
-    if (this.indoors || !pet || this.isBusySwimming()) return;
+    if (this.indoors || !pet || this.aboard || this.isBusySwimming()) return;
     const why = whyNotRide(this.save, pet);
     if (why) {
       this.showToast(this.tr(...why), 'info');
@@ -2253,6 +2277,10 @@ export class WildHearthEngine {
       return;
     }
     if (this.isAloft()) return;
+    if (this.aboard) {
+      this.stepOff();
+      return;
+    }
     if (this.feast) {
       // On to the next line
       if (this.feast.t % FEAST_LINE > 0.5) this.updateFeast(FEAST_LINE - (this.feast.t % FEAST_LINE) + 0.01);
@@ -2321,6 +2349,10 @@ export class WildHearthEngine {
       this.showToast(this.tr('Too early! Wait for the bobber to dip.', 'Kéo sớm quá! Đợi phao chìm đã.'), 'info');
       return;
     }
+    if (this.isByBoat()) {
+      this.board();
+      return;
+    }
     if (this.isNearPondBridge()) {
       this.castLine();
       return;
@@ -2379,6 +2411,7 @@ export class WildHearthEngine {
       this.callbacks.onOpenModal('quests');
       return;
     }
+    if (this.useSea()) return;
     if (this.isAtOldGate()) {
       sfx.monster('wisp', 'alert', 0, false);
       this.triggerShake(1.6, 0.5);
@@ -2460,7 +2493,7 @@ export class WildHearthEngine {
   }
 
   private getCampNear() {
-    return CAMPS.find((c) => Math.hypot(c.x - this.px, c.y - this.py) < 62) ?? null;
+    return [...CAMPS, SEA_FIRE].find((c) => Math.hypot(c.x - this.px, c.y - this.py) < 62) ?? null;
   }
 
   private isAtOldGate(): boolean {
@@ -2468,11 +2501,11 @@ export class WildHearthEngine {
   }
 
   private getWildChest() {
-    return [...NORTH_CHESTS, ...WILD_CHESTS.filter((c) => !c.buried)].find((c) => !this.save.chests?.includes(c.id) && Math.hypot(c.x - this.px, c.y - this.py) < 54) ?? null;
+    return [...NORTH_CHESTS, ...SEA_CHESTS, ...WILD_CHESTS.filter((c) => !c.buried)].find((c) => !this.save.chests?.includes(c.id) && Math.hypot(c.x - this.px, c.y - this.py) < 54) ?? null;
   }
 
   /** Lights the fire, or rests at it once it burns. */
-  private useCamp(camp: (typeof CAMPS)[number]) {
+  private useCamp(camp: { id: string; x: number; y: number; name: [string, string] | readonly [string, string] }) {
     if (!this.save.camps?.includes(camp.id)) {
       this.save.camps = [...(this.save.camps ?? []), camp.id];
       sfx.levelUp();
@@ -2515,6 +2548,341 @@ export class WildHearthEngine {
   }
 
   /** Beside the press, and nobody and nothing ripe is closer. */
+  /** Where the camera looks out past the painted shore. */
+  private isOut(): boolean {
+    return !this.indoors && this.py >= 0 && (this.aboard || this.px < -290);
+  }
+
+  /** Far from every shore, and from one's own boat. */
+  private isFarOut(): boolean {
+    const water = this.aboard || this.px > -200 ? null : this.getWater(this.px, this.py);
+    if (water?.place !== 'sea' || water.depth < 250) return false;
+    return !this.boat || Math.hypot(this.boat.x - this.px, this.boat.y - this.py) > 350;
+  }
+
+  /** Stamina a second: as usual by the shore, all of it within `lasts` seconds far out. */
+  private atSea(usual: number, lasts: number): number {
+    return this.isFarOut() ? Math.max(usual, getHeroMaxStamina(this.save) / lasts) : usual;
+  }
+
+  private splash(x: number, y: number, n: number) {
+    this.waterRings.push({ x, y: y + 6, life: 1 });
+    for (let i = 0; i < n; i += 1) this.spawnParticle(x + (Math.random() - 0.5) * 34, y + 6, (Math.random() - 0.5) * 170, -70 - Math.random() * 130, i % 3 ? '#E9FBFF' : '#8FD3EE', 4, 0.55, 'circle', { gravity: 320 });
+  }
+
+  private isByBoat(): boolean {
+    const b = this.boat;
+    return Boolean(b && !this.aboard && !this.indoors && !this.flight && !this.riding && Math.hypot(b.x - this.px, (b.y - this.py) * 1.15) < 92);
+  }
+
+  private board() {
+    if (!this.boat) return;
+    if (this.fishingState !== 'idle') this.fishingState = 'idle';
+    this.aboard = true;
+    this.hailed = 0;
+    Object.assign(this, { jump: null, sit: null, seat: null, swimming: false, surfing: false, wading: false, washed: false, sunk: false, blocking: false, dashTimer: 0 });
+    this.boat.vx = 0;
+    this.boat.vy = 0;
+    this.placeInBoat();
+    sfx.footstep('wood');
+    sfx.pickup();
+    this.pushHud();
+  }
+
+  private placeInBoat() {
+    const b = this.boat!;
+    // Aft of the mast
+    this.px = b.x - Math.cos(b.dir) * 26;
+    this.py = b.y - 8;
+  }
+
+  /** Dry ground, or a place shallow enough to stand, within a long step of the hull. */
+  private findLanding(): { x: number; y: number } | null {
+    const b = this.boat!;
+    let shallow: { x: number; y: number } | null = null;
+    for (let r = 34; r <= 124; r += 10) {
+      for (let i = 0; i < 20; i += 1) {
+        const a = this.pFacing + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 10);
+        const [x, y] = [b.x + Math.cos(a) * r, b.y + Math.sin(a) * r];
+        const water = this.getWater(x, y);
+        if (water && water.depth > 9) continue;
+        const free = this.resolveWorldCollisions(x, y, 15, false);
+        if (Math.hypot(free.x - x, free.y - y) >= 0.5) continue;
+        if (!water) return { x, y };
+        shallow ??= { x, y };
+      }
+    }
+    return shallow;
+  }
+
+  private stepOff() {
+    const land = this.findLanding();
+    if (!land && !this.maySwim('sea')) {
+      this.showToast(this.tr('No ground near enough to step onto', 'Chưa đủ gần bờ để bước lên'), 'info');
+      return;
+    }
+    const b = this.boat!;
+    this.aboard = false;
+    b.vx = 0;
+    b.vy = 0;
+    if (land) Object.assign(this, { px: land.x, py: land.y });
+    else Object.assign(this, { px: b.x + Math.cos(this.pFacing) * 48, py: Math.max(SEA_TOP + 4, b.y + Math.sin(this.pFacing) * 34) });
+    this.petX = this.px - 24;
+    this.petY = this.py + 6;
+    if (land) sfx.land();
+    else this.splash(this.px, this.py, 12);
+    this.pushHud();
+  }
+
+  /** The skiff is back at the pier whenever its owner gets away without it. */
+  private leaveBoat() {
+    this.aboard = false;
+    this.hailed = 0;
+    if (this.boat) this.boat = makeBoat();
+  }
+
+  /** Lays the skiff in the closest water deep enough for it. */
+  private moorNear(x: number, y: number) {
+    if (!this.boat) return;
+    for (let r = 40; r < 700; r += 14) {
+      for (let i = 0; i < 24; i += 1) {
+        const a = Math.PI / 2 + (i / 24) * Math.PI * 2;
+        const [bx, by] = [x + Math.cos(a) * r, y + Math.sin(a) * r];
+        if (by < SEA_TOP + 20 || by > SEA_BOTTOM - 20 || getSeaDepth(bx, by) < 34) continue;
+        Object.assign(this.boat, { x: bx, y: by, vx: 0, vy: 0 });
+        return;
+      }
+    }
+  }
+
+  private steerBoat(dt: number) {
+    const b = this.boat!;
+    const broken = this.save.boat!.hull <= 0;
+    const hit = sail(b, this.getMoveVector(), (broken ? 130 : 265) * (this.blocking ? 0.45 : 1), dt);
+    if (hit) {
+      sfx.wallSlam();
+      this.triggerShake(4, 0.2);
+      this.splash(b.x + Math.cos(b.dir) * 40, b.y + Math.sin(b.dir) * 20, 10);
+      this.hurtHull(Math.round(hit / 22));
+    }
+    this.pMoveAmp = 0;
+    this.heroIdleTime = 0;
+    if (Math.hypot(b.vx, b.vy) > 60 && (this.swimStroke -= dt) <= 0) {
+      this.swimStroke = 0.7;
+      sfx.footstep('water');
+    }
+  }
+
+  private hurtHull(by: number) {
+    const state = this.save.boat;
+    if (!state || state.hull <= 0) return;
+    this.save.boat = { hull: Math.max(0, state.hull - by) };
+    for (let i = 0; i < 7; i += 1) this.spawnParticle(this.px + (Math.random() - 0.5) * 50, this.py + 8, (Math.random() - 0.5) * 120, -50 - Math.random() * 80, i % 2 ? '#A5743F' : '#6B4426', 5, 0.6, 'square', { gravity: 300, vrot: 8 });
+    if (this.save.boat.hull <= 0) this.showToast(this.tr('The skiff is leaking and slow. Mend it on the beach.', 'Xuồng thủng rồi, chạy chậm hẳn. Về bãi biển vá lại đi.'), 'warn');
+  }
+
+  private pullOars() {
+    const b = this.boat!;
+    if (this.dashCooldown > 0) return;
+    if (this.stamina < 16) {
+      this.showToast(this.tr('Not enough stamina to row hard', 'Không đủ thể lực để chèo mạnh'), 'warn');
+      return;
+    }
+    this.stamina -= 16;
+    this.dashCooldown = 1.1;
+    this.invulnTimer = Math.max(this.invulnTimer, 0.3);
+    b.vx += Math.cos(b.dir) * 210;
+    b.vy += Math.sin(b.dir) * 210;
+    sfx.dash();
+    this.splash(b.x - Math.cos(b.dir) * 44, b.y - Math.sin(b.dir) * 24, 12);
+  }
+
+  /** Too tired to swim on, far from land. */
+  private rescue() {
+    const b = this.boat;
+    if (b && Math.hypot(b.x - this.px, b.y - this.py) < 900) {
+      this.moorNear(this.px, this.py);
+      this.board();
+      this.doorFade = 0.8;
+      this.stamina = 20;
+      this.showToast(this.tr('You drag yourself back into the skiff', 'Bạn gắng bò lên lại được xuồng'), 'warn');
+      return;
+    }
+    const fire = this.save.camps?.includes(SEA_FIRE.id) && Math.hypot(SEA_FIRE.x - this.px, SEA_FIRE.y - this.py) < Math.abs(this.px + 120);
+    this.px = fire ? SEA_FIRE.x + 34 : -60;
+    this.py = fire ? SEA_FIRE.y + 26 : 470;
+    Object.assign(this, { swimming: false, washed: false, sunk: false });
+    this.petX = this.px - 30;
+    this.petY = this.py + 8;
+    this.stamina = 40;
+    this.leaveBoat();
+    if (fire) this.moorNear(this.px, this.py);
+    this.knockoutFade = 1;
+    this.snapCamera();
+    this.showToast(this.tr('The waves carried you ashore', 'Sóng đánh bạn dạt vào bờ'), 'warn');
+    this.pushHud();
+  }
+
+  private updateSea(dt: number) {
+    if (isAfloat(this.save) !== Boolean(this.boat)) {
+      this.boat = isAfloat(this.save) ? makeBoat() : null;
+      this.aboard = false;
+    }
+    const b = this.boat;
+    // The swell out west throws back whatever is small
+    const shove = this.aboard && b ? b.x : this.px;
+    if (shove < SWELL_X && this.py >= 0) {
+      const push = Math.min(420, (SWELL_X - shove) * 2 + 120);
+      if (this.aboard && b) b.vx += push * 2.4 * dt;
+      else this.px += push * dt;
+      if (this.deepWarning <= 0) {
+        this.deepWarning = 9;
+        this.showToast(this.tr('The swell is as high as a house. The skiff is too small for it.', 'Sóng cao bằng cái nhà. Xuồng nhỏ vầy không qua nổi đâu.'), 'info');
+      }
+    }
+    if (!b) return;
+    if (this.aboard) {
+      this.deepWarning = Math.max(0, this.deepWarning - dt);
+      b.x = Math.max(SEA_MIN_X + 80, b.x);
+      b.y = Math.max(SEA_TOP + 10, Math.min(SEA_BOTTOM - 10, b.y));
+      // Slides along the planks of the jetty
+      if (b.y > JETTY.y0 && b.y < JETTY.y1 + 18 && b.x > JETTY.x0 - 34 && b.x < JETTY.x1 + 34) {
+        const side = Math.abs(b.x - (JETTY.x0 + JETTY.x1) / 2);
+        if (b.y > JETTY.y1 - 14 && side < 30) b.y = JETTY.y1 + 18;
+        else b.x = b.x < (JETTY.x0 + JETTY.x1) / 2 ? JETTY.x0 - 34 : JETTY.x1 + 34;
+        b.vx *= 0.5;
+        b.vy *= 0.5;
+      }
+      this.placeInBoat();
+      return;
+    }
+    // Somebody brings it home when its owner is long gone
+    if (Math.hypot(b.x - this.px, b.y - this.py) > 3000) this.leaveBoat();
+    if (this.hailed > 0) {
+      this.hailed += dt;
+      const [dx, dy] = [this.px - b.x, this.py - b.y];
+      const d = Math.hypot(dx, dy);
+      if (d < 70 || !this.swimming) this.hailed = 0;
+      // Caught on something on the way
+      else if (this.hailed > 7) {
+        this.moorNear(this.px, this.py);
+        this.hailed = 0;
+      }
+      sail(b, d < 90 ? { x: 0, y: 0 } : { x: dx / d, y: dy / d }, 250, dt);
+    } else if (Math.hypot(b.vx, b.vy) > 1) sail(b, { x: 0, y: 0 }, 0, dt);
+  }
+
+  private updateSeaSpawns(dt: number) {
+    if (this.px > 900 || this.py < -200) {
+      if (this.monsters.some((m) => m.seaSlot !== undefined)) this.monsters = this.monsters.filter((m) => m.seaSlot === undefined);
+      return;
+    }
+    this.monsters = this.monsters.filter((m) => m.seaSlot === undefined || Math.hypot(m.x - this.px, m.y - this.py) < FORGET);
+    SEA_SPAWNS.forEach((sp, i) => {
+      if (this.seaRest[i] > 0) {
+        this.seaRest[i] -= dt;
+        return;
+      }
+      const d = Math.hypot(sp.x - this.px, sp.y - this.py);
+      if (d > WAKE || d < 420 || (sp.night && !getDayPhase(this.save.timeOfDay).isNight) || this.monsters.some((m) => m.seaSlot === i)) return;
+      const at = keepInSea(sp.species, sp.x, sp.y, MONSTER_META[sp.species].radius);
+      const m = this.createMonster(sp.species, at.x, at.y, pickLevel(sp.level, this.save.level), { elite: Math.random() < 0.1 });
+      m.seaSlot = i;
+      m.weakElement = ({ crab: 'earth', jelly: 'fire', puffer: 'wind', shark: 'spirit' } as const)[sp.species];
+      this.monsters.push(m);
+    });
+  }
+
+  private isBySlip(): boolean {
+    return this.isBy({ x: SLIP.x, y: SLIP.y + 8 });
+  }
+
+  private getPearl() {
+    return PEARLS.find((p) => this.save.pearls?.[p.id] !== this.save.dayCount && Math.hypot(p.x - this.px, p.y - this.py) < 40) ?? null;
+  }
+
+  private getSeaHint(): string | null {
+    if (this.aboard) return this.findLanding() ? this.tr('Step ashore', 'Lên bờ') : this.maySwim('sea') ? this.tr('Dive in', 'Nhảy xuống nước') : null;
+    if (this.isByBoat()) return this.tr('Get into the skiff', 'Lên xuồng');
+    if (this.isBySlip()) {
+      const { boat } = this.save;
+      if (!boat) return this.tr(`Build a skiff (${this.getCost()})`, `Đóng xuồng (${this.getCost()})`);
+      if (boat.due !== undefined) return this.tr('The skiff is ready tomorrow morning', 'Sáng mai là đóng xong xuồng');
+      if (boat.hull < HULL) return this.tr(`Mend the skiff (${REPAIR.qty} pine)`, `Vá xuồng (${REPAIR.qty} gỗ thông)`);
+      return null;
+    }
+    if (this.getPearl()) return this.tr('Open the oyster', 'Cạy con hàu');
+    if (this.swimming && this.boat && this.px < -330 && !this.hailed) return this.tr('Whistle for the skiff', 'Huýt sáo gọi xuồng');
+    return null;
+  }
+
+  private getCost(): string {
+    const { pine = 0, maple = 0 } = COST.wood;
+    return this.tr(`${pine} pine, ${maple} maple, ${COST.wool} wool, ${COST.gold} gold`, `${pine} gỗ thông, ${maple} gỗ phong, ${COST.wool} len, ${COST.gold} vàng`);
+  }
+
+  /** Whatever E does at the slipway, on the reef and out in the water. */
+  private useSea(): boolean {
+    const { boat } = this.save;
+    if (this.isBySlip()) {
+      if (!boat) {
+        if (!canAfford(this.save)) {
+          this.showToast(this.tr(`A skiff takes ${this.getCost()}`, `Đóng xuồng cần ${this.getCost()}`), 'info');
+        } else if (this.elapsed - this.askedBuild > 5) {
+          this.askedBuild = this.elapsed;
+          this.showToast(this.tr(`Hand over ${this.getCost()}? Press again.`, `Đưa ${this.getCost()} nhé? Bấm lần nữa.`), 'info');
+        } else {
+          this.save = orderBoat(this.save);
+          sfx.levelUp();
+          this.showToast(this.tr('The keel is laid. Come back tomorrow morning.', 'Dựng xong khung rồi. Sáng mai quay lại nhé.'), 'gold');
+          this.callbacks.onSaveChange({ ...this.save });
+          this.pushHud();
+        }
+        return true;
+      }
+      if (boat.due !== undefined) {
+        this.showToast(this.tr('The skiff is ready tomorrow morning', 'Sáng mai là đóng xong xuồng'), 'info');
+        return true;
+      }
+      if (boat.hull < HULL) {
+        if (canRepair(this.save)) {
+          this.save = repairBoat(this.save);
+          sfx.catchSuccess();
+          this.showToast(this.tr('The skiff is sound again', 'Xuồng lành lặn lại rồi'), 'good');
+          this.callbacks.onSaveChange({ ...this.save });
+          this.pushHud();
+        } else this.showToast(this.tr(`Mending takes ${REPAIR.qty} pine`, `Vá xuồng cần ${REPAIR.qty} gỗ thông`), 'info');
+        return true;
+      }
+    }
+    const pearl = this.getPearl();
+    if (pearl) {
+      this.save.pearls = { ...this.save.pearls, [pearl.id]: this.save.dayCount };
+      const gold = 45 + Math.floor(Math.random() * 40);
+      this.save.gold += gold;
+      this.gain('gold', gold, this.tr('gold', 'vàng'));
+      sfx.treasure();
+      this.splash(pearl.x, pearl.y, 6);
+      this.showToast(this.tr(`A pearl, worth ${gold} gold!`, `Có ngọc trai, đáng giá ${gold} vàng!`), 'gold');
+      this.callbacks.onSaveChange({ ...this.save });
+      this.pushHud();
+      return true;
+    }
+    if (this.swimming && this.boat && this.px < -330 && !this.hailed) {
+      const b = this.boat;
+      if (Math.hypot(b.x - this.px, b.y - this.py) > 620) {
+        // Comes into sight from the side it lies on
+        const a = Math.atan2(b.y - this.py, b.x - this.px);
+        this.moorNear(this.px + Math.cos(a) * 480, this.py + Math.sin(a) * 300);
+      }
+      this.hailed = 0.01;
+      sfx.emote();
+      this.pushHud();
+      return true;
+    }
+    return false;
+  }
+
   /** At the foot of the tower, and nobody nearer to talk to. */
   private isTowerInHand(): boolean {
     const stage = getTowerStage(this.save);
@@ -2968,9 +3336,10 @@ export class WildHearthEngine {
     this.toast = null;
     this.news = [];
     this.npcSpeech = {};
-    this.npcs.forEach((npc, i) => {
+    const guests = this.npcs.filter((n) => !n.islander);
+    guests.forEach((npc, i) => {
       // An open place at the front, where you stand
-      const a = Math.PI * (0.72 + (i / (this.npcs.length - 1)) * 1.56);
+      const a = Math.PI * (0.72 + (i / (guests.length - 1)) * 1.56);
       npc.asleep = false;
       npc.walking = false;
       npc.facingLeft = Math.cos(a) > 0;
@@ -3038,6 +3407,15 @@ export class WildHearthEngine {
     if (npc.id === 'maple') this.finishStep('elder');
     if (this.isStoryWith(npc.id)) {
       this.callbacks.onOpenModal('story', npc.id);
+      return;
+    }
+    if (npc.id === 'bo' && this.boat && this.save.boat!.hull < HULL && canRepair(this.save)) {
+      this.save = repairBoat(this.save);
+      sfx.catchSuccess();
+      this.npcSpeech[npc.id] = { text: this.tr('Three planks, and she is sound.', 'Ba tấm ván là lành lại ngay.'), timer: 4 };
+      this.showToast(this.tr('The skiff is sound again', 'Xuồng lành lặn lại rồi'), 'good');
+      this.callbacks.onSaveChange({ ...this.save });
+      this.pushHud();
       return;
     }
     const taught = TEACHERS[npc.id];
@@ -3799,7 +4177,7 @@ export class WildHearthEngine {
     }
     const inPool = (cx: number, cy: number, rx: number, ry: number) => (1 - Math.hypot((x - cx) / rx, (y - cy) / ry)) * ry;
     const onDock = (x > 776 && x < 844 && y > 488 && y < 550) || (Math.abs(x - LAKE.x) < 30 && y < LAKE.y - LAKE.ry + 54) || (Math.abs(x - 1320) < 32 && y < 1046 && y > 990)
-      || (y >= 328 && y <= 386);
+      || (y >= 328 && y <= 386 && x > -300);
     if (onDock) return null;
     const pond = inPool(810, 560, 88, 58);
     if (pond > 0) return { place: 'lake', depth: pond };
@@ -3807,7 +4185,8 @@ export class WildHearthEngine {
     if (lake > 0) return { place: 'lake', depth: lake };
     const spring = inPool(1320, 1070, 92, 58);
     if (spring > 0) return { place: 'spring', depth: spring };
-    const sea = getShorelineX(y) + 6 - x;
+    if (x > getShorelineX(y) + 6 || isOnJetty(x, y)) return null;
+    const sea = getSeaDepth(x, y);
     return sea > 0 ? { place: 'sea', depth: sea } : null;
   }
 
@@ -3848,7 +4227,7 @@ export class WildHearthEngine {
 
   private updateSwim(dt: number) {
     if (this.plunge > 0) return;
-    const water = this.drill?.kind === 'hop' || (this.dashTimer > 0 && !this.swimming && !this.surfing) || this.isAloft() ? null : this.getWater(this.px, this.py);
+    const water = this.aboard || this.drill?.kind === 'hop' || (this.dashTimer > 0 && !this.swimming && !this.surfing) || this.isAloft() ? null : this.getWater(this.px, this.py);
     const was = this.swimming;
     const wet = Boolean(water && water.depth > (was || this.surfing ? 5 : 10));
     if (!wet) this.sunk = false;
@@ -3887,13 +4266,17 @@ export class WildHearthEngine {
       this.py += flow.y * dt;
     }
     const moving = this.pMoveAmp > 0.2;
-    this.stamina = Math.max(0, this.stamina - skill.drain * (moving ? 1 : 0.36) * dt);
+    this.stamina = Math.max(0, this.stamina - this.atSea(skill.drain, 6 + level * 0.6) * (moving ? 1 : 0.36) * dt);
     if (moving && !this.washed) this.practise('swim', dt);
     if (this.stamina <= 0 && !this.washed) {
       this.washed = true;
       this.showToast(getLessonStep(this.save, 'swim') === 3
         ? this.tr('Finn pulls you out. Catch your breath and try again.', 'Finn kéo bạn vào bờ. Nghỉ lấy hơi rồi thử lại.')
         : this.tr('Worn out. The water carries you to the bank.', 'Đuối sức rồi, nước đẩy bạn vào bờ.'), 'warn');
+    }
+    if (this.washed && water?.place === 'sea' && water.depth > 250) {
+      this.rescue();
+      return;
     }
     if (this.washed) {
       const bank = this.getBank(this.px, this.py);
@@ -3921,8 +4304,8 @@ export class WildHearthEngine {
       this.pushHud();
     }
     if (!on) return;
-    const { drain } = getSurfing(getWaterLevel(this.save, 'surf'));
-    this.stamina = Math.max(0, this.stamina - drain * dt);
+    const surf = getWaterLevel(this.save, 'surf');
+    this.stamina = Math.max(0, this.stamina - this.atSea(getSurfing(surf).drain, 3 + surf * 0.6) * dt);
     const moving = this.pMoveAmp > 0.2 || this.dashTimer > 0;
     if (moving) this.practise('surf', dt);
     if (this.stamina <= 0) {
@@ -4375,6 +4758,7 @@ export class WildHearthEngine {
     this.rockHp.clear();
     // The soil is dry again every morning, unless it rains
     const built = buildOvernight(this.save);
+    if (launchOvernight(this.save)) this.tell(this.tr(...LAUNCHED), 'gold');
     for (const plot of this.save.plots) plot.watered = plot.cropId !== null && (this.save.weather === 'rain' || hasKnack(this.save, 'farm', 'ten', 0));
 
     // Everyone wakes up rested
@@ -4414,6 +4798,7 @@ export class WildHearthEngine {
     this.drill = null;
     this.sit = null;
     this.dismount();
+    this.leaveBoat();
     this.fishingState = 'idle';
     this.doorFade = 1;
     this.indoors = null;
@@ -4440,6 +4825,10 @@ export class WildHearthEngine {
       const camp = CAMPS[['pinewood', 'falls', 'foothill', 'peak'].indexOf(zone)];
       this.px = camp.x + 34;
       this.py = camp.y + 26;
+    } else if (zone === 'sea') {
+      this.px = SEA_FIRE.x + 34;
+      this.py = SEA_FIRE.y + 26;
+      this.moorNear(this.px, this.py);
     } else if (zone === 'frost_cavern') {
       this.px = 1320;
       this.py = 965;
@@ -4774,16 +5163,10 @@ export class WildHearthEngine {
       this.camY = view.camY;
       return;
     }
-    const viewW = this.wide / this.camZoom;
-    const viewH = this.tall / this.camZoom;
-    const totalW = WORLD_WIDTH - WORLD_MIN_X;
-    const maxCamX = Math.max(WORLD_MIN_X, WORLD_WIDTH - viewW);
-    const maxCamY = Math.max(0, WORLD_HEIGHT - viewH);
-    this.camX =
-      totalW > viewW
-        ? Math.max(WORLD_MIN_X, Math.min(maxCamX, this.px - viewW / 2))
-        : (WORLD_MIN_X + WORLD_WIDTH - viewW) / 2;
-    this.camY = maxCamY > 0 ? Math.max(NORTH_TOP, Math.min(maxCamY, this.py - viewH / 2)) : (WORLD_HEIGHT - viewH) / 2;
+    this.seaView = this.isOut() ? 1 : 0;
+    const at = this.getCameraAt(this.px, this.py);
+    this.camX = at.x;
+    this.camY = at.y;
   }
 
   private stopSettings = () => {};
@@ -5384,7 +5767,7 @@ export class WildHearthEngine {
       const startY = this.py;
       const dir = w === 'bow' ? -1 : 1;
       const dist = w === 'bow' ? 42 : 54;
-      this.px = Math.max(WORLD_MIN_X + (this.py < 0 ? 60 : 260), Math.min(WORLD_WIDTH - 48, this.px + Math.cos(angle) * dist * dir));
+      this.px = Math.max(this.py < 0 ? WORLD_MIN_X + 60 : SEA_MIN_X + 60, Math.min(WORLD_WIDTH - 48, this.px + Math.cos(angle) * dist * dir));
       this.py = Math.min(WORLD_HEIGHT - 48, this.py + Math.sin(angle) * dist * dir);
       Object.assign(this, this.toHero(keepInValley(this.px, this.py, 15)));
       const fixed = this.resolveWorldCollisions(this.px, this.py, 15, false);
@@ -5459,7 +5842,7 @@ export class WildHearthEngine {
       const cursorDist = Math.hypot(worldX - this.px, worldY - this.py);
       const maxSlamDist = w === 'sword' ? 82 : w === 'bow' ? 195 : 175;
       const slamDist = Math.max(36, Math.min(maxSlamDist, cursorDist));
-      const slamX = Math.max(WORLD_MIN_X + (this.py < 0 ? 60 : 260), Math.min(WORLD_WIDTH - 48, this.px + Math.cos(angle) * slamDist));
+      const slamX = Math.max(this.py < 0 ? WORLD_MIN_X + 60 : SEA_MIN_X + 60, Math.min(WORLD_WIDTH - 48, this.px + Math.cos(angle) * slamDist));
       const slamY = Math.max(NORTH_TOP, Math.min(WORLD_HEIGHT - 48, this.py + Math.sin(angle) * slamDist));
       const delay = SLAM_IMPACT_DELAY;
       if (!isFire) {
@@ -6050,7 +6433,8 @@ export class WildHearthEngine {
     // Schedule respawn (accelerated at night / rain / fog!)
     const slot = SPAWN_POINTS.findIndex((sp) => Math.hypot(sp.x - m.homeX, sp.y - m.homeY) < 40);
     const spawnMul = WEATHER_META[this.save.weather].spawnRateMul * getDayPhase(this.save.timeOfDay).spawnRateMul;
-    if (slot >= 0) this.spawnCooldowns[slot] = Math.max(3.2, 6.5 / spawnMul);
+    if (m.seaSlot !== undefined) this.seaRest[m.seaSlot] = RETURN;
+    else if (slot >= 0) this.spawnCooldowns[slot] = Math.max(3.2, 6.5 / spawnMul);
 
     this.callbacks.onSaveChange({ ...this.save });
   }
@@ -6066,7 +6450,7 @@ export class WildHearthEngine {
   }
 
   /** Worn out enough for the rope in hand. */
-  private canTie = (m: ActiveMonster): boolean => !m.boss && (this.isWorn(m) || (!m.elite && m.state === 'idle' && (m.calm ?? 0) > 0));
+  private canTie = (m: ActiveMonster): boolean => !m.boss && !isSeaKind(m.species) && (this.isWorn(m) || (!m.elite && m.state === 'idle' && (m.calm ?? 0) > 0));
   private isWorn = (m: ActiveMonster): boolean => m.hp / m.maxHp <= ROPES[getRopeInHand(this.save)].below;
 
   /** How much more each bite fills, from cards, a meal and the bow. */
@@ -6531,7 +6915,7 @@ export class WildHearthEngine {
     const kind: HazardKind = boss?.hazard ?? (m.variant === 'ember' ? 'fire' : m.variant === 'frost' ? 'ice' : 'rock');
     const icy = kind === 'ice';
     const [color, pale] = {
-      rock: ['#FF9A4A', '#FFD08A'], fire: ['#FF6B3D', '#FFB86B'], ice: ['#6FD0FF', '#C8F1FF'], spore: ['#C98BE0', '#E9C6F5'], moon: ['#B07CFF', '#DCC4FF'], bolt: ['#7FB4D6', '#E8F4FF'],
+      rock: ['#FF9A4A', '#FFD08A'], fire: ['#FF6B3D', '#FFB86B'], ice: ['#6FD0FF', '#C8F1FF'], spore: ['#C98BE0', '#E9C6F5'], moon: ['#B07CFF', '#DCC4FF'], bolt: ['#7FB4D6', '#E8F4FF'], wave: ['#5FC8F0', '#E9FBFF'], toll: ['#C98BE0', '#F0D6FA'],
     }[kind];
     m.state = 'attack';
     m.stateTimer = 0.24;
@@ -6601,6 +6985,18 @@ export class WildHearthEngine {
           this.addHazard(m, to.x + Math.cos(a) * 118, to.y + Math.sin(a) * 88, 36, total + 0.35 + i * 0.09, 0.8, 'bolt');
         }
       }
+    } else if (id === 'breach') {
+      const d = Math.min(move.range + 30, Math.hypot(this.px - m.x, this.py - m.y));
+      const to = keepInSea('shark', m.x + Math.cos(angle) * d, m.y + Math.sin(angle) * d, m.radius);
+      m.jump = { x: m.x, y: m.y, tx: to.x, ty: to.y, total: 0.72, high: 74 };
+      m.stateTimer = 0.72;
+      this.splash(m.x, m.y, 14);
+      this.addHazard(m, to.x, to.y, move.reach, 0.72, move.power, 'wave');
+    } else if (id === 'toll') {
+      this.addHazard(m, m.x, m.y, 92, 0.12, move.power, 'toll');
+      this.addHazard(m, m.x, m.y, move.reach, 0.75, move.power, 'toll');
+    } else if (id === 'spines') {
+      for (let i = 0; i < 10; i += 1) this.shootAt(m, angle + (i / 10) * Math.PI * 2, 215, move.power, i % 2 ? '#FFD08A' : '#F2862E');
     } else if (id === 'skim') {
       // One stone, three bounces, one of them right at the hero's feet
       const away = Math.hypot(this.px - m.x, this.py - m.y);
@@ -6637,7 +7033,7 @@ export class WildHearthEngine {
     const speed = move.reach / total;
     const x = m.x + Math.cos(m.attackAngle) * speed * dt;
     const y = m.y + Math.sin(m.attackAngle) * speed * dt;
-    const free = this.resolveWorldCollisions(x, y, Math.max(12, m.radius * 0.7), true, m.species === 'otter');
+    const free = isSeaKind(m.species) ? keepInSea(m.species, x, y, m.radius) : this.resolveWorldCollisions(x, y, Math.max(12, m.radius * 0.7), true, m.species === 'otter');
     m.x = free.x;
     m.y = free.y;
     m.rush = (m.rush ?? 0) - dt;
@@ -6807,12 +7203,13 @@ export class WildHearthEngine {
       h.delay -= dt;
       if (h.delay > 0) return true;
       const look = {
-        rock: ['launch', '#E6B255'], fire: ['nova', '#FF7A3D'], ice: ['spirit', '#7CE8FF'], spore: ['spirit', '#C98BE0'], moon: ['spirit', '#C084FC'], bolt: ['spirit', '#FFE27A'],
+        rock: ['launch', '#E6B255'], fire: ['nova', '#FF7A3D'], ice: ['spirit', '#7CE8FF'], spore: ['spirit', '#C98BE0'], moon: ['spirit', '#C084FC'], bolt: ['spirit', '#FFE27A'], wave: ['launch', '#8FD8F4'], toll: ['spirit', '#D9A6F0'],
       } as const;
       const [kind, color] = look[h.kind];
       this.addSlash({ id: this.entityId++, x: h.x, y: h.y + 4, angle: 0, radius: h.r * 1.1, spread: Math.PI * 2, color, kind, life: 1, maxLife: 1 });
       this.pushLight(h.x, h.y, h.r * 2.2, color, 0.5, 0.35);
       if (h.kind === 'fire' || h.kind === 'rock') this.pushDecal(h.x, h.y, h.kind === 'fire' ? 'scorch' : 'crack', h.r * 0.8, 4, 0, color);
+      if (h.kind === 'wave') this.splash(h.x, h.y, 22);
       if (h.kind === 'bolt') this.strikes.push({ x: h.x, y: h.y, life: 0.22 });
       sfx.burst(h.kind, h.x - this.px);
       if (Math.hypot(this.petX - h.x, (this.petY - h.y) / 0.72) < h.r) this.hurtPet(h.dmg);
@@ -7413,14 +7810,10 @@ export class WildHearthEngine {
       }
     }
 
-    // Beach shoreline barrier (allow walking right out onto the wooden ocean pier!)
-    const onPier = ry >= 334 && ry <= 380;
-    if (onPier) {
-      if (rx < -274) rx = -274;
-    } else {
-      const shoreLimit = getShorelineX(ry) + 14 + radius - (_isMonster ? 0 : 130);
-      if (ry >= 0 && rx < shoreLimit) rx = shoreLimit;
-    }
+    if (rx < -330 && ry >= 0) for (const [sx, sy, sr] of SEA_SOLIDS) pushCircle(sx, sy, sr);
+    if (rx < -330 && ry >= 0) for (const [x1, y1, x2, y2] of SEA_RECTS) pushRect(x1, y1, x2, y2);
+    // Only the hero and their pet go into the sea
+    if (_isMonster && ry >= 0) rx = Math.max(rx, getShorelineX(ry) + 14 + radius);
     const freed = escapeRock(rx, ry);
     rx = freed.x;
     ry = freed.y;
@@ -7561,6 +7954,7 @@ export class WildHearthEngine {
     }
     const dmg = full - soaked;
     this.save.hp -= dmg;
+    if (this.aboard) this.hurtHull(8);
     // Knocked out of the hands on its way up; once falling it falls
     if (this.blow && !this.blow.struck && !isCommitted(this.blow)) {
       this.dropBlow();
@@ -7598,12 +7992,14 @@ export class WildHearthEngine {
         }
       }
       // In the valley, by the closest fire that burns
-      const fires = this.py < 0 ? CAMPS.filter((c) => this.save.camps?.includes(c.id)) : [];
+      const fires = (this.py < 0 ? CAMPS : this.px < -330 ? [SEA_FIRE] : []).filter((c) => this.save.camps?.includes(c.id));
       const fire = fires.sort((a, b) => Math.abs(a.y - this.py) - Math.abs(b.y - this.py))[0];
+      this.leaveBoat();
       this.px = fire ? fire.x + 34 : TOWN_SPAWN.x;
       this.py = fire ? fire.y + 26 : TOWN_SPAWN.y;
       this.petX = this.px - 36;
       this.petY = this.py + 8;
+      if (fire === SEA_FIRE) this.moorNear(this.px, this.py);
       this.blocking = false;
       this.mouseDownLeft = false;
       this.mouseDownRight = false;
@@ -7963,7 +8359,11 @@ export class WildHearthEngine {
     const staffRegenBonus = this.getEquippedRelicId() === 'storm_staff' ? 1.2 : 1.0;
     const regen = (this.blocking ? 9 : 30) * (activeAura === 'aura_spring' ? 1 + Math.min(0.35, 0.16 * auraScale) : 1.0) * staffRegenBonus * (this.juiceTimer > 0 ? JUICE_REGEN : 1);
     this.juiceTimer = Math.max(0, this.juiceTimer - dt);
-    if (!this.swimming && !this.surfing && !this.flight) this.stamina = Math.min(maxStam, this.stamina + regen * dt);
+    if (this.ferried && this.isFarOut()) {
+      // Even an otter tires out there
+      this.stamina = Math.max(0, this.stamina - (maxStam / 10) * dt);
+      if (this.stamina <= 0) this.dismount();
+    } else if (!this.swimming && !this.surfing && !this.flight) this.stamina = Math.min(maxStam, this.stamina + regen * dt);
     if (this.spareBreath > 0 && this.stamina < maxStam * 0.5) {
       const give = Math.min(this.spareBreath, 45 * dt);
       this.spareBreath -= give;
@@ -8054,6 +8454,8 @@ export class WildHearthEngine {
       if (this.riding) this.ram();
     } else if (this.flight) {
       this.steerFlight(this.flight, dt);
+    } else if (this.aboard) {
+      this.steerBoat(dt);
     } else {
       const move = this.drill || this.plunge > 0 || this.sit || (this.jump?.dive && (this.jump.phase === 'air' || this.jump.t < STUCK)) ? { x: 0, y: 0 } : this.jump?.push ?? this.getMoveVector();
       const baseSpeed = getHeld(this.save).walk * (this.blow && !(this.jump && this.jump.phase !== 'land') ? getBlowWalk(this.blow.t) : 1);
@@ -8086,7 +8488,7 @@ export class WildHearthEngine {
           sfx.footstep(
             this.roof
               ? 'stone'
-              : onBridge || this.isOnLakeDock() || this.isNearBeachPier()
+              : onBridge || isOnJetty(this.px, this.py) || this.isOnLakeDock() || this.isNearBeachPier()
               ? 'wood'
               : this.wading ? 'water'
               : cave
@@ -8133,10 +8535,12 @@ export class WildHearthEngine {
       this.guideWalked += Math.hypot(x, y) * dt;
       if (this.guideWalked > 0.5) this.finishStep('walk');
     }
-    this.px = Math.max(pCol.y < 0 ? WORLD_MIN_X : -276, Math.min(WORLD_WIDTH - 46, pCol.x));
-    this.py = Math.min(WORLD_HEIGHT - 44, pCol.y);
-    if (!this.goOverFalls(dt)) Object.assign(this, this.toHero(keepInValley(this.px, this.py, 15, this.canClimb(), Boolean(this.flight))));
-    if (this.plunge <= 0 && !this.swimming && this.drill?.kind !== 'hop' && !this.isAloft()) this.stayInShallows(from, dt);
+    const out = pCol.x < -276 && pCol.y > -60;
+    this.px = Math.max(pCol.y < 0 && !out ? WORLD_MIN_X : SEA_MIN_X + 60, Math.min(WORLD_WIDTH - 46, pCol.x));
+    this.py = Math.max(out ? SEA_TOP : -Infinity, Math.min(out ? SEA_BOTTOM : WORLD_HEIGHT - 44, pCol.y));
+    this.updateSea(dt);
+    if (!this.aboard && !this.goOverFalls(dt)) Object.assign(this, this.toHero(keepInValley(this.px, this.py, 15, this.canClimb(), Boolean(this.flight))));
+    if (this.plunge <= 0 && !this.aboard && !this.swimming && this.drill?.kind !== 'hop' && !this.isAloft()) this.stayInShallows(from, dt);
     this.updateFlight(dt);
     this.updateJump(dt);
     this.updateBell(dt);
@@ -8167,8 +8571,9 @@ export class WildHearthEngine {
     const dayPhase = getDayPhase(this.save.timeOfDay);
     const weatherMeta = WEATHER_META[this.save.weather];
 
-    // Update active Pet AI
-    this.updatePet(dt);
+    // It waits lying down in the boat
+    if (this.aboard) Object.assign(this, { petX: this.px - 24, petY: this.py });
+    else this.updatePet(dt);
 
     // Update Monsters & Respawns (faster at night, rain & fog!)
     const respawnRate = weatherMeta.spawnRateMul * dayPhase.spawnRateMul;
@@ -8194,6 +8599,7 @@ export class WildHearthEngine {
         }
       }
     }
+    this.updateSeaSpawns(dt);
     this.updateMonsters(dt);
     this.checkMeeting();
     this.updateHazards(dt);
@@ -8206,6 +8612,7 @@ export class WildHearthEngine {
 
     this.ageEffects(dt);
 
+    this.seaView = Math.max(0, Math.min(1, this.seaView + (this.isOut() ? dt : -dt) / 1.4));
     // Smooth Stardew / Dimraeth-style follow camera with gentle zoom & subtle cursor look-ahead
     this.camZoom += (this.targetZoom - this.camZoom) * Math.min(1, dt * 10);
     const lookX = this.pointerAim ? ((this.mouseX / Math.max(1, this.wide)) - 0.5) * 44 : 0;
@@ -8222,9 +8629,11 @@ export class WildHearthEngine {
     const viewW = this.wide / this.camZoom;
     const viewH = this.tall / this.camZoom;
     const maxX = Math.max(WORLD_MIN_X, WORLD_WIDTH - viewW);
+    const ease = this.seaView * this.seaView * (3 - 2 * this.seaView);
+    const at = (min: number) => Math.max(min, Math.min(maxX, x - viewW / 2));
     const maxY = Math.max(0, WORLD_HEIGHT - viewH);
     return {
-      x: WORLD_WIDTH - WORLD_MIN_X > viewW ? Math.max(WORLD_MIN_X, Math.min(maxX, x - viewW / 2)) : (WORLD_MIN_X + WORLD_WIDTH - viewW) / 2,
+      x: WORLD_WIDTH - WORLD_MIN_X > viewW || ease > 0 ? at(WORLD_MIN_X) + (at(SEA_MIN_X) - at(WORLD_MIN_X)) * ease : (WORLD_MIN_X + WORLD_WIDTH - viewW) / 2,
       y: maxY > 0 ? Math.max(NORTH_TOP, Math.min(maxY, y - viewH / 2)) : (WORLD_HEIGHT - viewH) / 2,
     };
   }
@@ -8760,13 +9169,15 @@ export class WildHearthEngine {
       m.vy *= knockbackDamping;
 
       // Resolve obstacle collision & keep monsters inside their home hunting ground
-      const mc1 = this.resolveWorldCollisions(preX, preY, Math.max(12, m.radius * 0.72), true, m.species === 'otter');
+      const atSea = isSeaKind(m.species);
+      const hold = (x: number, y: number) => (isSeaKind(m.species) ? keepInSea(m.species, x, y, m.radius) : this.resolveWorldCollisions(x, y, Math.max(12, m.radius * 0.72), true, m.species === 'otter'));
+      const mc1 = hold(preX, preY);
       const isCavernMon = m.homeX >= 1560 && m.homeY < 865 || m.bossId === 'cavern';
       const isFrostMon = (m.homeX >= 1120 && m.homeY >= 865) || m.bossId === 'frost';
       const isNorthMon = m.homeY < 0;
-      const minX = isNorthMon ? WORLD_MIN_X : isCavernMon ? 1585 : isFrostMon ? 1135 : 675;
+      const minX = atSea ? SEA_MIN_X : isNorthMon ? WORLD_MIN_X : isCavernMon ? 1585 : isFrostMon ? 1135 : 675;
       const maxX = isNorthMon || isCavernMon || isFrostMon ? WORLD_WIDTH - 48 : 1518;
-      const minY = isNorthMon ? NORTH_TOP : isFrostMon ? 880 : 85;
+      const minY = atSea ? SEA_TOP : isNorthMon ? NORTH_TOP : isFrostMon ? 880 : 85;
       const clampedX = Math.max(minX, Math.min(maxX, mc1.x));
       const clampedY = Math.max(minY, Math.min(WORLD_HEIGHT - 48, mc1.y));
       const pushDist = Math.hypot(clampedX - preX, clampedY - preY);
@@ -8775,7 +9186,7 @@ export class WildHearthEngine {
       if (isNorthMon) Object.assign(m, keepInValley(m.x, Math.min(-40, m.y), m.radius));
 
       // Wall Slam! Heavy knockback into trees, fences, rocks or world walls deals +20% impact damage + stun!
-      if (speedBefore > 115 && pushDist > 1.8 && (!m.wallSlamCd || m.wallSlamCd <= 0) && !m.boss) {
+      if (!atSea && speedBefore > 115 && pushDist > 1.8 && (!m.wallSlamCd || m.wallSlamCd <= 0) && !m.boss) {
         m.wallSlamCd = 0.65;
         const slamDmg = Math.max(6, Math.round(m.maxHp * 0.08 + this.save.level * 2));
         m.hp -= slamDmg;
@@ -8820,7 +9231,7 @@ export class WildHearthEngine {
       const distToPlayer = Math.hypot(this.px - m.x, this.py - m.y);
       // Nobody chases further than this from home
       const inReach = Math.hypot(this.px - m.homeX, this.py - m.homeY) < (m.boss ? 360 : 520);
-      const playerInForest = (this.px >= 630 || this.py < 0) && inReach && this.isSameGround(m);
+      const playerInForest = (atSea ? this.px < -330 && !this.indoors : this.px >= 630 || this.py < 0) && inReach && this.isSameGround(m);
       const meta = MONSTER_META[m.species];
 
       if (m.state === 'stunned') {
@@ -8956,7 +9367,7 @@ export class WildHearthEngine {
           m.y += Math.sin(a) * meta.speed * 0.45 * dt;
         }
       }
-      const mc2 = this.resolveWorldCollisions(m.x, m.y, Math.max(12, m.radius * 0.72), true, m.species === 'otter');
+      const mc2 = hold(m.x, m.y);
       m.x = Math.max(minX, Math.min(maxX, mc2.x));
       m.y = Math.max(minY, Math.min(WORLD_HEIGHT - 48, mc2.y));
       if (isNorthMon) Object.assign(m, keepInValley(m.x, Math.min(-40, m.y), m.radius));
@@ -9192,6 +9603,7 @@ export class WildHearthEngine {
     const door = this.indoors ? null : this.getDoorInHand();
     const npc = this.indoors || door ? null : this.getNearestNpc();
     const close = this.indoors || this.isNearPondBridge() ? null : this.getPlantInHand();
+    if (!hint && !this.indoors && (this.aboard || this.isByBoat())) hint = this.getSeaHint();
     if (hint) {
       // The lesson goes before whatever else is in reach
     } else if (this.isTowerInHand()) {
@@ -9245,6 +9657,7 @@ export class WildHearthEngine {
       hint = this.tr('Notice board', 'Bảng nhiệm vụ');
     }
     const camp = hint || this.indoors ? null : this.getCampNear();
+    if (!hint && !this.indoors) hint = this.getSeaHint();
     if (!hint && !this.indoors && this.isAtOldGate()) hint = this.tr('Listen at the old gate', 'Áp tai vào cổng đá');
     if (camp) hint = this.save.camps?.includes(camp.id) ? this.tr('Rest by the fire', 'Nghỉ bên bếp lửa') : this.tr('Light the fire', 'Nhóm lửa');
     if (!hint && !this.indoors && !this.save.openings?.includes('rubble') && Math.hypot(RUBBLE.x - this.px, RUBBLE.y + 24 - this.py) < 74) {
@@ -9471,6 +9884,8 @@ export class WildHearthEngine {
     }
 
     const view = { x: this.camX, y: this.camY, w: viewW, h: viewH };
+    drawSeaGround(ctx, view);
+    drawSeaWaves(ctx, view, this.elapsed);
     drawNorthGround(ctx, view);
     drawNorthCover(ctx, 'puddles', this.wetness, view);
     drawNorthCover(ctx, 'snow', this.snowCover, view);
@@ -9494,7 +9909,7 @@ export class WildHearthEngine {
     const sky = getSkyColor(this.save.timeOfDay, this.save.weather, this.prevWeather, this.weatherBlend);
     // How brightly lamps and windows should burn
     const eveningGlow = getDarkness(sky);
-    if (this.camX < 180) {
+    if (this.camX < 180 && this.camX + viewW > WORLD_MIN_X) {
       this.drawAnimatedOceanAndBeach(ctx, eveningGlow);
     }
     for (const d of this.decals) {
@@ -10296,6 +10711,12 @@ export class WildHearthEngine {
       })
     );
     renderList.push(...getTowerItems(ctx, this.save, { snow, flame: this.getFlame(), hero: { x: this.px, y: heroDepth }, isVisible }));
+    if (this.camX < -300) renderList.push(...getSeaItems(ctx, { elapsed: this.elapsed, evening, snow, hero: { x: this.px, y: heroDepth }, isVisible }, this.save));
+    if (isVisible(SLIP.x, SLIP.y)) renderList.push({ y: SLIP.y - 4, draw: () => drawSlip(ctx, this.save.boat) });
+    const { boat } = this;
+    if (boat && this.save.boat && isVisible(boat.x, boat.y)) {
+      renderList.push({ y: boat.y + 8, draw: () => drawBoat(ctx, boat, this.save.boat!, this.elapsed, this.aboard ? () => this.drawPlayer(ctx) : undefined) });
+    }
     for (const p of props) {
       if (isVisible(p.x, p.y)) renderList.push({ y: p.y, draw: p.draw });
     }
@@ -10313,7 +10734,11 @@ export class WildHearthEngine {
     this.drawTelegraphs(ctx, isVisible);
     for (const m of this.monsters) {
       if (!isVisible(m.x, m.y)) continue;
-      const wet = m.y < 0 && !HOVER[m.species] && !m.jump && getRiverDepth(m.x, m.y) > 8;
+      if (m.species === 'shark' && (m.state === 'idle' || m.state === 'chase') && m.hitFlash <= 0) {
+        renderList.push({ y: m.y, draw: () => drawFin(ctx, m.x, m.y, m.state === 'idle' ? m.homeX < m.x : this.px < m.x, Boolean(m.walking), this.elapsed) });
+        continue;
+      }
+      const wet = (m.species === 'crab' ? false : isSeaKind(m.species) && !m.jump) || m.y < 0 && !HOVER[m.species] && !m.jump && getRiverDepth(m.x, m.y) > 8;
       const veil = this.getVeil(m);
       if (veil < 1) {
         renderList.push({ y: m.y, draw: () => { ctx.save(); ctx.globalAlpha = veil; this.drawMonster(ctx, m); ctx.restore(); } });
@@ -10328,7 +10753,7 @@ export class WildHearthEngine {
     const activePet = this.getActivePet();
     if (activePet && this.riding) {
       renderList.push({ y: this.py, draw: () => (this.ferried ? this.drawAfloat(ctx, this.px, this.py, 14, () => this.drawRider(ctx, activePet)) : this.drawRider(ctx, activePet)) });
-    } else if (activePet && !this.flight && isVisible(this.petX, this.petY)) {
+    } else if (activePet && !this.flight && !this.aboard && isVisible(this.petX, this.petY)) {
       const wet = !['bat', 'wisp'].includes(activePet.species) && (this.getWater(this.petX, this.petY)?.depth ?? 0) > 8;
       renderList.push({ y: this.petY, draw: () => (wet ? this.drawAfloat(ctx, this.petX, this.petY, 6, () => this.drawPet(ctx, activePet)) : this.drawPet(ctx, activePet)) });
     }
@@ -10355,7 +10780,9 @@ export class WildHearthEngine {
       renderList.push({ y: heroDepth + 0.6, draw: () => drawBell(ctx, this.px, this.py + 18 - this.getLift() - (1 - k) * 34, k * 0.42) });
     }
     for (const s of this.airSteps) renderList.push({ y: heroDepth - 0.5, draw: () => this.drawAirStep(ctx, s) });
-    if (this.swimming) {
+    if (this.aboard) {
+      // Drawn with the boat
+    } else if (this.swimming) {
       // A dive leaves only bubbles
       if (this.dashTimer <= 0) renderList.push({ y: this.py, draw: () => this.drawAfloat(ctx, this.px, this.py, 11, () => this.drawPlayer(ctx)) });
     } else if (this.drill?.kind === 'breath') {
@@ -10637,7 +11064,8 @@ export class WildHearthEngine {
     if (this.camX < 520 && this.py > -300) {
       const flame = this.getFlame();
       drawBeam(ctx, this.elapsed, flame, evening);
-      if (flame > 0) drawFarLights(ctx, this.elapsed, this.getAnswered(), evening);
+      // From the boat one is past them
+      if (flame > 0 && this.seaView < 0.05) drawFarLights(ctx, this.elapsed, this.getAnswered(), evening);
     }
     this.drawFloatingLights(ctx, evening, isVisible);
     this.drawSlashes(ctx);
@@ -10654,6 +11082,7 @@ export class WildHearthEngine {
     if (!this.meeting) drawWorldMinimap(ctx, {
       rect: getMinimapRect(vw, this.touchLayout),
       ground: this.minimapGround,
+      sea: this.px < 0 && this.py > -200 ? getSeaOverview() : null,
       north: this.py < 420 ? getNorthOverview() : null,
       npcs: this.npcsOutside,
       goal: this.getGoal(),
@@ -10712,9 +11141,15 @@ export class WildHearthEngine {
   }
 
   /** Paint the whole world, scenery included, onto the map screen's canvas. */
-  public paintWorldMap(target: HTMLCanvasElement, region: 'home' | 'valley' | 'mountain' = 'home') {
+  public paintWorldMap(target: HTMLCanvasElement, region: 'home' | 'valley' | 'mountain' | 'sea' = 'home') {
     const ctx = target.getContext('2d');
     if (!ctx || !this.groundCanvas) return;
+    if (region === 'sea') {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(getSeaOverview(), 0, 0, target.width, target.height);
+      return;
+    }
     if (region !== 'home') {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.imageSmoothingEnabled = false;
@@ -10931,6 +11366,7 @@ export class WildHearthEngine {
     casters.push(...getYardBars(this.save, isVisible));
     for (const p of this.save.yard ?? []) if (p.id !== 'fence') add(getLoadedSprite(p.id === 'bench' ? 'bench' : 'lanternPost'), p.x, p.y + 6, p.id === 'bench' ? { w: 64 } : { h: 64 });
     for (const lantern of LANTERNS) add(getLoadedSprite('lanternPost'), lantern.x, lantern.y + 7, { h: 64 });
+    if (this.camX < -300) for (const house of SEA_HOUSES) add(getHouseImage(house.roof), house.x, house.y - 3, { w: house.w });
     for (const house of HOUSES) add(getHouseImage(house.roof), house.x, house.y - 3, { w: house.w });
     for (const stall of VILLAGE_STALLS) add(getStallImage(stall.awning), stall.x, stall.y + 5, { w: 120 });
     add(getStallImage(), 248, 213, { w: 128 });
@@ -10959,11 +11395,11 @@ export class WildHearthEngine {
     // Everyone on their feet; caves have no sun
     const outside = (x: number, y: number) => !getCave(x, y);
     for (const npc of this.npcsOutside) add(getNpcImage(npc), npc.x, npc.y + 13, { h: npc.height ?? 50 });
-    if (outside(this.px, this.py) && !this.swimming) this.addHeroShadow(casters);
+    if (outside(this.px, this.py) && !this.swimming && !this.aboard) this.addHeroShadow(casters);
     const pet = this.getActivePet();
-    if (pet && outside(this.petX, this.petY)) add(getMonsterImage(pet.species, { variant: pet.variant, stage: pet.evolutionStage, rarity: pet.rarity, time: this.elapsed }), this.petX, this.petY + 11, { h: 34 });
+    if (pet && !this.aboard && outside(this.petX, this.petY)) add(getMonsterImage(pet.species, { variant: pet.variant, stage: pet.evolutionStage, rarity: pet.rarity, time: this.elapsed }), this.petX, this.petY + 11, { h: 34 });
     for (const m of this.monsters) {
-      if (HOVER[m.species] || !outside(m.x, m.y)) continue;
+      if (HOVER[m.species] || (isSeaKind(m.species) && m.species !== 'crab') || !outside(m.x, m.y)) continue;
       add(getMonsterImage(m.species, { variant: m.variant, bossId: m.bossId, rarity: m.rarity, time: this.elapsed + m.id * 0.13 }), m.x, m.y + 13, { h: this.getMonsterHeight(m) });
     }
     return casters;
@@ -10990,7 +11426,7 @@ export class WildHearthEngine {
     for (const h of HOUSES) lights.push({ x: h.x, y: h.y - 14, radius: 150, color: '#FFA24D', power: 0.66 });
     for (const stall of VILLAGE_STALLS) lights.push({ x: stall.x, y: stall.y - 20, radius: 110, color: '#FFB765', power: 0.55 });
     lights.push({ x: HEARTH.x, y: HEARTH.y - 16, radius: this.feast && !this.feast.tower && this.feast.t < FEAST_LINE ? 54 : 84 + getHearthLevel(this.save) * 20 + this.getFlare() * 190, color: '#FF9440', power: flicker(7) * 0.85 });
-    for (const c of CAMPS) if (this.save.camps?.includes(c.id)) lights.push({ x: c.x, y: c.y - 12, radius: 230, color: '#FF9440', power: flicker(c.y) });
+    for (const c of [...CAMPS, SEA_FIRE]) if (this.save.camps?.includes(c.id)) lights.push({ x: c.x, y: c.y - 12, radius: 230, color: '#FF9440', power: flicker(c.y) });
     lights.push({ x: BEACH_BONFIRE.x, y: BEACH_BONFIRE.y - 8, radius: 210, color: '#FF8A3C', power: flicker(1) });
     // A little lantern light around the hero, so nobody walks blind
     const inCave = getShelter(this.px, this.py);
@@ -11022,6 +11458,8 @@ export class WildHearthEngine {
       const fade = Math.max(0, dl.life / dl.maxLife);
       lights.push({ x: dl.x, y: dl.y, radius: dl.radius * 1.3, color: dl.color, power: Math.min(1, dl.intensity * fade * 1.8), constant: true });
     }
+    if (this.camX < WORLD_MIN_X) lights.push(...getSeaLights(this.elapsed, this.save));
+    if (this.boat && !this.aboard) lights.push({ x: this.boat.x, y: this.boat.y - 20, radius: 90, color: '#FFB059', power: 0.4 });
     if (this.feast?.tower) for (const l of lights) l.power *= 0.34;
     lights.push(...getTowerLights(this.elapsed, this.getFlame()));
     if (this.feast && !this.feast.tower) {
@@ -12074,13 +12512,13 @@ export class WildHearthEngine {
       const color = m.bossId ? HAZARD_COLOR[BOSSES[m.bossId].hazard] : '#F0503C';
       const dx = Math.cos(m.attackAngle);
       const dy = Math.sin(m.attackAngle);
-      if (id === 'slam' || id === 'quake') disc(m.x, m.y, move.reach, full, color);
+      if (id === 'slam' || id === 'quake' || id === 'toll') disc(m.x, m.y, id === 'toll' ? 92 : move.reach, full, color);
       else if (id === 'bite') disc(m.x + dx * 24, m.y + dy * 24, move.reach, full, color);
-      else if (id === 'spores' || id === 'boulders' || id === 'moonfall' || id === 'storm' || id === 'ring' || id === 'vault' || id === 'dive') disc(m.x, m.y + 6, m.radius + 8, full, color);
+      else if (id === 'spores' || id === 'boulders' || id === 'moonfall' || id === 'storm' || id === 'ring' || id === 'vault' || id === 'dive' || id === 'spines') disc(m.x, m.y + 6, m.radius + 8, full, color);
       else {
         // Rushes and shots show the line they will take
-        const rush = move.reach > 60;
-        const length = rush ? move.reach : id === 'cross' || id === 'fissure' || id === 'gust' ? 240 : id === 'skim' ? 190 : 150;
+        const rush = move.reach > 60 || id === 'breach';
+        const length = id === 'breach' ? Math.min(move.range, Math.hypot(this.px - m.x, this.py - m.y)) : rush ? move.reach : id === 'cross' || id === 'fissure' || id === 'gust' ? 240 : id === 'skim' ? 190 : 150;
         const half = rush ? m.radius + 8 : id === 'gust' ? 64 : id === 'fan' || id === 'orbs' ? 26 : id === 'skim' ? 16 : 10;
         const lane = (to: number, alpha: number) => {
           ctx.globalAlpha = alpha;
@@ -12189,12 +12627,14 @@ export class WildHearthEngine {
       const sqY = drawn ? 1 + Math.sin(m.bobPhase * 0.6) * 0.012 : m.state === 'windup' ? 1 - 0.18 * Math.min(1, windup * 1.6) : m.state === 'attack' ? 1.1 : hover ? 1 : 0.94 + hop * 0.1;
       const lean = drawn ? 0 : m.state === 'attack' ? 0.2 : m.state === 'windup' ? -0.1 : 0;
       // Trembles right before the blow lands
+      // A leaping shark noses up, then comes down head first
+      const dive = m.species === 'shark' && m.jump ? (1 - (m.stateTimer / m.jump.total) * 2) * 0.75 : 0;
       const shiver = windup > 0.6 ? Math.round(Math.sin(this.elapsed * 70)) * (m.boss ? 2 : 1) : 0;
 
       ctx.save();
       ctx.translate(Math.round(m.x) + shiver, Math.round(m.y + 14 - hover - bob));
       if (faceLeft) ctx.scale(-1, 1);
-      ctx.rotate((hover || drawn ? 0 : Math.sin(m.bobPhase) * 0.055) + lean - Math.sin(air * Math.PI) * 0.42);
+      ctx.rotate((hover || drawn ? 0 : Math.sin(m.bobPhase) * 0.055) + lean + dive - Math.sin(air * Math.PI) * 0.42);
       ctx.scale(2 - sqY, sqY);
       ctx.drawImage(image, Math.round(-dw / 2), -dh, dw, dh);
       const bright = getSettings().flashes ? 1 : 0.3;

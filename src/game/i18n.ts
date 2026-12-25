@@ -7,6 +7,7 @@ export function t(lang: LanguageCode | undefined, en: string, vi: string): strin
 
 export function getZoneLabel(zone: ZoneId, lang: LanguageCode = 'en'): string {
   if (lang === 'vi') {
+    if (zone === 'sea') return 'Biển Khơi';
     if (zone === 'beach') return 'Bãi Biển';
     if (zone === 'town') return 'Làng Lửa Ấm';
     if (zone === 'farm') return 'Nông Trại';
@@ -21,6 +22,7 @@ export function getZoneLabel(zone: ZoneId, lang: LanguageCode = 'en'): string {
     if (zone === 'peak') return 'Đỉnh Bão';
     return 'Hang Băng';
   }
+  if (zone === 'sea') return 'Open Sea';
   if (zone === 'beach') return 'Sunset Beach';
   if (zone === 'town') return 'Hearthwood';
   if (zone === 'farm') return 'Farmstead';

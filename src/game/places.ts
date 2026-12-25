@@ -1,3 +1,4 @@
+import { getSeaName } from './sea';
 import type { ZoneId } from './types';
 
 type Text = [en: string, vi: string];
@@ -12,7 +13,7 @@ export const PLACES: Place[] = [
   { name: ['Goat Ledges', 'Gờ Dê Núi'], x1: -540, x2: 480, y1: -7000, y2: -5060, at: [230, -6320] },
   { name: ['Snow Hollow', 'Lõm Tuyết'], x1: 1440, x2: 2160, y1: -8790, y2: -7040, at: [1500, -7700] },
 ];
-export const getPlaceName = (x: number, y: number): Text | null => PLACES.find((p) => x > p.x1 && x < p.x2 && y > p.y1 && y < p.y2)?.name ?? null;
+export const getPlaceName = (x: number, y: number): Text | null => (y >= 0 && x < -330 ? getSeaName(x, y) : null) ?? PLACES.find((p) => x > p.x1 && x < p.x2 && y > p.y1 && y < p.y2)?.name ?? null;
 
 const smooth = (from: number, to: number, v: number) => {
   const f = Math.max(0, Math.min(1, (v - from) / (to - from)));

@@ -1,4 +1,4 @@
-import { CropId, MonsterSpecies, WeaponType } from './types';
+import { CropId, MonsterSpecies, WeaponType, WildOnly } from './types';
 
 // Crisp procedural 2D Pixel Art renderer drawn onto integer pixel grids.
 // Every sprite is rendered once to an offscreen canvas and blitted with imageSmoothingEnabled = false.
@@ -32,7 +32,7 @@ function paintGrid(
 const OUT = '#261D19';
 
 // Stand-ins for the drawings while they load; bats and wisps are always drawn in monsterArt
-const SPRITE_GRIDS: Record<Exclude<MonsterSpecies, 'bat' | 'wisp' | 'otter' | 'goat' | 'hawk'>, { rows: string[]; palette: Record<string, string> }> = {
+const SPRITE_GRIDS: Record<Exclude<MonsterSpecies, 'bat' | 'wisp' | 'otter' | 'goat' | WildOnly>, { rows: string[]; palette: Record<string, string> }> = {
   slime: {
     rows: [
       '......OO..OO....',

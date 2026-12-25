@@ -95,7 +95,7 @@ const VI: Record<string, string> = {
   '+84 Max HP · +6 farm plots': '+84 máu tối đa, thêm 6 ô đất',
 
   // Monsters
-  'Leaf Slime': 'Slime Lá', 'Spore Cap': 'Nấm Bào Tử', 'Ember Fox': 'Cáo Lửa', 'Cloud Sheep': 'Cừu Mây', 'Moss Golem': 'Golem Rêu', 'Cave Bat': 'Dơi Hang', Wisp: 'Đốm Linh', 'River Otter': 'Rái Cá Sông', 'Mountain Goat': 'Dê Núi', 'Storm Hawk': 'Chim Ưng Bão',
+  'Leaf Slime': 'Slime Lá', 'Spore Cap': 'Nấm Bào Tử', 'Ember Fox': 'Cáo Lửa', 'Cloud Sheep': 'Cừu Mây', 'Moss Golem': 'Golem Rêu', 'Cave Bat': 'Dơi Hang', Wisp: 'Đốm Linh', 'River Otter': 'Rái Cá Sông', 'Mountain Goat': 'Dê Núi', 'Storm Hawk': 'Chim Ưng Bão', 'Lantern Crab': 'Cua Đèn', 'Bell Jelly': 'Sứa Chuông', 'Thorn Puffer': 'Cá Nóc Gai', Sicklefin: 'Cá Mập Vây Liềm',
   'Gardener & Healer': 'Làm vườn, hồi máu', 'Loot Collector': 'Nhặt đồ', 'Ranged Striker': 'Bắn xa', 'Soft Guardian': 'Bảo vệ', 'Stun Bruiser': 'Đánh choáng', 'Swift Biter': 'Cắn nhanh', 'Spell Caster': 'Ném phép', 'Stone Skipper': 'Ném đá', 'Cliff Climber': 'Leo vách',
   'Banks of the northern river': 'Hai bên bờ sông phía bắc',
   'Slopes of Storm Mountain': 'Sườn Núi Bão',

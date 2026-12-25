@@ -3,12 +3,13 @@ import { CardElement, MonsterSpecies } from './types';
 /** What monsters look like in each cave, how strong they are and how they fight. */
 export type Variant = 'ember' | 'frost' | 'mist';
 export type BossId = 'forest' | 'cavern' | 'frost' | 'night_alpha' | 'summit';
-export type HazardKind = 'rock' | 'fire' | 'ice' | 'spore' | 'moon' | 'bolt';
+export type HazardKind = 'rock' | 'fire' | 'ice' | 'spore' | 'moon' | 'bolt' | 'wave' | 'toll';
 
 export type MoveId =
   | 'bite' | 'leap' | 'spores' | 'shot' | 'charge' | 'slam' | 'swoop' | 'orbs'
   | 'quake' | 'boulders' | 'fan' | 'fissure' | 'ring' | 'cross' | 'storm' | 'pounce' | 'moonfall'
-  | 'skim' | 'vault' | 'dive' | 'gust';
+  | 'skim' | 'vault' | 'dive' | 'gust'
+  | 'toll' | 'spines' | 'breach';
 
 export interface Move {
   /** The hero must be this close for the monster to try it. */
@@ -24,6 +25,10 @@ export interface Move {
 }
 
 export const MOVES: Record<MoveId, Move> = {
+  // The sea: rings that spread like a bell's, thorns to every side, and a leap out of the water
+  toll: { range: 190, windup: 0.8, recover: 1.5, power: 0.9, reach: 150 },
+  spines: { range: 170, windup: 0.75, recover: 1.3, power: 0.8, reach: 0 },
+  breach: { range: 250, windup: 0.8, recover: 1.7, power: 1.35, reach: 58 },
   bite: { range: 54, windup: 0.5, recover: 0.6, power: 1, reach: 38 },
   leap: { range: 120, windup: 0.55, recover: 0.75, power: 1, reach: 120 },
   spores: { range: 165, windup: 0.6, recover: 0.9, power: 0.9, reach: 50 },
@@ -58,6 +63,10 @@ export const SPECIES_MOVES: Record<MonsterSpecies, MoveId[]> = {
   otter: ['bite', 'skim'],
   goat: ['charge', 'vault'],
   hawk: ['dive'],
+  crab: ['bite', 'slam'],
+  jelly: ['toll', 'orbs'],
+  puffer: ['charge', 'spines'],
+  shark: ['breach', 'charge'],
 };
 
 export interface BossDef {

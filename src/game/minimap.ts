@@ -1,10 +1,13 @@
 import { WORLD_HEIGHT, WORLD_MIN_X, WORLD_WIDTH } from './data';
 import { NORTH_TOP } from './north';
+import { SEA_MIN_X } from './sea';
 import { ActiveMonster } from './types';
 
 export interface MinimapParams {
   rect: { x: number; y: number; w: number; h: number };
   ground: HTMLCanvasElement | null;
+  /** The sea, once the hero is on the beach or beyond. */
+  sea: HTMLCanvasElement | null;
   /** The valley to the north, once the hero is close to it. */
   north: HTMLCanvasElement | null;
   px: number;
@@ -28,10 +31,13 @@ const BOSS_COLORS: Record<string, string> = {
 };
 
 export function drawWorldMinimap(ctx: CanvasRenderingContext2D, params: MinimapParams): void {
-  const { rect, ground, north, px, py, camX, camY, viewW, viewH, monsters, npcs, goal } = params;
+  const { rect, ground, sea, north, px, py, camX, camY, viewW, viewH, monsters, npcs, goal } = params;
   const { x, y, w, h } = rect;
   const scale = w / (WORLD_WIDTH - WORLD_MIN_X);
-  const mx = (wx: number) => Math.round(x + (wx - WORLD_MIN_X) * scale);
+  // Slides west with the hero in the same way
+  const span = WORLD_WIDTH - WORLD_MIN_X;
+  const west = sea ? Math.max(SEA_MIN_X - WORLD_MIN_X, Math.min(0, px - span * 0.62 - WORLD_MIN_X)) * Math.min(1, Math.max(0, -px) / 700) : 0;
+  const mx = (wx: number) => Math.round(x + (wx - WORLD_MIN_X - west) * scale);
   // Slides north with the hero, looking further ahead than behind
   const past = Math.max(0, 420 - py);
   const top = north ? -Math.min(-NORTH_TOP, past + Math.min(620, past * 0.8)) : 0;
@@ -45,7 +51,12 @@ export function drawWorldMinimap(ctx: CanvasRenderingContext2D, params: MinimapP
   ctx.beginPath();
   ctx.rect(x, y, w, h);
   ctx.clip();
-  if (ground) ctx.drawImage(ground, x, my(0), w, h);
+  if (sea && west < 0) {
+    ctx.fillStyle = '#1A5E9C';
+    ctx.fillRect(x, y, w, h);
+    ctx.drawImage(sea, mx(SEA_MIN_X), my(0), mx(WORLD_MIN_X) - mx(SEA_MIN_X), h);
+  }
+  if (ground) ctx.drawImage(ground, mx(WORLD_MIN_X), my(0), w, h);
   if (north && top < 0) ctx.drawImage(north, x, my(NORTH_TOP), w, my(0) - my(NORTH_TOP));
 
   ctx.strokeStyle = 'rgba(255, 250, 235, 0.6)';

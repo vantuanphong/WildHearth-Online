@@ -1,3 +1,4 @@
+import { getShorelineX } from './shoreline';
 import { getLoadedTile } from './assetLoader';
 import { CAVE_ART, CAVE_X, getCave, getCaveGround } from './caves';
 import { POND, SPRING, paintArena, paintTrail, paintWater } from './groundPaint';
@@ -24,16 +25,7 @@ export function getForestBorderX(y: number): number {
   );
 }
 
-/** Organic meandering coastline separating Western Ocean from Sunset Beach sand. */
-export function getShorelineX(y: number): number {
-  return (
-    -195 +
-    Math.sin(y * 0.008 + 0.9) * 32 +
-    Math.cos(y * 0.019 + 0.3) * 16 +
-    Math.sin(y * 0.041) * 7
-  );
-}
-
+export { getShorelineX };
 /** Footpaths through the woods. Without a context they are only made ready. */
 export function paintWoodTrails(ctx: CanvasRenderingContext2D | null): void {
   paintTrail(ctx, [[700, 1156], [850, 1176], [955, 1240], [975, 1370], [905, 1530], [975, 1730]], 34);

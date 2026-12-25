@@ -3,13 +3,15 @@ import { isClose } from './friends';
 import { UNDER_FALLS } from './north';
 import { Goods, takeItem } from './petFood';
 import { addRopes } from './ropes';
-import { FavorState, PetSpecies, PlayerSave, WoodId } from './types';
+import { FavorState, MonsterSpecies, PetSpecies, PlayerSave, WoodId } from './types';
+import { STONE_RING } from './places';
 import { LOOKOUT } from './vista';
+import { readWoods } from './wood';
 
 type Text = [en: string, vi: string];
 type Goal =
   | { kind: 'bring'; what: Goods; need: number }
-  | { kind: 'beat'; species: PetSpecies; need: number }
+  | { kind: 'beat'; species: MonsterSpecies; need: number }
   | { kind: 'catch'; species: PetSpecies; need: 1 }
   | { kind: 'visit'; x: number; y: number; near: number; need: 1 };
 
@@ -147,6 +149,48 @@ export const FAVORS: Record<string, Favor> = {
     yes: ['I will tell you', 'Để mình kể cho nghe'], line: ['Reach the lookout for Jun', 'Lên mỏm ngắm cảnh cho Jun'], goal: { kind: 'visit', ...LOOKOUT, near: 90, need: 1 },
     thanks: ['And you could see the village from there? The lights and all? Then I think I will unpack.', 'Từ trên đó nhìn thấy cả làng hả? Thấy luôn đèn đóm? Vậy chắc mình dỡ đồ ra thôi.'],
     gives: ['250 gold and 100 dust', '250 vàng và 100 bụi'], give: pay(250, (s) => ({ dust: s.dust + 100 })),
+  },
+  doran: {
+    title: ['Eight wings too many', 'Bốn đôi cánh'],
+    asks: ['Bats again last night. Sela slept through it. I counted the poles of the tent until morning. Would you thin them out? Four fewer and I could close my eyes.', 'Đêm qua lại có dơi. Sela ngủ ngon lành, còn tôi ngồi đếm cọc lều tới sáng. Bạn đuổi bớt giúp tôi nha? Bớt được bốn con là tôi chợp mắt được.'],
+    yes: ['Four bats', 'Để mình lo'], line: ['Beat bats for Doran', 'Hạ dơi cho Doran'], goal: { kind: 'beat', species: 'bat', need: 4 },
+    thanks: ['I slept. Do not tell Sela why.', 'Tôi ngủ được rồi. Đừng nói Sela biết vì sao nha.'],
+    gives: ['260 gold and 3 potions', '260 vàng và 3 bình máu'], give: pay(260, (s) => ({ potions: s.potions + 3 })),
+  },
+  sela: {
+    title: ['What the stones say', 'Vòng đá cũ'],
+    asks: ['There is a ring of stones up on the west side, older than any map. I cannot leave the post to look. Go stand in the middle for me and tell me if it hums.', 'Mé tây có một vòng đá, cổ hơn mọi tấm bản đồ. Mình không bỏ chốt đi xem được. Bạn ra đứng giữa vòng giúp mình, coi nó có kêu o o không.'],
+    yes: ['I will go and listen', 'Để mình ra nghe thử'], line: ['Stand in the ring of old stones for Sela', 'Ra đứng giữa vòng đá cũ cho Sela'], goal: { kind: 'visit', ...STONE_RING, near: 90, need: 1 },
+    thanks: ['It hums? Then the gate at the end of the wood hums the same note. I knew it.', 'Có kêu hả? Vậy là cùng một tiếng với cái cổng cuối rừng rồi. Mình đoán có sai đâu.'],
+    gives: ['240 gold and 60 dust', '240 vàng và 60 bụi'], give: pay(240, (s) => ({ dust: s.dust + 60 })),
+  },
+  orla: {
+    title: ['The last of the Kestrel', 'Con tàu Chim Cắt'],
+    asks: ['I was on watch the night the Kestrel went down. The lamp was lit. It was not enough. I have never gone to look. Would you go to the wreck and stand there a moment for me?', 'Đêm tàu Chim Cắt chìm là phiên trực của tôi. Đèn vẫn sáng, mà không đủ. Từ đó tới giờ tôi chưa dám ra coi. Bạn ra chỗ xác tàu, đứng đó một lát thay tôi được không?'],
+    yes: ['I will go', 'Để mình đi'], line: ['Visit the wreck of the Kestrel for Orla', 'Ra xác tàu Chim Cắt thay Orla'], goal: { kind: 'visit', x: -2420, y: 1500, near: 170, need: 1 },
+    thanks: ['Palms growing by the hull? Good. That is good. Thank you.', 'Có dừa mọc kế bên thân tàu hả? Vậy tốt rồi. Cảm ơn bạn.'],
+    gives: ['320 gold and 80 dust', '320 vàng và 80 bụi'], give: pay(320, (s) => ({ dust: s.dust + 80 })),
+  },
+  bo: {
+    title: ['A mast for the dinghy', 'Cột buồm mới'],
+    asks: ['The dinghy on the grass was my first boat. All she needs is a mast, and nothing on this island grows straight. Two lengths of maple from your woods would do it.', 'Cái xuồng úp trên cỏ là chiếc đầu tiên tôi đóng. Giờ chỉ thiếu cột buồm, mà cây trên đảo này cong hết. Cho tôi xin hai khúc gỗ phong bên rừng bạn là xong.'],
+    yes: ['Two maple logs', 'Để tôi đem qua'], line: ['Maple wood for Bo', 'Gỗ phong cho Bo'], goal: { kind: 'bring', what: { kind: 'wood', id: 'wood_maple' }, need: 2 },
+    thanks: ['Look at that grain. She will sail before the summer is out, and so will Pip, heaven help us.', 'Coi thớ gỗ đẹp chưa. Hết hè này là nó ra khơi, mà thằng nhỏ Pip chắc cũng leo lên theo, khổ chưa.'],
+    gives: ['240 gold and 6 pine logs', '240 vàng và 6 gỗ thông'], give: pay(240, (s) => ({ wood: { ...readWoods(s.wood), pine: (s.wood?.pine ?? 0) + 6 } })),
+  },
+  runa: {
+    title: ['Eight arms for the smokehouse', 'Mẻ bạch tuộc'],
+    asks: ['My grandmother smoked octopus over apple wood. I have the wood and I have the smoke, but they only come up at night and I am asleep by then. Two would be a proper batch.', 'Hồi xưa bà mình hun bạch tuộc bằng củi táo. Củi có, khói có, mà bạch tuộc chỉ lên ban đêm, giờ đó mình ngủ mất rồi. Hai con là đủ một mẻ.'],
+    yes: ['Two octopuses', 'Để mình thức câu'], line: ['Octopuses for Runa', 'Bạch tuộc cho Runa'], goal: { kind: 'bring', what: { kind: 'fish', id: 'octopus' }, need: 2 },
+    thanks: ['Smell that? That is my grandmother, right there. Take some coins, and take your time leaving.', 'Bạn nghe mùi không? Đúng mùi của bà mình luôn. Cầm ít tiền đi, mà ở chơi thêm chút đã.'],
+    gives: ['280 gold and 4 potions', '280 vàng và 4 bình máu'], give: pay(280, (s) => ({ potions: s.potions + 4 })),
+  },
+  pip: {
+    title: ['The shoe', 'Chiếc giày'],
+    asks: ['It was my LEFT shoe. I have hopped for a week. It has to be one of the crabs with a lamp. Can you beat three and ask them? You can ask after.', 'Chiếc giày BÊN TRÁI của em á. Em nhảy lò cò cả tuần rồi. Chắc chắn là mấy con cua có đèn. Đánh ba con rồi hỏi tụi nó giùm em nha? Đánh xong hỏi cũng được.'],
+    yes: ['Three crabs', 'Để đó cho mình'], line: ['Beat Lantern Crabs for Pip', 'Hạ Cua Đèn cho Pip'], goal: { kind: 'beat', species: 'crab', need: 3 },
+    thanks: ['That is not my shoe. It is BETTER. It has a hole for my toe!', 'Đâu phải giày của em. Mà nó ĐẸP HƠN! Có cái lỗ cho ngón chân nữa nè!'],
+    gives: ['200 gold and 2 leather ropes', '200 vàng và 2 dây da'], give: pay(200, (s) => addRopes(s, 'silver', 2)),
   },
 };
 

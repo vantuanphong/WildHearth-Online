@@ -158,12 +158,12 @@ export const getStep = (walked: number): MonsterPose => STEPS[Math.floor(walked 
 
 /** Height on screen of the standing picture, in world units. */
 export const MONSTER_HEIGHT: Record<MonsterSpecies, number> = {
-  slime: 44, mushroom: 45, fox: 50, sheep: 48, golem: 62, bat: 46, wisp: 52, otter: 48, goat: 56, hawk: 74,
+  slime: 44, mushroom: 45, fox: 50, sheep: 48, golem: 62, bat: 46, wisp: 52, otter: 48, goat: 56, hawk: 74, crab: 46, jelly: 60, puffer: 46, shark: 62,
 };
 
 /** Half the width of the body where a rope goes round it, as a part of the height. */
 export const GIRTH: Record<MonsterSpecies, number> = {
-  slime: 0.47, mushroom: 0.32, fox: 0.34, sheep: 0.42, golem: 0.4, bat: 0.2, wisp: 0.26, otter: 0.24, goat: 0.34, hawk: 0.3,
+  slime: 0.47, mushroom: 0.32, fox: 0.34, sheep: 0.42, golem: 0.4, bat: 0.2, wisp: 0.26, otter: 0.24, goat: 0.34, hawk: 0.3, crab: 0.5, jelly: 0.3, puffer: 0.4, shark: 0.4,
 };
 
 /** How high up its two turns lie, where the usual place would cover the face. */

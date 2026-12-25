@@ -14,7 +14,7 @@ from PIL import Image
 from scipy import ndimage
 
 GRID = 128  # the drawings are made of blocks about 1/128 of the canvas wide
-WHITE_INSIDE = {'sheep', 'goat', 'hawk'}  # pale wool is not a gap
+WHITE_INSIDE = {'sheep', 'goat', 'hawk', 'puffer', 'shark'}  # pale wool is not a gap
 ROOT = Path(__file__).resolve().parent
 
 

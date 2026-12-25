@@ -1,6 +1,6 @@
 import type { RunKey } from './run';
 import { rememberOriginal } from './tileAverage';
-import type { ShellId, WoodId } from './types';
+import type { ShellId, WildOnly, WoodId } from './types';
 
 // Sprites and terrain tiles, already cut out and sized by tools/bakeSprites.ts.
 // To add one: put the picture in src/assets/images, list it in that tool, and run it.
@@ -86,7 +86,10 @@ export type LoadedSpriteKey =
   | 'sheep'
   | 'otter'
   | 'goat'
-  | 'hawk'
+  | WildOnly
+  | 'boat'
+  | 'boatFront'
+  | 'boatBack'
   | 'bush'
   | 'well'
   | 'bench'
@@ -101,7 +104,7 @@ export type LoadedSpriteKey =
 
 /** Drawn poses of a monster, cut by tools/cut_poses.py. Same scale as its standing picture. Not every species has them all. */
 export type MonsterPose = 'Step1' | 'Step2' | 'Step3' | 'Step4' | 'Windup' | 'Raise' | 'Slam' | 'Hurt';
-export type LoadedPoseKey = `${'golem' | 'fox' | 'mushroom' | 'sheep' | 'slime' | 'otter' | 'goat' | 'hawk'}${MonsterPose}`;
+export type LoadedPoseKey = `${'golem' | 'fox' | 'mushroom' | 'sheep' | 'slime' | 'otter' | 'goat' | WildOnly}${MonsterPose}`;
 
 export type LoadedTileKey =
   | 'meadowTile'
