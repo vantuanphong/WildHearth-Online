@@ -23,6 +23,7 @@ type Presets = PlayerSave['presets'];
 
 const TIER_ORDER: Record<CardTier, number> = { legend: 4, epic: 3, rare: 2, common: 1 };
 /** Sword flight is listed with what teachers show. */
+const isTaught = (id: CardActionId | WaterSkill): id is WaterSkill => (WATER_SKILLS as string[]).includes(id);
 const ACTIONS = (Object.keys(CARD_ACTIONS) as CardActionId[]).filter((id) => id !== 'sword_flight');
 const MODES: ControlMode[] = ['auto_combo', 'manual', 'rhythm'];
 
@@ -480,7 +481,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
           <span className="skill-frame"><WaterGlyph skill={id} /></span>
           <div>
             <h3 className="font-display text-2xl leading-none">{tr(...SKILL_NAMES[id])}</h3>
-            <p className="text-soft mt-1 text-sm">{id === 'fly' ? tr('A card, used from its slot', 'Là thẻ, bấm từ ô thẻ để dùng') : tr('Always on, takes no slot', 'Luôn có tác dụng, không chiếm ô thẻ')}</p>
+            <p className="text-soft mt-1 text-sm">{id === 'fly' ? tr('A card, used from its slot', 'Là thẻ, bấm từ ô thẻ để dùng') : id === 'bell' ? tr('Press X in the air (Y on a controller). Takes no slot', 'Đang ở trên không thì bấm X (tay cầm: Y). Không chiếm ô thẻ') : id === 'breath' ? tr('Press X on the ground (Y on a controller). Takes no slot', 'Đứng dưới đất thì bấm X (tay cầm: Y). Không chiếm ô thẻ') : tr('Always on, takes no slot', 'Luôn có tác dụng, không chiếm ô thẻ')}</p>
           </div>
         </div>
         <p className="mt-3">{tr(...getSkillEffect(id, Math.max(1, level)))}</p>
@@ -493,7 +494,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
               <span className="text-soft tabular-nums">{level < MAX_WATER_LEVEL ? `${Math.floor(getPracticePart(save, id) * 100)}%` : tr('Highest level', 'Cấp tối đa')}</span>
             </p>
             <div className="hud-bar mt-1 h-3"><div className="h-full bg-[#4FA3A5]" style={{ width: `${getPracticePart(save, id) * 100}%` }} /></div>
-            <p className="text-soft mt-1 text-sm">{id === 'swim' ? tr('Swim more to level up.', 'Bơi nhiều thì lên cấp.') : id === 'fly' ? tr('Fly more to level up.', 'Bay nhiều thì lên cấp.') : tr('Run on water more to level up.', 'Chạy trên nước nhiều thì lên cấp.')}</p>
+            <p className="text-soft mt-1 text-sm">{id === 'swim' ? tr('Swim more to level up.', 'Bơi nhiều thì lên cấp.') : id === 'fly' ? tr('Fly more to level up.', 'Bay nhiều thì lên cấp.') : id === 'bell' ? tr('Strike more, and more monsters at once, to level up.', 'Dậm nhiều, trúng nhiều quái thì lên cấp.') : id === 'breath' ? tr('Sit when you are out of breath to level up.', 'Ngồi thở lúc mệt thì lên cấp.') : tr('Run on water more to level up.', 'Chạy trên nước nhiều thì lên cấp.')}</p>
             {level < MAX_WATER_LEVEL && <p className="mt-3 text-sm"><b>{tr('Next level', 'Cấp sau')}:</b> {tr(...getSkillEffect(id, level + 1))}</p>}
           </>
         )}
@@ -630,7 +631,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
             ))}
           </div>
           <Detail open={open} lang={lang} onClose={() => setOpen(false)}>
-            {skillId === 'swim' || skillId === 'surf' || skillId === 'fly' ? renderWaterSkill(skillId) : renderSkill(skillId)}
+            {isTaught(skillId) ? renderWaterSkill(skillId) : renderSkill(skillId)}
           </Detail>
         </div>
       )}

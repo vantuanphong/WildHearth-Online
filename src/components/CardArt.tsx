@@ -46,8 +46,8 @@ export function CardSkillGlyph({ actionId, className = '' }: { actionId: CardAct
   return <img src={skillUrls[`../assets/skills/${actionId}.png`]} alt="" draggable={false} className={`item-art ${className}`} />;
 }
 
-export function WaterGlyph({ skill }: { skill: WaterSkill }) {
-  return <img src={skillUrls[`../assets/skills/water_${skill}.png`]} alt="" draggable={false} className="item-art" />;
+export function WaterGlyph({ skill, className = '' }: { skill: WaterSkill; className?: string }) {
+  return <img src={skillUrls[`../assets/skills/water_${skill}.png`]} alt="" draggable={false} className={`item-art ${className}`} />;
 }
 
 export function WeaponGlyph({ weapon, className = '' }: { weapon: WeaponType | `relic_${WeaponType}`; className?: string }) {

@@ -1,4 +1,5 @@
 import { LoadedSpriteKey } from './assetLoader';
+import { Dive, HANG, RISE as GET_UP, getRoll, stepDive } from './bell';
 
 /** A leap: a quick dip, up and over, and down on one hand. */
 export interface Jump {
@@ -19,6 +20,8 @@ export interface Jump {
   twice: boolean;
   /** The ground it started from. */
   from: { x: number; y: number };
+  /** Once it has turned into the Falling Bell. */
+  dive?: Dive;
 }
 
 export const JUMP_COST = 12;
@@ -49,9 +52,12 @@ export function stepJump(j: Jump, dt: number, moving: boolean, floor = 0): 'off'
     j.vz = j.rise;
     return 'off';
   }
-  if (j.phase === 'land') return j.t > (moving ? 0.09 : 0.2) ? 'done' : null;
-  j.z += j.vz * dt - (GRAVITY * dt * dt) / 2;
-  j.vz -= GRAVITY * dt;
+  if (j.phase === 'land') return j.t > (j.dive ? GET_UP : moving ? 0.09 : 0.2) ? 'done' : null;
+  if (j.dive) Object.assign(j, stepDive(j.dive, j.z, j.vz, dt));
+  else {
+    j.z += j.vz * dt - (GRAVITY * dt * dt) / 2;
+    j.vz -= GRAVITY * dt;
+  }
   if (j.z > floor || j.vz > 0) return null;
   j.z = floor;
   return 'down';
@@ -88,9 +94,22 @@ const smooth = (p: number) => p * p * (3 - 2 * p);
 
 export function getJumpPose(j: Jump): JumpPose {
   if (j.phase === 'crouch') return { sprite: 'heroLand', turn: 0, wide: 1.04, tall: 0.94, lift: 0, hand: [-12, -16, 2.9] };
+  if (j.phase === 'land' && j.dive) {
+    // Pressed flat by the blow, then slowly up
+    const give = Math.max(0, 1 - j.t / 0.18);
+    const up = Math.max(0, (j.t - 0.24) / (GET_UP - 0.24));
+    return { sprite: 'heroLand', turn: 0, wide: 1 + give * 0.2 - up * 0.03, tall: 1 - give * 0.24 + up * 0.1, lift: 0, hand: [-13, -18, 3.5] };
+  }
   if (j.phase === 'land') {
     const give = Math.max(0, 1 - j.t / 0.09);
     return { sprite: 'heroLand', turn: 0, wide: 1 + give * 0.1, tall: 1 - give * 0.12, lift: 0, hand: [-13, -18, 3.5] };
+  }
+  if (j.dive) {
+    const p = getRoll(j.dive);
+    if (p < 1) return { sprite: 'heroTuck', turn: smooth(p) * Math.PI * 2, wide: 1, tall: 1, lift: 5, hand: [-10, -20, 3.1] };
+    // Stretches out, then is drawn long by the fall
+    const open = Math.min(1, (j.dive.t - HANG) / 0.05);
+    return { sprite: 'heroStomp', turn: 0, wide: 1.04 - Math.max(0, open) * 0.1, tall: 0.94 + Math.max(0, open) * 0.14, lift: 0, hand: [18, -52, -0.5] };
   }
   const p = Math.max(0, Math.min(1, (j.rise - j.vz) / (2 * j.rise)));
   if (!j.flip) {

@@ -751,6 +751,31 @@ class SoundFX {
     this.tone(210, 390, 0.1, 'sine', 0.035);
   }
 
+  /** The Falling Bell: wind on the way down, then bronze with its uneven overtones over a thud. */
+  bellDrop() {
+    this.noiseBurst(0.3, 2600, 500, 'bandpass', 0.06, 0.8);
+    this.tone(720, 210, 0.3, 'sine', 0.035);
+  }
+
+  bell() {
+    this.noiseBurst(0.16, 420, 90, 'lowpass', 0.16, 0.8);
+    this.tone(92, 40, 0.24, 'sine', 0.16);
+    this.tone(196, 194, 1.5, 'sine', 0.1);
+    this.tone(233, 231, 1.1, 'sine', 0.05, 0.01);
+    this.tone(392, 389, 0.9, 'triangle', 0.045);
+    this.tone(541, 538, 0.55, 'sine', 0.04);
+    this.tone(1063, 1058, 0.22, 'sine', 0.025);
+  }
+
+  breatheIn() {
+    this.noiseBurst(1.1, 420, 1300, 'bandpass', 0.016, 0.7);
+  }
+
+  breatheOut() {
+    this.noiseBurst(1.5, 1000, 320, 'bandpass', 0.018, 0.7);
+    this.tone(262, 260, 1.6, 'sine', 0.012);
+  }
+
   land() {
     this.noiseBurst(0.06, 420, 160, 'lowpass', 0.1, 0.8);
     this.tone(120, 70, 0.07, 'sine', 0.06);

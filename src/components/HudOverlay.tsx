@@ -4,12 +4,14 @@ import { CARD_ACTIONS, PASSIVE_SKILLS, TIER_META, isPassiveCardAction, isStrikeC
 import { formatHour, getHour } from '../game/clock';
 import { getQuestTitle, getWeaponLabel, getWeatherLabel, getZoneLabel, t } from '../game/i18n';
 import { TOUCH_LAYOUT_QUERY, getMinimapRect, isTouchLayout } from '../game/layout';
+import { BELL_REST } from '../game/bell';
 import { BAITS } from '../game/fish';
+import { SKILL_NAMES } from '../game/lessons';
 import { getThingName } from '../game/things';
 import { ROPES } from '../game/ropes';
 import { getTutorialText } from '../game/tutorial';
 import { ComboCard, LiveHudSnapshot, PlayerSave, WeaponType } from '../game/types';
-import { CardSkillGlyph, PixelItemIcon, WeaponGlyph } from './CardArt';
+import { CardSkillGlyph, PixelItemIcon, WaterGlyph, WeaponGlyph } from './CardArt';
 import { HeroPortrait } from './HeroPortrait';
 import { HudIcon } from './HudIcons';
 import { PixelPortrait } from './PixelPortrait';
@@ -27,6 +29,7 @@ interface HudOverlayProps {
   onManualCard: (slot: number) => void;
   onDash: () => void;
   onJump: () => void;
+  onArt: () => void;
   onBlockStart: () => void;
   onBlockEnd: () => void;
   onTame: () => void;
@@ -156,6 +159,7 @@ export function HudOverlay({
   onManualCard,
   onDash,
   onJump,
+  onArt,
   onBlockStart,
   onBlockEnd,
   onTame,
@@ -271,6 +275,18 @@ export function HudOverlay({
   const jumpSlot = (
     <Slot label={t(lang, 'Jump', 'Nhảy')} hotkey={key('V')} onClick={onJump}>
       <HudIcon name="jump" className="hud-glyph" />
+    </Slot>
+  );
+  const artSlot = hud.art && (
+    <Slot
+      label={hud.art.sitting ? t(lang, 'Stand up', 'Đứng dậy') : hud.art.skill === 'bell' && !hud.art.ready ? t(lang, 'Falling Bell, jump first', 'Chuông Rơi, nhảy lên đã') : t(lang, ...SKILL_NAMES[hud.art.skill])}
+      hotkey={key('X')}
+      cooldown={hud.art.rest}
+      cooldownMax={BELL_REST}
+      className={`hud-slot-art ${hud.art.sitting ? 'hud-slot-next' : ''} ${hud.art.ready ? '' : 'hud-slot-off'}`}
+      onClick={onArt}
+    >
+      <WaterGlyph skill={hud.art.skill} className="skill-art" />
     </Slot>
   );
   const potionSlot = (
@@ -602,6 +618,7 @@ export function HudOverlay({
           </div>
           <Joystick onMove={onJoystick} />
           <div className={`pointer-events-auto absolute right-4 bottom-4 grid grid-cols-[48px_48px_72px] items-end gap-2 ${hud.indoors ? 'hidden' : ''}`}>
+            {artSlot && <div className="absolute top-0 right-full mr-2">{artSlot}</div>}
             {jumpSlot}
             <div>{potionSlot}</div>
             <div className="justify-self-end">{blockSlot}</div>
@@ -627,6 +644,7 @@ export function HudOverlay({
               {!hud.indoors && blockSlot}
               {!hud.indoors && dashSlot}
               {!hud.indoors && jumpSlot}
+              {!hud.indoors && artSlot}
               {potionSlot}
             </div>
           </div>
