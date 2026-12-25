@@ -600,6 +600,14 @@ export function HudOverlay({
         </div>
       </div>
 
+      <div className={`boss-bars ${hud.bars ? 'is-on' : ''}`} />
+      {hud.nameCard && (
+        <div className="boss-name" role="status">
+          <p className="font-display">{hud.nameCard.name}</p>
+          <p>{hud.nameCard.told}</p>
+        </div>
+      )}
+
       {hud.caption && (
         <p key={hud.caption} role="status" className="hud-note hud-caption absolute bottom-[22%] max-sm:bottom-[34%] [@media(max-height:500px)]:bottom-[36%] left-1/2 w-max max-w-[min(88vw,620px)] -translate-x-1/2 text-center">
           {hud.caption}

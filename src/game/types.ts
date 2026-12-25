@@ -411,6 +411,10 @@ export interface LiveHudSnapshot {
   lessons: string[];
   /** Nothing but the view is wanted now. */
   quiet: boolean;
+  /** Dark bars above and below, while a boss shows itself. */
+  bars: boolean;
+  /** A boss that has just made itself heard. */
+  nameCard: { name: string; told: string } | null;
   /** Told at the foot of the screen while something happens. */
   caption: string | null;
   /** The worn-out or tied monster in reach, and what it would be fed next. */
@@ -488,6 +492,8 @@ export interface HeroLook {
 
 export interface ActiveMonster {
   id: number;
+  /** A boss that has already shown itself to the hero. */
+  met?: boolean;
   species: MonsterSpecies;
   x: number;
   y: number;

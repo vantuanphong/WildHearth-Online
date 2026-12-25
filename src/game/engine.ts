@@ -121,6 +121,7 @@ import { JUICES, JUICE_REGEN, JUICE_SECONDS, countJuice, emptyPress, runPress } 
 import { TROUGH_ROOM, emptyChest, getGrowthHelp, getPressHand, listBox, runFarm } from './petWork';
 import { ROPES, ROPE_KINDS, addRopes, countRopes, getRopeInHand, nextRope } from './ropes';
 import { getThingName } from './things';
+import { BACK_AT, EPITHETS, MEETING_TIME, Meeting, RISE_AT, ROAR_AT, SKIP_FROM, getMeetId, getMeetingHeight, getMeetingPose } from './meeting';
 import { Gain, HOP, LANDED, addGain, drawDrop, drawDropNames, getDropColor, getDropRank, getDropReach, getInk, isDropGone, moveDrop, share, throwDrop } from './drops';
 import {
   TEAM_SIZE, TRAITS, getPetHp, getPetMaxHp, getTeam, getTraitEffect, hasGivenName, isPenFull, isResting, pickActive, rollTraits, strokePet, trainPet, SIZES, rollTraitsFor,
@@ -712,6 +713,8 @@ export class WildHearthEngine {
     this.keys.clear();
     this.mouseDownLeft = false;
     this.mouseDownRight = false;
+    this.meeting = null;
+    this.nameCard = null;
     this.drops = [];
     this.gains = [];
     this.projectiles = [];
@@ -773,7 +776,7 @@ export class WildHearthEngine {
 
   /** On-screen attack button: tap for one hit, hold to keep the combo going. */
   public setAttackHeld(held: boolean) {
-    if (this.paused) return;
+    if (this.paused || (held && this.skipMeeting())) return;
     this.mouseDownLeft = held;
     if (held) this.performAttack();
   }
@@ -1024,6 +1027,7 @@ export class WildHearthEngine {
   }
 
   public triggerJump() {
+    if (this.skipMeeting()) return;
     if (this.standUp() || this.jump?.dive && (this.jump.phase === 'air' || this.jump.t < STUCK)) return;
     if (this.flight) {
       this.landFlight();
@@ -1140,6 +1144,7 @@ export class WildHearthEngine {
 
   /** The taught moves share one button: the bell in the air, sitting still on the ground. */
   public triggerArt() {
+    if (this.skipMeeting()) return;
     if (this.standUp() || this.drill || this.feast || this.placing) return;
     if (this.sit) {
       getUp(this.sit);
@@ -4392,6 +4397,10 @@ export class WildHearthEngine {
     // Or the page would scroll, search or jump to its next button
     if (action || code.startsWith('Arrow') || code === 'Tab') e.preventDefault();
     this.keys.add(code);
+    if (this.meeting) {
+      if (!e.repeat && !code.startsWith('Arrow') && !['up', 'left', 'down', 'right'].includes(action ?? '')) this.skipMeeting();
+      return;
+    }
 
     if (action === 'block') this.setBlockingState(true);
     if (action === 'attack') this.performAttack();
@@ -4499,6 +4508,7 @@ export class WildHearthEngine {
     const rect = this.canvas.getBoundingClientRect();
     this.mouseX = e.clientX - rect.left;
     this.mouseY = e.clientY - rect.top;
+    if (this.skipMeeting()) return;
     if (e.button === 2) {
       this.mouseDownRight = true;
       this.setBlockingState(true);
@@ -7480,6 +7490,11 @@ export class WildHearthEngine {
       this.updateIndoors(dt, this.indoors);
       return;
     }
+    if (this.nameCard && (this.nameCard.left -= dt) <= 0) this.nameCard = null;
+    if (this.meeting) {
+      this.updateMeeting(dt);
+      return;
+    }
     if (this.feast) {
       this.updateFeast(dt);
       return;
@@ -7957,18 +7972,7 @@ export class WildHearthEngine {
     this.updateFlyover(dt);
     this.updateWood(dt);
 
-    // Thin out any tree the hero is standing behind
-    const fadeStep = Math.min(1, dt * 9);
-    const fadeBehind = (alpha: number, x: number, y: number, height: number) => {
-      const hidden = !this.flight && this.py < y && this.py > y - height + 6 && Math.abs(this.px - x) < height * 0.52;
-      return alpha + ((hidden ? 0.38 : 1) - alpha) * fadeStep;
-    };
-    TREES.forEach((tree, i) => {
-      this.treeAlpha[i] = fadeBehind(this.treeAlpha[i], tree.x, tree.y, this.treeStage[i] ? 0 : treeHeight(tree.kind));
-    });
-    PALM_TREES.forEach((palm, i) => {
-      this.palmAlpha[i] = fadeBehind(this.palmAlpha[i], palm.x, palm.y, 142 * palm.scale);
-    });
+    this.fadeTrees(dt);
 
     this.updateSoundscape(dt);
 
@@ -8018,6 +8022,7 @@ export class WildHearthEngine {
       }
     }
     this.updateMonsters(dt);
+    this.checkMeeting();
     this.updateHazards(dt);
 
     // Update Projectiles
@@ -8026,7 +8031,51 @@ export class WildHearthEngine {
     // Update Drops
     this.updateDrops(dt);
 
-    // Update VFX
+    this.ageEffects(dt);
+
+    // Smooth Stardew / Dimraeth-style follow camera with gentle zoom & subtle cursor look-ahead
+    this.camZoom += (this.targetZoom - this.camZoom) * Math.min(1, dt * 10);
+    const lookX = this.pointerAim ? ((this.mouseX / Math.max(1, this.wide)) - 0.5) * 44 : 0;
+    const lookY = this.pointerAim ? ((this.mouseY / Math.max(1, this.tall)) - 0.5) * 28 : 0;
+    const to = this.getCameraAt(this.px + lookX, this.py + lookY);
+    this.camX += (to.x - this.camX) * Math.min(1, dt * 9);
+    this.camY += (to.y - this.camY) * Math.min(1, dt * 9);
+
+    this.tickSaveAndHud(dt);
+  }
+
+  /** Where the camera stands to have a spot in the middle, without showing what lies past the edge of the world. */
+  private getCameraAt(x: number, y: number): { x: number; y: number } {
+    const viewW = this.wide / this.camZoom;
+    const viewH = this.tall / this.camZoom;
+    const maxX = Math.max(WORLD_MIN_X, WORLD_WIDTH - viewW);
+    const maxY = Math.max(0, WORLD_HEIGHT - viewH);
+    return {
+      x: WORLD_WIDTH - WORLD_MIN_X > viewW ? Math.max(WORLD_MIN_X, Math.min(maxX, x - viewW / 2)) : (WORLD_MIN_X + WORLD_WIDTH - viewW) / 2,
+      y: maxY > 0 ? Math.max(NORTH_TOP, Math.min(maxY, y - viewH / 2)) : (WORLD_HEIGHT - viewH) / 2,
+    };
+  }
+
+  /** Thins out any tree the hero or a boss is standing behind. */
+  private fadeTrees(dt: number) {
+    const step = Math.min(1, dt * 9);
+    const bosses = this.monsters.filter((m) => m.boss && Math.hypot(m.x - this.px, m.y - this.py) < 420);
+    const fade = (alpha: number, x: number, y: number, height: number) => {
+      const hides = (hx: number, hy: number, wide: number) => hy < y && hy > y - height + 6 && Math.abs(hx - x) < height * 0.52 + wide;
+      const shown = !this.flight && hides(this.px, this.py, 0);
+      const boss = bosses.find((m) => hides(m.x, m.y, m.radius * 0.6));
+      const to = boss && this.meeting ? 0 : shown || boss ? 0.38 : 1;
+      return alpha + (to - alpha) * step;
+    };
+    TREES.forEach((tree, i) => {
+      this.treeAlpha[i] = fade(this.treeAlpha[i], tree.x, tree.y, this.treeStage[i] ? 0 : treeHeight(tree.kind));
+    });
+    PALM_TREES.forEach((palm, i) => {
+      this.palmAlpha[i] = fade(this.palmAlpha[i], palm.x, palm.y, 142 * palm.scale);
+    });
+  }
+
+  private ageEffects(dt: number) {
     this.slashes = this.slashes.filter((s) => {
       s.life -= dt;
       return s.life > 0;
@@ -8053,27 +8102,104 @@ export class WildHearthEngine {
       t.vy *= Math.pow(0.95, dt * 60);
       return t.life > 0;
     });
+  }
 
-    // Smooth Stardew / Dimraeth-style follow camera with gentle zoom & subtle cursor look-ahead
-    this.camZoom += (this.targetZoom - this.camZoom) * Math.min(1, dt * 10);
-    const viewW = this.wide / this.camZoom;
-    const viewH = this.tall / this.camZoom;
-    const lookX = this.pointerAim ? ((this.mouseX / Math.max(1, this.wide)) - 0.5) * 44 : 0;
-    const lookY = this.pointerAim ? ((this.mouseY / Math.max(1, this.tall)) - 0.5) * 28 : 0;
-    const desiredX = this.px + lookX - viewW / 2;
-    const desiredY = this.py + lookY - viewH / 2;
-    const totalW = WORLD_WIDTH - WORLD_MIN_X;
-    const maxCamX = Math.max(WORLD_MIN_X, WORLD_WIDTH - viewW);
-    const maxCamY = Math.max(0, WORLD_HEIGHT - viewH);
-    const targetCamX =
-      totalW > viewW
-        ? Math.max(WORLD_MIN_X, Math.min(maxCamX, desiredX))
-        : (WORLD_MIN_X + WORLD_WIDTH - viewW) / 2;
-    const targetCamY = maxCamY > 0 ? Math.max(NORTH_TOP, Math.min(maxCamY, desiredY)) : (WORLD_HEIGHT - viewH) / 2;
-    this.camX += (targetCamX - this.camX) * Math.min(1, dt * 9);
-    this.camY += (targetCamY - this.camY) * Math.min(1, dt * 9);
+  private meeting: Meeting | null = null;
+  /** The name on the screen, and for how much longer. */
+  private nameCard: { boss: BossId; left: number } | null = null;
 
+  /** A boss notices the hero. Hit from afar first, it has no time for manners. */
+  private checkMeeting() {
+    if (this.indoors || this.drill || this.flight || this.plunge > 0 || this.isAloft() || this.dashTimer > 0 || this.save.hp <= 0) return;
+    const boss = this.monsters.find((m) => m.bossId && !m.met && Math.hypot(this.px - m.x, this.py - m.y) < 240
+      && Math.hypot(this.px - m.homeX, this.py - m.homeY) < 360 && this.isSameGround(m));
+    if (!boss?.bossId) return;
+    boss.met = true;
+    if (boss.hp < boss.maxHp) return;
+    const id = getMeetId(boss.bossId);
+    if (this.save.openings?.includes(id)) {
+      boss.state = 'recover';
+      boss.stateTimer = 0.6;
+      this.roar(boss);
+      return;
+    }
+    this.save.openings = [...(this.save.openings ?? []), id];
+    this.meeting = { boss, t: 0 };
+    boss.state = 'idle';
+    boss.move = undefined;
+    this.mouseDownLeft = false;
+    this.setBlockingState(false);
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  private roar(m: ActiveMonster) {
+    const { hazard } = BOSSES[m.bossId!];
+    const color = HAZARD_COLOR[hazard];
+    this.nameCard = { boss: m.bossId!, left: 2.2 };
+    sfx.bossAlert();
+    sfx.monster(m.species, 'attack', m.x - this.px, true);
+    this.triggerShake(8, 0.7);
+    for (const [reach, life] of [[70, 0.5], [120, 0.7], [180, 0.95]]) this.pushShockwave(m.x, m.y + 8, reach, color, '#FFF1D0', life, 4);
+    this.triggerEnvImpact(m.x, m.y + 6, 74, m.species === 'hawk' ? 'wind' : 'crack', 0);
+    this.pushLight(m.x, m.y - 30, 260, color, 0.9, 0.9);
+    for (let i = 0; i < 26; i += 1) {
+      const a = (i / 26) * Math.PI * 2;
+      const push = 110 + Math.random() * 90;
+      this.spawnParticle(m.x + Math.cos(a) * 20, m.y + 6 + Math.sin(a) * 9, Math.cos(a) * push, Math.sin(a) * push * 0.5 - 24, i % 3 ? color : '#E6D6B0', 4 + (i % 3), 0.6, 'square', { gravity: 120 });
+    }
+    this.pushHud();
+  }
+
+  private updateMeeting(dt: number) {
+    const scene = this.meeting!;
+    const { boss } = scene;
+    const was = scene.t;
+    scene.t += dt;
+    const passed = (at: number) => was < at && scene.t >= at;
+    if (passed(RISE_AT) && boss.species !== 'hawk') {
+      sfx.thud();
+      this.triggerShake(3, 0.5);
+      for (let i = 0; i < 10; i += 1) this.spawnParticle(boss.x + (Math.random() - 0.5) * 60, boss.y + 10, (Math.random() - 0.5) * 50, -20 - Math.random() * 30, '#CDB88C', 4, 0.7, 'circle');
+    }
+    if (passed(ROAR_AT)) this.roar(boss);
+    // The hero finishes the step or the swing, and looks up
+    this.pMoveAmp = Math.max(0, this.pMoveAmp - dt * 8);
+    this.swingTimer = Math.max(0, this.swingTimer - dt);
+    this.heroPoseTimer = Math.max(0, this.heroPoseTimer - dt);
+    if (this.heroPoseTimer <= 0) this.heroPose = 'none';
+    this.pFacing = Math.atan2(boss.y - this.py, boss.x - this.px);
+    // Something of its own hangs in the air around it
+    if (scene.t > RISE_AT && Math.random() < dt * 22) {
+      this.spawnParticle(boss.x + (Math.random() - 0.5) * 90, boss.y + 8, (Math.random() - 0.5) * 14, -30 - Math.random() * 30, HAZARD_COLOR[BOSSES[boss.bossId!].hazard], 3, 0.9);
+    }
+    this.ageEffects(dt);
+    this.fadeTrees(dt);
+    this.shockwaves = this.shockwaves.filter((w) => (w.life -= dt) > 0);
+    const back = scene.t >= BACK_AT;
+    this.camZoom += (this.targetZoom * (back ? 1 : 1.22) - this.camZoom) * Math.min(1, dt * 4);
+    const to = back ? this.getCameraAt(this.px, this.py) : this.getCameraAt(boss.x, boss.y - 34);
+    this.camX += (to.x - this.camX) * Math.min(1, dt * 5.5);
+    this.camY += (to.y - this.camY) * Math.min(1, dt * 5.5);
+    if (scene.t >= MEETING_TIME) this.endMeeting();
     this.tickSaveAndHud(dt);
+  }
+
+  private endMeeting() {
+    const { boss } = this.meeting!;
+    this.meeting = null;
+    // Both get a breath before it starts
+    boss.state = 'recover';
+    boss.stateTimer = 0.45;
+    this.invulnTimer = Math.max(this.invulnTimer, 0.8);
+    this.pushHud();
+  }
+
+  /** Whether a press was for the scene. It is over at once, or not yet ready to be. */
+  private skipMeeting(): boolean {
+    if (!this.meeting) return false;
+    if (this.meeting.t >= SKIP_FROM) this.endMeeting();
+    return true;
   }
 
   /** Crops grow and the pets on the farm work. Without `hour` it is now, and what they finish shows. */
@@ -8988,7 +9114,9 @@ export class WildHearthEngine {
       tame: this.getTameHud(),
       swimming: this.swimming,
       art: this.indoors || this.riding || this.drill ? null : this.getArt(),
-      quiet: this.vista !== null || this.feast !== null,
+      quiet: this.vista !== null || this.feast !== null || this.meeting !== null,
+      bars: this.meeting !== null && this.meeting.t < BACK_AT,
+      nameCard: this.nameCard && { name: this.tr(...BOSSES[this.nameCard.boss].name), told: this.tr(...EPITHETS[this.nameCard.boss]) },
       caption: this.feast ? this.tr(...this.getNightLines()[Math.min(this.getNightLines().length - 1, Math.floor(this.feast.t / FEAST_LINE))]) : null,
       lessons: [getStoryLine(this.save, curLang === 'vi'), getTowerLine(this.save, curLang === 'vi'), getStory(this.save).step === 3 && getLessonStep(this.save, 'swim') === 0 ? this.tr('Finn at the lake teaches swimming', 'Ghé Finn ở bờ hồ học bơi') : null, ...getLessonLines(this.save, curLang, this.floatsPassed.size, this.gatesPassed, getLessonStep(this.save, 'bell') === 1 ? this.kicks : this.chalked.size), ...getOpenFavors(this.save).slice(0, 2).map((id) => getFavorLine(this.save, id, curLang === 'vi'))].filter((l): l is string => l !== null),
       ride: this.riding ? 'down' : !this.indoors && this.getActivePet() && !whyNotRide(this.save, this.getActivePet()!) ? 'up' : null,
@@ -9010,7 +9138,7 @@ export class WildHearthEngine {
       rhythmWindow: Math.min(1, this.rhythmElapsed / Math.max(0.1, this.rhythmPeriod)),
       rhythmActive: this.rhythmActive,
       dashCooldown: Math.max(0, Math.min(1, this.dashCooldown / dashCdMax)),
-      interactHint: this.placing ? this.tr(`Set down ${YARD[this.placing].one[0]} (${countYard(this.save, this.placing)} left)`, `Đặt ${YARD[this.placing].one[1]} (còn ${countYard(this.save, this.placing)})`) : hint,
+      interactHint: this.meeting ? null : this.placing ? this.tr(`Set down ${YARD[this.placing].one[0]} (${countYard(this.save, this.placing)} left)`, `Đặt ${YARD[this.placing].one[1]} (còn ${countYard(this.save, this.placing)})`) : hint,
       placing: Boolean(this.placing),
       tutorial: getTutorialStep(this.save.tutorial),
       toast: this.toast,
@@ -10305,7 +10433,7 @@ export class WildHearthEngine {
     this.drawFloatingLights(ctx, evening, isVisible);
     this.drawSlashes(ctx);
     this.drawProjectiles(ctx);
-    for (const m of this.monsters) if (isVisible(m.x, m.y)) this.drawMonsterInfo(ctx, m);
+    if (!this.meeting) for (const m of this.monsters) if (isVisible(m.x, m.y)) this.drawMonsterInfo(ctx, m);
     this.drawGuide(ctx, isVisible);
     this.drawTexts(ctx);
     ctx.restore();
@@ -10314,7 +10442,7 @@ export class WildHearthEngine {
 
     if (this.feast) return;
     // Cozy wooden-framed corner minimap (delegated to ./minimap)
-    drawWorldMinimap(ctx, {
+    if (!this.meeting) drawWorldMinimap(ctx, {
       rect: getMinimapRect(vw, this.touchLayout),
       ground: this.minimapGround,
       north: this.py < 420 ? getNorthOverview() : null,
@@ -11748,6 +11876,7 @@ export class WildHearthEngine {
 
   /** Arms go up through the windup and come down with the blow; null is the standing picture. */
   private getMonsterPose(m: ActiveMonster) {
+    if (this.meeting?.boss === m) return getMeetingPose(m.species, this.meeting.t);
     if (m.species === 'hawk') {
       if (m.jump) return m.stateTimer / m.jump.total > 0.5 ? null : 'Raise' as const;
       // Beats hard for as long as the wind blows
@@ -11781,7 +11910,7 @@ export class WildHearthEngine {
     const hover = HOVER[m.species] ?? 0;
     const hop = Math.abs(Math.sin(m.bobPhase));
     const rushing = m.state === 'attack' && (m.rush ?? 0) > 0;
-    const leap = rushing && m.move === 'leap' ? Math.sin(((m.rush ?? 0) / 0.3) * Math.PI) * 26 : m.jump ? Math.sin((1 - m.stateTimer / m.jump.total) * Math.PI) * m.jump.high : 0;
+    const leap = rushing && m.move === 'leap' ? Math.sin(((m.rush ?? 0) / 0.3) * Math.PI) * 26 : m.jump ? Math.sin((1 - m.stateTimer / m.jump.total) * Math.PI) * m.jump.high : this.meeting?.boss === m ? getMeetingHeight(m.species, this.meeting.t) : 0;
     // Thrown up it turns half over, the heavy ones less high
     const air = m.lift && !m.tied ? 1 - m.lift / LIFT_TIME : 0;
     const lifted = Math.sin(air * Math.PI) * (m.species === 'golem' ? 26 : 50);

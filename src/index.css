@@ -154,6 +154,29 @@ h2, h3, h4 { font-weight: 400; }
 .hud-tasks li + li { margin-top: 2px; }
 .hud-touch .hud-tasks { max-width: 160px; margin-top: 4px; padding: 3px 7px; font-size: 13px; line-height: 1.25; }
 
+/* A boss shows itself */
+.boss-bars { position: absolute; inset: 0; z-index: -1; visibility: visible; }
+.boss-bars::before, .boss-bars::after { content: ''; position: absolute; left: 0; right: 0; height: 0; background: #140C07; transition: height 320ms ease-out; }
+.boss-bars::before { top: 0; }
+.boss-bars::after { bottom: 0; }
+.boss-bars.is-on::before, .boss-bars.is-on::after { height: 11vh; }
+@keyframes bossName { from { opacity: 0; transform: translateY(10px); } }
+.boss-name {
+  position: absolute;
+  left: 50%;
+  bottom: 21vh;
+  width: max-content;
+  max-width: 92vw;
+  translate: -50% 0;
+  text-align: center;
+  visibility: visible;
+  animation: bossName 220ms ease-out;
+  text-shadow: 2px 2px 0 #1A0E07, -2px 0 0 #1A0E07, 2px 0 0 #1A0E07, 0 -2px 0 #1A0E07, 0 3px 0 #1A0E07;
+}
+.boss-name p:first-child { font-size: clamp(40px, 6.4vw, 72px); line-height: 0.95; color: #FFE3A8; }
+.boss-name p:last-child { margin-top: 6px; font-size: 17px; font-weight: 700; }
+.hud-touch .boss-name p:last-child { font-size: 15px; }
+
 /* What has just gone into the bag */
 @keyframes gainIn { from { opacity: 0; transform: translateX(-14px); } }
 .gain-list { width: max-content; max-width: 262px; margin-top: 10px; font-size: 15px; line-height: 1; font-weight: 700; }
