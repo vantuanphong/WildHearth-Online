@@ -801,6 +801,15 @@ class SoundFX {
     this.tone(120, 70, 0.07, 'sine', 0.06);
   }
 
+  /** One long howl with three wing beats in it. */
+  gust(dx = 0) {
+    this.place(dx, () => {
+      this.noiseBurst(1.15, 420, 1500, 'bandpass', 0.15, 0.7);
+      this.noiseBurst(0.95, 1900, 700, 'bandpass', 0.05, 3, 0.12);
+      for (const at of [0, 0.2, 0.4]) this.noiseBurst(0.16, 260, 90, 'lowpass', 0.16, 0.8, at);
+    });
+  }
+
   dash() {
     this.tone(320, 130, 0.11, 'sine', 0.04);
   }

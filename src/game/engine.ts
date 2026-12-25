@@ -166,6 +166,7 @@ import {
 } from './tower';
 import { drawBeam, drawCrewTool, drawFarLights, getCrewLean, getTowerImage, getTowerItems, getTowerLights } from './towerScene';
 import { BLOW_CARDS, BLOW_END, BladePose, Blow, DROP, FREE, FLAT, HOLD, ON_BACK, READY, SHOULDER, TOUCH, TRAILING, WALL, getBladeLine, getBlowPose, getBlowWalk, getFling, isCommitted } from './heavy';
+import { Gust, drawGust, isGustOver, makeGust } from './gust';
 import { getNoticeBoard, getWildPlot } from './signpost';
 import { WEAPONS, WeaponId, getChosen, getHeld, holdWeapon, ownsWeapon } from './weapons';
 import { GROW_DAYS, TreeStage, WOODS, WOOD_TREES, WoodTree, countSeeds, fell, getTreeStage, plantTree, readWoods, tidyTrees } from './wood';
@@ -6493,8 +6494,9 @@ export class WildHearthEngine {
       }
       this.stones.push({ hops, age: 0 });
     } else if (id === 'gust') {
-      this.gust = { angle, left: 0.85 };
-      sfx.dash();
+      this.gust = makeGust(m.x, m.y - 10, angle, 0.85);
+      sfx.gust(m.x - this.px);
+      this.triggerShake(3, 0.5);
       for (let i = 0; i < (m.phase2 ? 5 : 3); i += 1) {
         const off = (i - (m.phase2 ? 2 : 1)) * 62;
         this.addHazard(m, this.px + Math.cos(angle) * 118 - Math.sin(angle) * off, this.py + Math.sin(angle) * 118 + Math.cos(angle) * off, move.reach, 0.95 + i * 0.05, move.power, kind);
@@ -6595,7 +6597,7 @@ export class WildHearthEngine {
   private stones: Array<{ hops: Array<{ x: number; y: number; t: number }>; age: number; onLand?: () => void }> = [];
   private strikes: Array<{ x: number; y: number; life: number }> = [];
   /** Wind from the hawk's wings. */
-  private gust: { angle: number; left: number } | null = null;
+  private gust: Gust | null = null;
 
   /** An otter's stone goes from one monster to the next. */
   private skipStone(from: { x: number; y: number }, to: ActiveMonster, dmg: number, bounces: number, hit: Set<number>) {
@@ -6615,18 +6617,32 @@ export class WildHearthEngine {
   }
 
   private updateGust(dt: number) {
+    for (const m of this.monsters) {
+      // Drawing breath: the air runs in under the wings
+      if (m.move !== 'gust' || m.state !== 'windup' || Math.random() > dt * 60) continue;
+      const a = m.attackAngle + (Math.random() - 0.5) * 1.5;
+      const d = 90 + Math.random() * 80;
+      this.spawnParticle(m.x + Math.cos(a) * d, m.y - 14 + Math.sin(a) * d * 0.8, -Math.cos(a) * d * 2.6, -Math.sin(a) * d * 2.1, Math.random() < 0.5 ? '#F6FDFF' : '#8FB9D6', 4, 0.36, 'square');
+    }
     const g = this.gust;
     if (!g) return;
-    g.left -= dt;
-    if (g.left <= 0) this.gust = null;
+    g.age += dt;
+    if (isGustOver(g)) this.gust = null;
+    if (g.age >= g.blows) return;
     // Behind a raised guard the hero stands firm
     const push = this.blocking ? 40 : 205;
-    this.px += Math.cos(g.angle) * push * dt;
-    this.py += Math.sin(g.angle) * push * dt;
-    if (Math.random() < dt * 70) {
-      const side = (Math.random() - 0.5) * 240;
-      this.spawnParticle(this.px - Math.cos(g.angle) * 170 - Math.sin(g.angle) * side, this.py - Math.sin(g.angle) * 170 + Math.cos(g.angle) * side, Math.cos(g.angle) * 520, Math.sin(g.angle) * 520, Math.random() < 0.5 ? '#F2FBFF' : '#BFD8E6', 4, 0.5, 'circle');
+    const [cos, sin] = [Math.cos(g.angle), Math.sin(g.angle)];
+    this.px += cos * push * dt;
+    this.py += sin * push * dt;
+    // What lies about is torn along: snow up here, now and then a leaf or a stone
+    if (Math.random() < dt * 55) {
+      const from = 20 + Math.random() * 260;
+      const side = (Math.random() - 0.5) * (60 + from * 0.6);
+      const loose = Math.random() < 0.25;
+      this.spawnParticle(g.x + cos * from - sin * side, g.y + 8 + sin * from + cos * side, cos * (340 + Math.random() * 200), sin * (340 + Math.random() * 200) - 40 - Math.random() * 60, loose ? (Math.random() < 0.5 ? '#6E8F4A' : '#7D7568') : Math.random() < 0.5 ? '#FFFFFF' : '#BFD8E6', loose ? 5 : 4, 0.5, 'square', { gravity: 160, vrot: 9 });
     }
+    // Dug in, the ground gives under the heels
+    if (Math.random() < dt * 24) this.spawnParticle(this.px + (Math.random() - 0.5) * 16, this.py + 13, cos * 150, sin * 110 - 30, '#D8E4EC', 4, 0.35, 'circle');
   }
 
   private drawStone(ctx: CanvasRenderingContext2D, s: { hops: Array<{ x: number; y: number; t: number }>; age: number }) {
@@ -10189,6 +10205,7 @@ export class WildHearthEngine {
       ctx.restore();
     }
 
+    if (this.gust) drawGust(ctx, this.gust);
     this.drawParticles(ctx);
 
     // Drifting pink cherry blossom petals in Town (culled!)
@@ -11749,6 +11766,8 @@ export class WildHearthEngine {
   private getMonsterPose(m: ActiveMonster) {
     if (m.species === 'hawk') {
       if (m.jump) return m.stateTimer / m.jump.total > 0.5 ? null : 'Raise' as const;
+      // Beats hard for as long as the wind blows
+      if (this.gust && m.move === 'gust' && m.state !== 'windup' && this.gust.age < this.gust.blows) return Math.floor(this.gust.age * 10) % 2 ? null : 'Step1' as const;
       // Gathers its wings, then flings them open
       if (m.state === 'windup') return 'Slam' as const;
       if (m.state === 'attack') return null;
