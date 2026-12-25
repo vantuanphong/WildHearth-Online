@@ -14,6 +14,7 @@ import { HONEY_PRICE, SHELLS, SHELL_IDS, countShells } from '../game/gather';
 import { WOODS, WOOD_IDS, countSeeds, countWood } from '../game/wood';
 import { feedPet, getMealsLeft } from '../game/pets';
 import { BossMaterialId, CropId, FishId, JuiceId, YardId, PlayerSave, RelicWeaponId } from '../game/types';
+import { fillKeys } from '../game/settings';
 import { PixelItemIcon, PixelItemKind } from './CardArt';
 import { Shelf } from './Counter';
 import { Detail, Panel, Price, useNotice } from './Panel';
@@ -72,11 +73,11 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onPl
   const items: Item[] = ([
     {
       id: 'potion', group: 'gear', name: tr('Healing potion', 'Bình máu'), qty: save.potions, icon: 'potion',
-      notes: [tr('Restores 45% of your health', 'Hồi 45% máu'), ...(touch ? [] : [tr('Shortcut: R', 'Phím tắt: R')])],
+      notes: [tr('Restores 45% of your health', 'Hồi 45% máu'), ...(touch ? [] : [fillKeys(tr('Shortcut: {potion}', 'Phím tắt: {potion}'))])],
     },
     ...ROPE_KINDS.map((kind): Item => ({
       id: ROPES[kind].icon, group: 'gear', name: tr(...ROPES[kind].name), qty: countRopes(save, kind), icon: ROPES[kind].icon,
-      notes: [...ROPE_NOTES[kind].map((n) => tr(...n)), ...(touch ? [] : [tr('F ties up, G switches ropes', 'Bấm F để trói, G để đổi dây')])],
+      notes: [...ROPE_NOTES[kind].map((n) => tr(...n)), ...(touch ? [] : [fillKeys(tr('{tie} ties up, {other} switches ropes', 'Bấm {tie} để trói, {other} để đổi dây'))])],
     })),
     ...(Object.keys(CROP_META) as CropId[]).map((id) => goods({ kind: 'crop', id }, 'crops', CROP_META[id].name, save.harvested[id] ?? 0, CROP_META[id].sellPrice)),
     ...FRUITS.map((id) => goods({ kind: 'fruit', id }, 'fruit', FRUIT_META[id].name, save.fruits?.[id] ?? 0, FRUIT_META[id].sellPrice)),

@@ -9,6 +9,7 @@ import { HeroMaker } from './components/HeroMaker';
 import { HandbookModal } from './components/HandbookModal';
 import { HeroProfileModal } from './components/HeroProfileModal';
 import { HudOverlay } from './components/HudOverlay';
+import { SlowOffer } from './components/SlowOffer';
 import { PetsModal } from './components/PetsModal';
 import { PressModal } from './components/PressModal';
 import { TitleScreen } from './components/TitleScreen';
@@ -55,6 +56,8 @@ export default function App() {
 
   const [screenShake, setScreenShake] = useState<boolean>(loadScreenShake);
 
+  const [slow, setSlow] = useState(false);
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<WildHearthEngine | null>(null);
 
@@ -75,6 +78,7 @@ export default function App() {
         setHost(npcId ?? null);
         setActiveModal(modal);
       },
+      onSlow: () => setSlow(true),
     });
     engineRef.current = engine;
     engine.setScreenShake(screenShake);
@@ -217,6 +221,8 @@ export default function App() {
           onJoystick={(x, y) => engineRef.current?.setJoystick(x, y)}
         />
       )}
+
+      {slow && !activeModal && hud && !hud.quiet && <SlowOffer lang={hud.language} onDone={() => setSlow(false)} />}
 
       {activeModal === 'map' && hud && engineRef.current && (
         <WorldMapModal

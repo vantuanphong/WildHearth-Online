@@ -1,4 +1,4 @@
-import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { t } from '../game/i18n';
 import { LanguageCode } from '../game/types';
@@ -27,6 +27,11 @@ export function Panel<T extends string>({
   title, lang, purse, tabs, tab, onTab, notice, narrow, counter, fit, onClose, children,
 }: PanelProps<T>) {
   const label = typeof title === 'string' ? title : undefined;
+  const sheet = useRef<HTMLDivElement | null>(null);
+  // Every page starts at its top, however far down the last one was read
+  useLayoutEffect(() => {
+    if (sheet.current) sheet.current.scrollTop = 0;
+  }, [tab]);
   return (
     <div
       role="dialog"
@@ -68,7 +73,7 @@ export function Panel<T extends string>({
             ))}
           </nav>
         )}
-        <div className={`panel-sheet ${counter ? 'panel-counter' : ''}`}>{children}</div>
+        <div ref={sheet} className={`panel-sheet ${counter ? 'panel-counter' : ''}`}>{children}</div>
         <p role="status" className={notice ? 'hud-note panel-notice' : ''}>
           {notice}
         </p>

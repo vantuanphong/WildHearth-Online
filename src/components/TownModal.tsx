@@ -19,6 +19,7 @@ import { ORES, getForgeOre } from '../game/trades';
 import { FAVORS, getDoneFavors, getFavorLine, getOpenFavors } from '../game/favors';
 import { CHAPTERS, getStoryLine, getStoryStep } from '../game/story';
 import { BossMaterialId, CookingRecipeId, CropId, DailyQuestKind, FishId, PlayerSave, RelicWeaponId, WeaponType } from '../game/types';
+import { fillKeys } from '../game/settings';
 import { JUICE_IDS, PRESS_COST, countJuice, getJuicePrice } from '../game/press';
 import { YARD, YARD_IDS, addYard, countYard } from '../game/yard';
 import { HONEY_PRICE, SHELLS, SHELL_IDS, countShells } from '../game/gather';
@@ -493,7 +494,7 @@ export function TownModal({
           <div className="note good">
             <span className="good-art"><PixelItemIcon kind="saddle" /></span>
             <b>{tr('Saddle', 'Yên cưỡi')}</b>
-            <p className="text-soft mb-3 text-[13px]">{tr('To ride a big pet that knows you well (H). Fits all of them.', 'Để cưỡi con thú cỡ lớn đã thân với bạn (H). Con nào cũng vừa.')}</p>
+            <p className="text-soft mb-3 text-[13px]">{fillKeys(tr('To ride a big pet that knows you well ({ride}). Fits all of them.', 'Để cưỡi con thú cỡ lớn đã thân với bạn ({ride}). Con nào cũng vừa.'))}</p>
             {save.saddle ? (
               <b className="mt-auto">{tr('You have one', 'Bạn có rồi')}</b>
             ) : (
@@ -528,7 +529,7 @@ export function TownModal({
                 onClick={() => {
                   sfx.levelUp();
                   onUpdate({ ...save, axe: true });
-                  flash(tr('Stand by a tree and use it', 'Tới gần cây rồi bấm E để chặt'));
+                  flash(fillKeys(tr('Stand by a tree and press {use}', 'Tới gần cây rồi bấm {use} để chặt')));
                 }}
               >
                 {tr('Borrow it', 'Mượn rìu')}

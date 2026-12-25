@@ -194,7 +194,9 @@ export function drawSunShadows(
   ctx: CanvasRenderingContext2D,
   casters: Array<Caster | BarCaster>,
   sun: { lean: number; alpha: number },
-  view: { x: number; y: number; w: number; h: number }
+  view: { x: number; y: number; w: number; h: number },
+  /** Only the shade right under things, a little darker. */
+  plain = false
 ) {
   if (!casters.length) return;
   layer ??= document.createElement('canvas');
@@ -221,10 +223,10 @@ export function drawSunShadows(
   // Shade right under things is there in any weather, or they would seem to float
   l.imageSmoothingEnabled = false;
   drawPools(0);
-  ctx.globalAlpha = 0.27;
+  ctx.globalAlpha = plain ? 0.36 : 0.27;
   ctx.drawImage(layer, x0, y0, w * SCALE, h * SCALE);
   ctx.globalAlpha = 1;
-  if (sun.alpha <= 0.01) return;
+  if (plain || sun.alpha <= 0.01) return;
   l.setTransform(1, 0, 0, 1, 0, 0);
   l.clearRect(0, 0, w, h);
   drawPools(sun.lean);

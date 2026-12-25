@@ -1,10 +1,12 @@
 import { RefObject, useEffect } from 'react';
 import { WildHearthEngine } from '../game/engine';
+import { Action } from '../game/keys';
+import { getSettings } from '../game/settings';
 
 /** Standard layout, by button number. Each stands in for a key, so both do exactly the same. */
-const KEY: Record<number, string> = {
-  0: 'KeyE', 1: 'Space', 3: 'KeyF', 4: 'KeyQ', 5: 'Tab', 6: 'ShiftLeft', 7: 'KeyR', 8: 'KeyM', 9: 'KeyI', 10: 'KeyG', 11: 'KeyP',
-  12: 'Digit1', 13: 'Digit3', 14: 'Digit4', 15: 'Digit2',
+const KEY: Record<number, Action> = {
+  0: 'use', 1: 'dash', 3: 'tie', 4: 'weapon', 5: 'pet', 6: 'block', 7: 'potion', 8: 'map', 9: 'bag', 10: 'other', 11: 'pets',
+  12: 'card1', 13: 'card3', 14: 'card4', 15: 'card2',
 };
 const ATTACK = 2;
 const DEAD_ZONE = 0.22;
@@ -75,7 +77,7 @@ export function useGamepad(engine: RefObject<WildHearthEngine | null>, inMenu: b
       return null;
     };
     const release = () => {
-      for (const b of held) if (KEY[b]) send('keyup', KEY[b]);
+      for (const b of held) if (KEY[b]) send('keyup', getSettings().keys[KEY[b]]);
       if (held.has(ATTACK)) engine.current?.setAttackHeld(false);
       if (stickWas) engine.current?.setJoystick(0, 0);
       stickWas = false;
@@ -127,11 +129,11 @@ export function useGamepad(engine: RefObject<WildHearthEngine | null>, inMenu: b
         else if (b === 0 && engine.current?.hasNothingToUse()) engine.current.triggerJump();
         // With nothing to tie up or give to, the taught moves
         else if (b === 3 && engine.current?.hasNothingToTie()) engine.current.triggerArt();
-        else if (KEY[b]) send('keydown', KEY[b]);
+        else if (KEY[b]) send('keydown', getSettings().keys[KEY[b]]);
       }
       for (const b of let_go) {
         if (b === ATTACK) engine.current?.setAttackHeld(false);
-        else if (KEY[b]) send('keyup', KEY[b]);
+        else if (KEY[b]) send('keyup', getSettings().keys[KEY[b]]);
       }
       held = now;
     };
