@@ -42,9 +42,15 @@ function loadLanguage(): LanguageCode | null {
   }
 }
 
+/** For whoever has not picked a language yet: the one their browser speaks. */
+const guessLanguage = (): LanguageCode => (/^vi\b/i.test(navigator.language) ? 'vi' : 'en');
+
 function createFreshSave(): PlayerSave {
   const base = createInitialSave();
-  return { ...base, language: loadLanguage() ?? base.language };
+  const language = loadLanguage() ?? guessLanguage();
+  // Pets are named in the language they are met in
+  const pets = base.pets.map((pet) => (language === 'vi' ? { ...pet, nickname: 'Slime Lá' } : pet));
+  return { ...base, language, pets };
 }
 
 export function hasSavedGame(): boolean {

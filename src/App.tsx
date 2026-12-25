@@ -62,6 +62,9 @@ export default function App() {
   const engineRef = useRef<WildHearthEngine | null>(null);
 
   useEffect(prepareGround, []);
+  useEffect(() => {
+    document.documentElement.lang = save.language ?? 'en';
+  }, [save.language]);
   useEffect(prepareWorld, []);
   useGamepad(engineRef, screen !== 'playing' || activeModal !== null);
 
