@@ -2,12 +2,13 @@ import { ReactNode, useEffect, useState, useSyncExternalStore } from 'react';
 import { localize } from '../game/content';
 import { CARD_ACTIONS, PASSIVE_SKILLS, TIER_META, isPassiveCardAction, isStrikeCard } from '../game/data';
 import { formatHour, getHour } from '../game/clock';
-import { getQuestTitle, getWeaponLabel, getWeatherLabel, getZoneLabel, t } from '../game/i18n';
+import { getQuestTitle, getWeatherLabel, getZoneLabel, t } from '../game/i18n';
 import { Action, CARD_KEYS, getCodeLabel } from '../game/keys';
 import { useSettings } from '../game/settings';
 import { TOUCH_LAYOUT_QUERY, getMinimapRect, isTouchLayout } from '../game/layout';
 import { BELL_REST } from '../game/bell';
 import { BAITS } from '../game/fish';
+import { WEAPONS as HELD } from '../game/weapons';
 import { SKILL_NAMES } from '../game/lessons';
 import { getThingName } from '../game/things';
 import { ROPES } from '../game/ropes';
@@ -246,11 +247,11 @@ export function HudOverlay({
 
   const weaponSlot = (
     <Slot
-      label={getWeaponLabel(hud.weapon, lang)}
+      label={t(lang, ...HELD[hud.heldWeapon].name)}
       hotkey={key('weapon')}
       onClick={() => onSetWeapon(WEAPONS[(WEAPONS.indexOf(hud.weapon) + 1) % WEAPONS.length])}
     >
-      <WeaponGlyph weapon={hud.weapon} className="hud-glyph" />
+      <WeaponGlyph weapon={hud.heldWeapon} className="hud-glyph" />
     </Slot>
   );
   const blockSlot = (
@@ -636,7 +637,7 @@ export function HudOverlay({
               onHoldStart={() => onAttackHeld(true)}
               onHoldEnd={() => onAttackHeld(false)}
             >
-              <WeaponGlyph weapon={hud.weapon} className="h-11 w-11" />
+              <WeaponGlyph weapon={hud.heldWeapon} className="h-11 w-11" />
             </Slot>
           </div>
         </>

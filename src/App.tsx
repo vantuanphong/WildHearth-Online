@@ -340,6 +340,7 @@ export default function App() {
           onClose={() => setActiveModal(null)}
           onClaimQuest={(id) => engineRef.current?.claimQuest(id)}
           onUpgradeWeapon={(w) => engineRef.current?.upgradeWeapon(w)}
+          onForgeWeapon={(id) => engineRef.current?.forgeWeapon(id)}
           onCookRecipe={(r) => engineRef.current?.cookRecipe(r)}
           onCraftRelic={(r) => engineRef.current?.craftRelic(r)}
           onEquipRelic={(w, r) => engineRef.current?.equipRelic(w, r)}

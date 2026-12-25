@@ -1,10 +1,11 @@
 import { ReactNode, useRef, useState } from 'react';
 import { sfx } from '../game/audio';
 import { localize } from '../game/content';
-import { FISH_META, HERO_TINTS, WEAPON_META, getUnlockedSlots, getWeaponDamageBonus } from '../game/data';
+import { FISH_META, HERO_TINTS, getUnlockedSlots, getWeaponDamageBonus } from '../game/data';
 import { JOBS } from '../game/petWork';
 import { NO_STATS, STAT_META, StatId, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getResetCost, getStatBonus } from '../game/stats';
-import { getWeaponLabel, t } from '../game/i18n';
+import { t } from '../game/i18n';
+import { getHeld } from '../game/weapons';
 import { AudioPrefs } from '../game/storage';
 import { PlayerSave } from '../game/types';
 import { readLook } from '../game/heroLook';
@@ -70,7 +71,7 @@ export function HeroProfileModal({
   const pet = save.pets.find((p) => p.uid === save.activePetUid);
   const weaponLevel = save.weaponLevels?.[save.weapon] ?? 1;
   const attack = Math.round(
-    (WEAPON_META[save.weapon].baseDmg + getWeaponDamageBonus(weaponLevel) + (pet?.bonusDmg ?? 0)) * (1 + (save.level - 1) * 0.12) * getStatBonus(save).damage
+    (getHeld(save).dmg + getWeaponDamageBonus(weaponLevel) + (pet?.bonusDmg ?? 0)) * (1 + (save.level - 1) * 0.12) * getStatBonus(save).damage * (getHeld(save).heavy?.power ?? 1)
   );
   const block = (save.weapon === 'sword' ? 78 : 72) + (pet?.species === 'sheep' ? 5 : 0);
   const species = new Set([...(save.caughtSpecies ?? []), ...save.pets.map((p) => p.species)]).size;
@@ -233,7 +234,7 @@ export function HeroProfileModal({
                 {getHeroMaxHp(save)}
               </Line>
               <Line label={tr('Stamina', 'Thể lực')}>{getHeroMaxStamina(save)}</Line>
-              <Line label={`${tr('Attack', 'Tấn công')}, ${getWeaponLabel(save.weapon, lang).toLowerCase()} Lv.${weaponLevel}`}>{attack}</Line>
+              <Line label={`${tr('Attack', 'Tấn công')}, ${getHeld(save).name[lang === 'vi' ? 1 : 0].toLowerCase()} Lv.${weaponLevel}`}>{attack}</Line>
               <Line label={tr('Crit chance', 'Chí mạng')}>{10 + getStatBonus(save).crit}%</Line>
               <Line label={tr('Damage blocked', 'Sát thương đỡ được')}>{block}%</Line>
               <Line label={tr('Card slots', 'Ô thẻ')}>{getUnlockedSlots(save.level)}/10</Line>

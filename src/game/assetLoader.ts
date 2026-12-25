@@ -92,7 +92,9 @@ export type LoadedSpriteKey =
   | 'flowerPot'
   | 'weaponSword'
   | 'weaponBow'
-  | 'weaponStaff';
+  | 'weaponStaff'
+  /** Cut by tools/cut_blades.py, standing upright. */
+  | 'weaponGreatsword';
 
 /** Drawn poses of a monster, cut by tools/cut_poses.py. Same scale as its standing picture. Not every species has them all. */
 export type MonsterPose = 'Step1' | 'Step2' | 'Step3' | 'Step4' | 'Windup' | 'Raise' | 'Slam' | 'Hurt';
