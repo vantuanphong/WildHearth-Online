@@ -168,6 +168,10 @@ export type YardId = 'fence' | 'bench' | 'lamp';
 export interface YardPiece { id: YardId; x: number; y: number }
 export type WoodId = 'pine' | 'maple' | 'birch' | 'oak';
 /** Left on the beach by the sea. */
+/** What the lantern tower by the sea is built from. */
+export type TowerNeed = 'pine' | 'maple' | 'juice' | 'wool' | 'honey' | 'copper' | 'gold';
+/** `litOn` is the day it was lit. */
+export interface TowerState { stage: number; given: Partial<Record<TowerNeed, number>>; litOn?: number }
 export type ShellId = 'shell_fan' | 'shell_spiral' | 'shell_star' | 'shell_pearl';
 export type HiveId = 'west' | 'middle' | 'south';
 export type OreId = 'copper' | 'iron' | 'crystal';
@@ -281,6 +285,8 @@ export interface PlayerSave {
   baitBox?: boolean;
   chests?: string[];
   shells?: Record<ShellId, number>;
+  /** The village's lantern tower, from the day Otto spoke of it. */
+  tower?: TowerState;
   /** Which of that day's shells are picked up already. */
   shore?: { day: number; taken: number[] };
   honey?: number;

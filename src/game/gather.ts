@@ -4,6 +4,7 @@ import { hash2 } from './noise';
 import { BEE_TENT } from './north';
 import { SCENERY } from './scenery';
 import { getShorelineX } from './terrain';
+import { getLitShells, isOnSite } from './tower';
 import { HiveId, PlayerSave, ShellId } from './types';
 
 type Text = [en: string, vi: string];
@@ -34,7 +35,7 @@ const isWet = (seed: number, day: number) => {
 };
 /** Clear of the pier, the bonfire, the chest and the boats, and not lost behind a palm. */
 const isFree = (x: number, y: number) =>
-  !(y > 318 && y < 396) && Math.hypot(x + 78, y - 454) > 60 && Math.hypot(x - WILD_CHESTS[0].x, y - WILD_CHESTS[0].y) > 60
+  !(y > 318 && y < 396) && !isOnSite(x, y) && Math.hypot(x + 78, y - 454) > 60 && Math.hypot(x - WILD_CHESTS[0].x, y - WILD_CHESTS[0].y) > 60
   && !PALM_TREES.some((p) => Math.abs(p.x - x) < 78 && y > p.y - 150 * p.scale && y < p.y + 26) && !SCENERY.some((s) => s.x < 90 && Math.abs(s.x - x) < (s.kind === 'boat' ? 76 : 40) && y > s.y - 46 && y < s.y + 30);
 
 let washed: { key: string; spots: ShellSpot[] } = { key: '', spots: [] };
@@ -42,15 +43,16 @@ let washed: { key: string; spots: ShellSpot[] } = { key: '', spots: [] };
 function getWashedUp(save: PlayerSave): ShellSpot[] {
   const seed = save.weatherSeed ?? 0;
   const day = save.dayCount;
-  const key = `${seed}.${day}`;
+  const extra = getLitShells(save);
+  const key = `${seed}.${day}.${extra}`;
   if (washed.key === key) return washed.spots;
-  const most = day > 1 && isWet(seed, day - 1) ? 9 : 5;
+  const most = (day > 1 && isWet(seed, day - 1) ? 9 : 5) + extra;
   const spots: ShellSpot[] = [];
   const a = seed % 9973;
-  for (let i = 0; i < 90 && spots.length < most; i += 1) {
+  for (let i = 0; i < 260 && spots.length < most; i += 1) {
     const y = Math.round(110 + hash2(day * 97 + i, a) * 1720);
     const x = Math.round(getShorelineX(y) + 26 + hash2(a + i, day * 89 + 3) * 74);
-    if (!isFree(x, y) || spots.some((s) => Math.hypot(s.x - x, s.y - y) < 90)) continue;
+    if (!isFree(x, y) || spots.some((s) => Math.hypot(s.x - x, s.y - y) < (i < 90 ? 90 : 56))) continue;
     let roll = hash2(day * 61 + i, a + 5) * 100;
     const id = SHELL_IDS.find((k) => (roll -= SHELLS[k].odds) < 0) ?? 'shell_fan';
     spots.push({ kind: 'shell', index: spots.length, id, x, y });

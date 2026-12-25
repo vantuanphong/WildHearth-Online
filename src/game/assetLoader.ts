@@ -36,7 +36,11 @@ export type WoodSpriteKey =
 /** Cut by tools/cut_shore.py. */
 export type ShoreSpriteKey = 'beehive' | `bit_${ShellId | 'honey'}`;
 
+/** Cut by tools/cut_tower.py. */
+export type TowerSpriteKey = `tower${'Ruin' | 'Base' | 'Open' | 'Dark' | 'Lit'}`;
+
 export type LoadedSpriteKey =
+  | TowerSpriteKey
   | ShoreSpriteKey
   | WoodSpriteKey
   | FurnitureSpriteKey

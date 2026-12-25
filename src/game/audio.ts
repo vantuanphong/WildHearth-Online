@@ -886,6 +886,19 @@ class SoundFX {
     this.tone(620 * lift, 380 * lift, 0.04, 'square', 0.02);
   }
 
+  /** A hammer on a peg, `near` from 0 to 1. */
+  hammer(near: number) {
+    const lift = 0.94 + Math.random() * 0.12;
+    this.noiseBurst(0.035, 2100, 800, 'bandpass', 0.07 * near, 1.3);
+    this.tone(430 * lift, 250 * lift, 0.06, 'triangle', 0.08 * near);
+  }
+
+  /** The wick of the tower catches: a soft rush, then a low bell over the water. */
+  lampLit() {
+    this.noiseBurst(0.5, 300, 1500, 'bandpass', 0.07, 0.7);
+    [262, 330, 392, 523].forEach((f, i) => this.tone(f, f * 0.998, 1.5, 'sine', 0.05, 0.12 + i * 0.16));
+  }
+
   treeCreak() {
     for (let i = 0; i < 5; i += 1) this.tone(150 + i * 22, 96 + i * 10, 0.07, 'sawtooth', 0.026, i * 0.09);
     this.noiseBurst(0.7, 260, 900, 'bandpass', 0.03, 0.8);
