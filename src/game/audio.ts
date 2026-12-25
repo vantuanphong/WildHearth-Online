@@ -839,6 +839,16 @@ class SoundFX {
     this.tone(620, 920, 0.09, 'sine', 0.05);
   }
 
+  coin() {
+    this.tone(1180, 1180, 0.05, 'square', 0.012);
+    this.tone(1570, 1570, 0.12, 'square', 0.012, 0.05);
+  }
+
+  /** Something precious picked up. */
+  treasure() {
+    [659, 880, 1175, 1568].forEach((f, i) => this.tone(f, f, 0.22, 'triangle', 0.05, i * 0.065));
+  }
+
   levelUp() {
     // A short fanfare
     [523, 659, 784].forEach((f, i) => this.tone(f, f, 0.13, 'triangle', 0.075, i * 0.09));

@@ -16,6 +16,7 @@ import { getTutorialText } from '../game/tutorial';
 import { ComboCard, LiveHudSnapshot, PlayerSave, WeaponType } from '../game/types';
 import { CardSkillGlyph, PixelItemIcon, WaterGlyph, WeaponGlyph } from './CardArt';
 import { HeroPortrait } from './HeroPortrait';
+import { GainList } from './GainList';
 import { HudIcon } from './HudIcons';
 import { PixelPortrait } from './PixelPortrait';
 
@@ -525,6 +526,7 @@ export function HudOverlay({
             })}
           </ul>
         )}
+        <GainList gains={hud.gains} touch={touch} />
       </div>
 
       {/* Map, day and menus */}

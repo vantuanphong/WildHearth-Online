@@ -1,5 +1,6 @@
 import type { Tied } from './taming';
 import type { BossId, MoveId, Variant } from './bestiary';
+import type { Gain } from './drops';
 import type { TutorialStep } from './tutorial';
 import type { VfxKind } from './vfx';
 
@@ -416,6 +417,8 @@ export interface LiveHudSnapshot {
   tame: { name: string; tied: boolean; opening: boolean; food: { id: FoodId; count: number; liked: boolean } | null; choices: number; ropes: number; } | null;
   tutorial: TutorialStep | null;
   toast: { id: number; text: string; tone: 'info' | 'good' | 'gold' | 'warn' } | null;
+  /** What went into the bag these last seconds. */
+  gains: Gain[];
   activePet: CaughtPet | null;
   weather: WeatherType;
   fishingState: 'idle' | 'waiting' | 'bite';
@@ -557,6 +560,10 @@ export interface WorldDrop {
   relicId?: RelicWeaponId;
   card?: ComboCard;
   age: number;
+  /** A pet has called it over, from however far. */
+  called?: boolean;
+  /** Seconds it has been on its way to the hero. */
+  pulled?: number;
 }
 
 export interface Projectile {

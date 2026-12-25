@@ -153,6 +153,31 @@ h2, h3, h4 { font-weight: 400; }
 }
 .hud-tasks li + li { margin-top: 2px; }
 .hud-touch .hud-tasks { max-width: 160px; margin-top: 4px; padding: 3px 7px; font-size: 13px; line-height: 1.25; }
+
+/* What has just gone into the bag */
+@keyframes gainIn { from { opacity: 0; transform: translateX(-14px); } }
+.gain-list { width: max-content; max-width: 262px; margin-top: 10px; font-size: 15px; line-height: 1; font-weight: 700; }
+.gain-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 28px 0 6px;
+  background: linear-gradient(90deg, rgba(42, 26, 18, 0.82) 62%, rgba(42, 26, 18, 0));
+  text-shadow: 1px 1px 0 #1A0E07;
+  animation: gainIn 160ms ease-out;
+  transition: opacity 300ms;
+}
+.gain-list li + li { margin-top: 2px; }
+.gain-list li.is-leaving { opacity: 0; }
+.gain-list b { color: #FFE082; }
+.gain-art { flex: none; width: 26px; height: 26px; }
+.hud-touch .gain-list { max-width: 170px; margin-top: 6px; font-size: 13px; }
+.hud-touch .gain-list li { height: 26px; gap: 5px; padding-right: 18px; }
+.hud-touch .gain-art { width: 20px; height: 20px; }
+/* Room for the message that hangs there on a narrow screen, and no more lines than a low one can take */
+@media (max-width: 639px) { .gain-list { margin-top: 44px !important; } }
+@media (max-height: 500px) { .gain-list li:nth-last-child(n + 3) { display: none; } }
 .hud-cooldown {
   position: absolute;
   inset: auto 0 0 0;
@@ -221,7 +246,7 @@ h2, h3, h4 { font-weight: 400; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rpg-pop, .rpg-hurt-shake, .rpg-low-hp-pulse { animation: none; }
+  .rpg-pop, .rpg-hurt-shake, .rpg-low-hp-pulse, .gain-list li { animation: none; }
 }
 
 /* Panels: the HUD's timber around a sheet of paper */

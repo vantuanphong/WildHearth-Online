@@ -121,6 +121,7 @@ import { JUICES, JUICE_REGEN, JUICE_SECONDS, countJuice, emptyPress, runPress } 
 import { TROUGH_ROOM, emptyChest, getGrowthHelp, getPressHand, listBox, runFarm } from './petWork';
 import { ROPES, ROPE_KINDS, addRopes, countRopes, getRopeInHand, nextRope } from './ropes';
 import { getThingName } from './things';
+import { Gain, HOP, LANDED, addGain, drawDrop, drawDropNames, getDropColor, getDropRank, getDropReach, getInk, isDropGone, moveDrop, share, throwDrop } from './drops';
 import {
   TEAM_SIZE, TRAITS, getPetHp, getPetMaxHp, getTeam, getTraitEffect, hasGivenName, isPenFull, isResting, pickActive, rollTraits, strokePet, trainPet, SIZES, rollTraitsFor,
 } from './pets';
@@ -364,6 +365,9 @@ export class WildHearthEngine {
   private monsters: ActiveMonster[] = [];
   private spawnCooldowns: number[] = [];
   private drops: WorldDrop[] = [];
+  /** What just went into the bag, for the list on the screen. */
+  private gains: Gain[] = [];
+  private gainId = 1;
   private projectiles: Projectile[] = [];
   private slashes: SlashEffect[] = [];
   private particles: Particle[] = [];
@@ -709,6 +713,7 @@ export class WildHearthEngine {
     this.mouseDownLeft = false;
     this.mouseDownRight = false;
     this.drops = [];
+    this.gains = [];
     this.projectiles = [];
     this.slashes = [];
     this.particles = [];
@@ -2404,7 +2409,7 @@ export class WildHearthEngine {
     }
     this.save = emptyChest(this.save);
     sfx.catchSuccess();
-    this.showToast(found.map(({ id, qty }) => `+${qty} ${getThingName(id, this.save.language ?? 'en')}`).join(', '), 'gold');
+    for (const { id, qty } of found) this.gain(id, qty);
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -2443,7 +2448,7 @@ export class WildHearthEngine {
       const [n, id] = [press.ready, press.juice];
       this.save = emptyPress(this.save);
       sfx.catchSuccess();
-      this.showToast(`+${n} ${this.tr(...JUICES[id].name)}`, 'gold');
+      this.gain(id, n);
       this.callbacks.onSaveChange({ ...this.save });
       this.pushHud();
       return;
@@ -2547,7 +2552,7 @@ export class WildHearthEngine {
         takeHoney(this.save, what.id);
         sfx.pickup();
         spray(7, what.y - 34, ['#FFC93E', '#F0A92A'], 24);
-        this.spawnText(this.px, this.py - 50, this.tr('+1 Honey', '+1 Mật ong'), '#FFE3A8', true);
+        this.gain('honey', 1);
         this.gainXp(4);
       } else {
         sfx.land();
@@ -2559,7 +2564,7 @@ export class WildHearthEngine {
       spray(5, what.y + 3, ['#F6E3B4', '#DDBF85'], 26);
       const rare = what.id === 'shell_pearl';
       if (rare) sfx.catchSuccess();
-      this.spawnText(this.px, this.py - 50, `+1 ${this.tr(...SHELLS[what.id].name)}`, rare ? '#BFE6FF' : '#FFE3A8', true);
+      this.gain(what.id, 1, undefined, rare ? '#BFE6FF' : undefined);
       this.gainXp(rare ? 6 : 2);
     } else if (what.kind === 'cairn') {
       this.save.openings = [...(this.save.openings ?? []), 'cairn'];
@@ -2695,7 +2700,7 @@ export class WildHearthEngine {
     }
     sfx.pickup();
     this.gainXp(plant.kind === 'tree' ? 4 : 2);
-    this.spawnText(this.px, this.py - 26, `+${count} ${localize(fruit.name, this.save.language)}`, '#FFE3A8', true);
+    this.gain(plant.fruit, count);
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -3264,7 +3269,7 @@ export class WildHearthEngine {
     this.save.ores = { copper: 0, iron: 0, crystal: 0, ...this.save.ores, [rock.ore]: (this.save.ores?.[rock.ore] ?? 0) + count };
     if (hasKnack(this.save, 'mine', 'five', 1)) this.save.dust += 8;
     for (let i = 0; i < count; i += 1) this.flyingOre.push({ ore: rock.ore, x: rock.x, y: rock.y - 6, vx: -side * (14 + i * 17), wait: 0.12 + i * 0.12, t: 0 });
-    this.spawnText(rock.x, rock.y - 44, `+${count} ${this.tr(...ORES[rock.ore].name)}`, '#FFE3A8', true);
+    this.gain(rock.ore, count, this.tr(...ORES[rock.ore].name));
     this.gainXp(6);
     this.learn('mine', xp);
     this.callbacks.onSaveChange({ ...this.save });
@@ -3437,6 +3442,7 @@ export class WildHearthEngine {
         if (Math.hypot(o.x - this.px, o.y - this.py) > 460) return false;
         if (!moveWood(o, dt)) return true;
         sfx.pickup();
+        this.gain(`${o.seed ? 'cone' : 'wood'}_${o.kind}`, 1);
         return false;
       });
     }
@@ -4740,14 +4746,14 @@ export class WildHearthEngine {
       this.save.harvested[plot.cropId] = (this.save.harvested[plot.cropId] ?? 0) + 1 + more;
       if (hasKnack(this.save, 'farm', 'five', 1) && Math.random() < 1 / 3) {
         this.save.seeds[plot.cropId] = (this.save.seeds[plot.cropId] ?? 0) + 1;
-        this.spawnText(pos.x, pos.y + 10, this.tr('+1 seed', '+1 hạt giống'), '#9BF0BA');
+        this.gain(`seed_${plot.cropId}`, 1);
       }
       this.learn('farm', 10);
       this.save.dust += crop.dustReward;
       this.gainXp(14);
       sfx.pickup();
-      this.spawnText(pos.x, pos.y - 22, `+${1 + more} ${localize(crop.name, this.save.language)}`, '#FFD166', true);
-      this.spawnText(pos.x, pos.y - 6, this.tr(`+${crop.dustReward} dust`, `+${crop.dustReward} bụi`), '#D39BFF');
+      this.gain(plot.cropId, 1 + more);
+      this.gain('dust', crop.dustReward);
       for (let i = 0; i < 8; i += 1) {
         this.spawnParticle(pos.x, pos.y - 4, (Math.random() - 0.5) * 90, -Math.random() * 80, crop.color, 5, 0.45);
       }
@@ -5759,45 +5765,10 @@ export class WildHearthEngine {
         this.save.bossDefeats += 1;
       }
       this.gainXp(Math.round(meta.xp * levelXp(m.level, this.save.level) * (isHawk ? 8 : isFrost ? 7 : isCavern ? 6.5 : isNightAlpha ? 7 : 5)));
-      this.drops.push({
-        id: this.entityId++,
-        x: m.x,
-        y: m.y,
-        vx: (Math.random() - 0.5) * 90,
-        vy: -55,
-        kind: 'gold',
-        value: Math.round((isHawk ? 260 : isFrost ? 200 : isCavern ? 190 : isNightAlpha ? 160 : 140) * luckyMul * levelGold(m.level)),
-        age: 0,
-      });
-      this.drops.push({
-        id: this.entityId++,
-        x: m.x,
-        y: m.y,
-        vx: (Math.random() - 0.5) * 100,
-        vy: -60,
-        kind: 'dust',
-        value: Math.round((isHawk ? 120 : isFrost ? 95 : isCavern ? 85 : isNightAlpha ? 68 : 45) * luckyMul),
-        age: 0,
-      });
-      this.drops.push({
-        id: this.entityId++,
-        x: m.x,
-        y: m.y,
-        vx: (Math.random() - 0.5) * 110,
-        vy: -70,
-        kind: 'card',
-        card: generateCard(undefined, Math.random() < (isHawk ? 0.6 : isCavern || isFrost ? 0.42 : 0.25) ? 'legend' : 'epic'),
-        age: 0,
-      });
-      this.drops.push({
-        id: this.entityId++,
-        x: m.x,
-        y: m.y,
-        vx: (Math.random() - 0.5) * 80,
-        vy: -50,
-        kind: 'rope_hemp',
-        age: 0,
-      });
+      for (const value of share(Math.round((isHawk ? 260 : isFrost ? 200 : isCavern ? 190 : isNightAlpha ? 160 : 140) * luckyMul * levelGold(m.level)), 5)) this.dropFrom(m, { kind: 'gold', value });
+      this.dropFrom(m, { kind: 'dust', value: Math.round((isHawk ? 120 : isFrost ? 95 : isCavern ? 85 : isNightAlpha ? 68 : 45) * luckyMul) });
+      this.dropFrom(m, { kind: 'card', card: generateCard(undefined, Math.random() < (isHawk ? 0.6 : isCavern || isFrost ? 0.42 : 0.25) ? 'legend' : 'epic') });
+      this.dropFrom(m, { kind: 'rope_hemp' });
       // Guaranteed boss material drop (forest boss has 35% chance for moonfang shard)
       const matDrop: BossMaterialId | null = isCavern
         ? 'ember_core'
@@ -5809,16 +5780,7 @@ export class WildHearthEngine {
               ? 'moonfang_shard'
               : null;
       if (matDrop) {
-        this.drops.push({
-          id: this.entityId++,
-          x: m.x + 12,
-          y: m.y,
-          vx: (Math.random() - 0.5) * 95,
-          vy: -68,
-          kind: 'boss_material',
-          materialId: matDrop,
-          age: 0,
-        });
+        this.dropFrom(m, { kind: 'boss_material', materialId: matDrop });
       }
       // Chance to drop a locked Relic weapon straight from Cavern / Frost Bosses!
       const unlocked = new Set(this.save.unlockedRelics ?? []);
@@ -5831,16 +5793,7 @@ export class WildHearthEngine {
             : [];
       const dropCandidate = relicPool.find((r) => !unlocked.has(r));
       if (dropCandidate && Math.random() < 0.24) {
-        this.drops.push({
-          id: this.entityId++,
-          x: m.x - 12,
-          y: m.y,
-          vx: (Math.random() - 0.5) * 90,
-          vy: -82,
-          kind: 'relic',
-          relicId: dropCandidate,
-          age: 0,
-        });
+        this.dropFrom(m, { kind: 'relic', relicId: dropCandidate });
       }
       if (isCavern) {
         this.cavernBossRespawnTimer = 120;
@@ -5884,71 +5837,27 @@ export class WildHearthEngine {
     const luckyMul = luckyCard ? 1 + Math.min(0.4, 0.18 * this.getPassiveScale(luckyCard)) : 1.0;
 
     // Gold drop
-    this.drops.push({
-      id: this.entityId++,
-      x: m.x,
-      y: m.y,
-      vx: (Math.random() - 0.5) * 80,
-      vy: -30 - Math.random() * 40,
-      kind: 'gold',
-      value: Math.round(meta.gold * levelGold(m.level) * eveningBoost * (m.elite ? 1.5 : 1) * luckyMul * this.getPetGold()),
-      age: 0,
-    });
+    this.dropFrom(m, { kind: 'gold', value: Math.round(meta.gold * levelGold(m.level) * eveningBoost * (m.elite ? 1.5 : 1) * luckyMul * this.getPetGold()) });
 
     // Seed drop
     if (Math.random() < Math.min(0.95, 0.58 * eveningBoost + seedDropBonus / 100)) {
-      this.drops.push({
-        id: this.entityId++,
-        x: m.x,
-        y: m.y,
-        vx: (Math.random() - 0.5) * 90,
-        vy: -40 - Math.random() * 30,
-        kind: 'seed',
-        cropId: meta.seed,
-        age: 0,
-      });
+      this.dropFrom(m, { kind: 'seed', cropId: meta.seed });
     }
 
     // Crafting dust drop
     if (Math.random() < 0.65) {
-      this.drops.push({
-        id: this.entityId++,
-        x: m.x,
-        y: m.y,
-        vx: (Math.random() - 0.5) * 90,
-        vy: -35 - Math.random() * 30,
-        kind: 'dust',
-        value: Math.round((6 + Math.random() * 8) * eveningBoost * luckyMul),
-        age: 0,
-      });
+      this.dropFrom(m, { kind: 'dust', value: Math.round((6 + Math.random() * 8) * eveningBoost * luckyMul) });
     }
 
     // Combo Card drop (rebalanced rates)
     if (Math.random() < (m.elite ? 0.36 : 0.15 * eveningBoost)) {
       const card = generateCard();
-      this.drops.push({
-        id: this.entityId++,
-        x: m.x,
-        y: m.y,
-        vx: (Math.random() - 0.5) * 100,
-        vy: -60,
-        kind: 'card',
-        card,
-        age: 0,
-      });
+      this.dropFrom(m, { kind: 'card', card });
     }
 
     // Small chance to drop Hemp Rope or Potion
     if (Math.random() < 0.16) {
-      this.drops.push({
-        id: this.entityId++,
-        x: m.x,
-        y: m.y,
-        vx: (Math.random() - 0.5) * 80,
-        vy: -50,
-        kind: Math.random() < 0.65 ? 'rope_hemp' : 'potion',
-        age: 0,
-      });
+      this.dropFrom(m, { kind: Math.random() < 0.65 ? 'rope_hemp' : 'potion' });
     }
 
     for (let i = 0; i < 10; i += 1) {
@@ -7533,6 +7442,7 @@ export class WildHearthEngine {
 
   private update(dt: number) {
     this.elapsed += dt;
+    if (this.gains.length) this.gains = this.gains.map((g) => ({ ...g, left: g.left - dt })).filter((g) => g.left > 0);
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
       if (this.toastTimer <= 0) this.toast = null;
@@ -8342,11 +8252,7 @@ export class WildHearthEngine {
       // Pull nearby drops directly to player (+ bonus gold & stun spores when evolved)
       const range = 210 + stage * 95;
       for (const drop of this.drops) {
-        if (Math.hypot(drop.x - this.px, drop.y - this.py) < range) {
-          drop.x = this.px;
-          drop.y = this.py;
-          drop.age = Math.max(drop.age, 0.25);
-        }
+        if (Math.hypot(drop.x - this.px, drop.y - this.py) < range) drop.called = true;
       }
       if (stage >= 2) {
         const stunTarget = this.getPrey(155)[0];
@@ -8848,70 +8754,112 @@ export class WildHearthEngine {
     this.projectiles.push(...reflected);
   }
 
-  private updateDrops(dt: number) {
-    this.drops = this.drops.filter((d) => {
-      d.age += dt;
-      d.x += d.vx * dt;
-      d.y += d.vy * dt;
-      const dropDamping = Math.pow(0.88, dt * 60);
-      d.vx *= dropDamping;
-      d.vy *= dropDamping;
+  /** Lets something fall out of a beaten monster; each lands on a spot of its own around it. */
+  private dropFrom(m: ActiveMonster, what: Omit<WorldDrop, 'id' | 'x' | 'y' | 'vx' | 'vy' | 'age'>) {
+    const id = this.entityId++;
+    const drop: WorldDrop = { ...what, id, x: m.x, y: m.y, vx: 0, vy: 0, age: 0 };
+    let spot: [number, number] = [m.x, m.y];
+    let room = -1;
+    for (let i = 0; i < 8; i += 1) {
+      // The golden angle never comes back to the same side
+      const a = id * 2.4 + i * 1.1;
+      const far = (m.boss ? 46 : 24) + Math.random() * (m.boss ? 34 : 16);
+      const [x, y] = [m.x + Math.cos(a) * far, m.y + Math.sin(a) * far * 0.7];
+      const free = this.resolveWorldCollisions(x, y, 8, false);
+      if (Math.hypot(free.x - x, free.y - y) > 2) continue;
+      const near = Math.min(...this.drops.map((d) => Math.hypot(d.x + d.vx * Math.max(0, HOP - d.age) - x, d.y + d.vy * Math.max(0, HOP - d.age) - y)));
+      if (near > room) [spot, room] = [[x, y], near];
+      if (near >= 26) break;
+    }
+    throwDrop(drop, ...spot);
+    this.drops.push(drop);
+  }
 
+  private getDropName(d: WorldDrop): string {
+    const lang = this.save.language ?? 'en';
+    if (d.kind === 'card' && d.card) return localize(CARD_ACTIONS[d.card.actionId].name, lang);
+    if (d.kind === 'relic' && d.relicId) return this.tr(RELIC_WEAPONS[d.relicId].name, RELIC_WEAPONS[d.relicId].nameVi);
+    if (d.kind === 'gold') return this.tr('gold', 'vàng');
+    if (d.kind === 'potion') return this.tr('Healing potion', 'Bình máu');
+    return getThingName(d.kind === 'seed' ? `seed_${d.cropId}` : d.kind === 'boss_material' ? d.materialId! : d.kind, lang);
+  }
+
+  /** Puts a line in the list of what went into the bag. */
+  private gain(icon: string, qty: number, name = getThingName(icon, this.save.language ?? 'en'), color?: string) {
+    this.gains = addGain(this.gains, this.gainId++, { key: icon, icon, name: name.charAt(0).toUpperCase() + name.slice(1), qty, color });
+  }
+
+  private updateDrops(dt: number) {
+    if (!this.drops.length) return;
+    const windCard = this.getEquippedAuraCard();
+    const wind = windCard?.actionId === 'aura_wind' ? this.getPassiveScale(windCard) : 0;
+    const reach = wind > 0 ? 88 + Math.min(115, 72 * wind) : 88;
+    const speed = wind > 0 ? 280 + Math.min(130, 82 * wind) : 280;
+    const left: WorldDrop[] = [];
+    let taken = false;
+    for (const d of this.drops) {
+      moveDrop(d, dt);
       const dist = Math.hypot(this.px - d.x, this.py - d.y);
-      const windCard = this.getEquippedAuraCard();
-      const windScale = windCard?.actionId === 'aura_wind' ? this.getPassiveScale(windCard) : 0;
-      const magnetRange = windScale > 0 ? Math.round(88 + Math.min(115, 72 * windScale)) : 88;
-      const magnetSpeed = windScale > 0 ? Math.round(280 + Math.min(130, 82 * windScale)) : 280;
-      if (dist < magnetRange && d.age > 0.25) {
-        d.x += ((this.px - d.x) / Math.max(1, dist)) * magnetSpeed * dt;
-        d.y += ((this.py - d.y) / Math.max(1, dist)) * magnetSpeed * dt;
-      }
-      if (dist < 28 && d.age > 0.2) {
-        sfx.pickup();
-        if (d.kind === 'gold') {
-          this.save.gold += d.value ?? 10;
-          this.spawnText(this.px, this.py - 18, this.tr(`+${d.value}g`, `+${d.value} vàng`), '#FFD166');
-        } else if (d.kind === 'dust') {
-          this.save.dust += d.value ?? 5;
-          this.spawnText(this.px, this.py - 18, this.tr(`+${d.value} dust`, `+${d.value} bụi`), '#D39BFF');
-        } else if (d.kind === 'seed' && d.cropId) {
-          this.save.seeds[d.cropId] = (this.save.seeds[d.cropId] ?? 0) + 1;
-          this.spawnText(this.px, this.py - 18, this.tr(`+1 ${CROP_META[d.cropId].name} seed`, `+1 hạt ${localize(CROP_META[d.cropId].name, 'vi')}`), '#9BF0BA');
-        } else if (d.kind === 'card' && d.card) {
-          this.save.cards.push(d.card);
-          this.showToast(this.tr(`New card: ${CARD_ACTIONS[d.card.actionId].name}`, `Thẻ mới: ${localize(CARD_ACTIONS[d.card.actionId].name, 'vi')}`), 'gold');
-          this.spawnText(this.px, this.py - 28, `+${localize(CARD_ACTIONS[d.card.actionId].name, this.save.language)}`, '#FFE066', true);
-        } else if (d.kind === 'rope_hemp') {
-          this.save.heartOrbs += 1;
-          this.spawnText(this.px, this.py - 18, this.tr('+1 Hemp Rope', '+1 Dây Gai'), '#FF9EC6');
-        } else if (d.kind === 'potion') {
-          this.save.potions += 1;
-          this.spawnText(this.px, this.py - 18, this.tr('+1 Potion', '+1 Bình máu'), '#84D98E');
-        } else if (d.kind === 'boss_material' && d.materialId) {
-          const curMats = this.save.bossMaterials ?? { ember_core: 0, frost_core: 0, moonfang_shard: 0 };
-          curMats[d.materialId] = (curMats[d.materialId] ?? 0) + 1;
-          this.save.bossMaterials = { ...curMats };
-          const bm = BOSS_MATERIAL_META[d.materialId];
-          const curLang = this.save.language ?? 'en';
-          this.showToast(`+1 ${curLang === 'vi' ? bm.nameVi : bm.name}!`, 'gold');
-          this.spawnText(this.px, this.py - 26, `+1 ${curLang === 'vi' ? bm.nameVi : bm.name}`, bm.color, true);
-        } else if (d.kind === 'relic' && d.relicId) {
-          const unlocked = new Set(this.save.unlockedRelics ?? []);
-          unlocked.add(d.relicId);
-          this.save.unlockedRelics = Array.from(unlocked);
-          const rm = RELIC_WEAPONS[d.relicId];
-          const curLang = this.save.language ?? 'en';
-          this.showToast(
-            t(curLang, `RELIC DROP: ${rm.name}!`, `RƠI THẦN BINH: ${rm.nameVi}!`),
-            'gold'
-          );
-          this.spawnText(this.px, this.py - 32, curLang === 'vi' ? rm.nameVi : rm.name, rm.color, true);
+      // What is precious stays where it fell until somebody walks up to it
+      const pulls = d.age > LANDED && (d.called || d.pulled || dist < getDropReach(d, reach));
+      if (pulls) {
+        d.pulled = (d.pulled ?? 0) + dt;
+        const step = Math.min(dist, speed * Math.min(1.7, 0.35 + d.pulled * 3.2) * dt);
+        if (dist > 0) {
+          d.x += ((this.px - d.x) / dist) * step;
+          d.y += ((this.py - d.y) / dist) * step;
         }
-        this.callbacks.onSaveChange({ ...this.save });
-        return false;
       }
-      return d.age < 45;
-    });
+      if (d.age > LANDED && dist < 24) {
+        this.takeDrop(d);
+        taken = true;
+      } else if (!isDropGone(d)) left.push(d);
+    }
+    this.drops = left;
+    if (taken) this.callbacks.onSaveChange({ ...this.save });
+  }
+
+  private takeDrop(d: WorldDrop) {
+    const rank = getDropRank(d);
+    const color = getDropColor(d);
+    if (rank >= 2) sfx.treasure();
+    else if (d.kind === 'gold') sfx.coin();
+    else sfx.pickup();
+    for (let i = 0; i < 4 + rank * 4; i += 1) {
+      const a = Math.random() * Math.PI * 2;
+      this.spawnParticle(this.px, this.py - 14, Math.cos(a) * (40 + rank * 22), Math.sin(a) * (40 + rank * 22) - 20, color, 3, 0.3 + rank * 0.08, 'square', { drag: 0.9 });
+    }
+    if (d.kind === 'gold') {
+      const n = d.value ?? 10;
+      this.save.gold += n;
+      this.gain('gold', n, this.getDropName(d));
+    } else if (d.kind === 'dust') {
+      const n = d.value ?? 5;
+      this.save.dust += n;
+      this.gain('dust', n);
+    } else if (d.kind === 'seed' && d.cropId) {
+      this.save.seeds[d.cropId] = (this.save.seeds[d.cropId] ?? 0) + 1;
+      this.gain(`seed_${d.cropId}`, 1);
+    } else if (d.kind === 'card' && d.card) {
+      const { actionId, tier } = d.card;
+      this.save.cards.push(d.card);
+      this.gains = addGain(this.gains, this.gainId++, { key: `card-${actionId}-${tier}`, card: actionId, name: this.getDropName(d), qty: 1, color: rank ? getInk(color) : undefined });
+    } else if (d.kind === 'rope_hemp') {
+      this.save.heartOrbs += 1;
+      this.gain('rope_hemp', 1);
+    } else if (d.kind === 'potion') {
+      this.save.potions += 1;
+      this.gain('potion', 1, this.getDropName(d));
+    } else if (d.kind === 'boss_material' && d.materialId) {
+      const had = this.save.bossMaterials ?? { ember_core: 0, frost_core: 0, moonfang_shard: 0 };
+      this.save.bossMaterials = { ...had, [d.materialId]: (had[d.materialId] ?? 0) + 1 };
+      this.gain(d.materialId, 1, undefined, getInk(color));
+    } else if (d.kind === 'relic' && d.relicId) {
+      this.save.unlockedRelics = [...new Set([...(this.save.unlockedRelics ?? []), d.relicId])];
+      const name = this.getDropName(d);
+      this.showToast(this.tr(`A relic weapon: ${name}!`, `Thần khí: ${name}!`), 'gold');
+      this.gain(`relic_${RELIC_WEAPONS[d.relicId].weapon}`, 1, name, getInk(color));
+    }
   }
 
   private pushHud() {
@@ -9066,6 +9014,7 @@ export class WildHearthEngine {
       placing: Boolean(this.placing),
       tutorial: getTutorialStep(this.save.tutorial),
       toast: this.toast,
+      gains: this.gains,
       activePet,
       weather: this.save.weather,
       fishingState: this.fishingState,
@@ -10116,8 +10065,10 @@ export class WildHearthEngine {
     // Drops
     for (const d of this.drops) {
       if (!isVisible(d.x, d.y)) continue;
-      renderList.push({ y: d.y, draw: () => this.drawDrop(ctx, d) });
+      renderList.push({ y: d.y, draw: () => drawDrop(ctx, d, this.elapsed) });
     }
+    const named = this.drops.filter((d) => d.age > LANDED && !d.pulled && getDropRank(d) > 0 && Math.hypot(d.x - this.px, d.y - this.py) < 230);
+    if (named.length) renderList.push({ y: 1e6 - 1, draw: () => drawDropNames(ctx, named.map((drop) => ({ drop, name: this.getDropName(drop) }))) });
 
     const flying = getLessonStep(this.save, 'fly');
     if ((flying === 2 || flying === 3) && this.drill?.kind !== 'sword' && !this.flight && isVisible(LENT_SWORD.x, LENT_SWORD.y)) renderList.push({ y: LENT_SWORD.y, draw: () => drawLentSword(ctx, this.elapsed) });
@@ -10726,6 +10677,7 @@ export class WildHearthEngine {
       if (m.species === 'wisp') lights.push({ x: m.x, y: m.y - 24, radius: 105, color: m.variant === 'ember' ? '#FF9A4A' : '#8FE0FF', power: 0.6 * flicker(m.id), constant: true });
       else if (m.bossId) lights.push({ x: m.x, y: m.y - 30, radius: 150, color: HAZARD_COLOR[BOSSES[m.bossId].hazard], power: m.phase2 ? 0.55 : 0.32, constant: true });
     }
+    for (const d of this.drops) if (d.age > LANDED && getDropRank(d) > 0) lights.push({ x: d.x, y: d.y - 14, radius: 56 + getDropRank(d) * 14, color: getDropColor(d), power: 0.45, constant: true });
     for (const p of this.projectiles) {
       if (!p.fromPlayer) lights.push({ x: p.x, y: p.y, radius: 70, color: p.color, power: 0.55, constant: true });
     }
@@ -11999,74 +11951,6 @@ export class WildHearthEngine {
       ctx.font = 'bold 9px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('▲', wx, wy + 3);
-    }
-  }
-
-  private drawDrop(ctx: CanvasRenderingContext2D, d: WorldDrop) {
-    const bob = Math.sin(this.elapsed * 5 + d.id) * 2.5;
-    const x = Math.round(d.x);
-    const y = Math.round(d.y + bob);
-
-    if (d.kind === 'card' && d.card) {
-      const color = d.card.tier === 'legend' ? '#FFD166' : d.card.tier === 'epic' ? '#D39BFF' : d.card.tier === 'rare' ? '#7EC4FF' : '#E8E5DC';
-      ctx.fillStyle = `${color}44`;
-      ctx.fillRect(x - 3, y - 48, 6, 48); // Loot beam!
-      ctx.fillStyle = '#261D19';
-      ctx.fillRect(x - 8, y - 10, 16, 20);
-      ctx.fillStyle = color;
-      ctx.fillRect(x - 6, y - 8, 12, 16);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(x - 3, y - 4, 6, 6);
-    } else if (d.kind === 'gold') {
-      ctx.fillStyle = '#261D19';
-      ctx.fillRect(x - 5, y - 5, 10, 10);
-      ctx.fillStyle = '#FFD166';
-      ctx.fillRect(x - 4, y - 4, 8, 8);
-    } else if (d.kind === 'seed') {
-      ctx.fillStyle = '#261D19';
-      ctx.fillRect(x - 5, y - 5, 10, 10);
-      ctx.fillStyle = '#7CE68D';
-      ctx.fillRect(x - 4, y - 4, 8, 8);
-    } else if (d.kind === 'dust') {
-      ctx.fillStyle = '#D39BFF';
-      ctx.fillRect(x - 4, y - 4, 8, 8);
-    } else if (d.kind === 'rope_hemp') {
-      for (const [r, c] of [[7, '#5C3A1C'], [6, '#C99A5B'], [4, '#5C3A1C'], [2, '#EBCB8E']] as const) {
-        ctx.fillStyle = c;
-        ctx.fillRect(x - r, y - r + 1, r * 2, r * 2 - 2);
-        ctx.fillRect(x - r + 1, y - r, r * 2 - 2, r * 2);
-      }
-    } else if (d.kind === 'boss_material' && d.materialId) {
-      const mc = BOSS_MATERIAL_META[d.materialId].color;
-      ctx.fillStyle = `${mc}55`;
-      ctx.fillRect(x - 3, y - 52, 6, 52);
-      ctx.fillStyle = '#261D19';
-      ctx.beginPath();
-      ctx.arc(x, y, 7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = mc;
-      ctx.beginPath();
-      ctx.arc(x, y, 5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(x - 1, y - 2, 2, 2);
-    } else if (d.kind === 'relic' && d.relicId) {
-      const rc = RELIC_WEAPONS[d.relicId].color;
-      ctx.fillStyle = `${rc}66`;
-      ctx.fillRect(x - 4, y - 66, 8, 66);
-      ctx.fillStyle = '#261D19';
-      ctx.fillRect(x - 8, y - 8, 16, 16);
-      ctx.fillStyle = rc;
-      ctx.fillRect(x - 6, y - 6, 12, 12);
-      ctx.fillStyle = '#FFF8D6';
-      ctx.font = 'bold 11px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('★', x, y + 4);
-    } else {
-      ctx.fillStyle = '#261D19';
-      ctx.fillRect(x - 5, y - 6, 10, 12);
-      ctx.fillStyle = '#5FD18B';
-      ctx.fillRect(x - 4, y - 4, 8, 9);
     }
   }
 
