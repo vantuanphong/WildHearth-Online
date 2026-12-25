@@ -254,9 +254,10 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
         <CardSkillGlyph actionId={c.actionId} />
         {slotOf(c.uid) >= 0 && <span className="tag-use">{tr('Slot', 'Ô')} {slotOf(c.uid) + 1}</span>}
         {fusable.has(c.uid) && <span className="tag-fuse">{tr('Fuse', 'Ghép')}</span>}
+        {c.actionId !== 'sword_flight' && <span className="tag-level">+{c.level}</span>}
       </span>
       <b>{loc(CARD_ACTIONS[c.actionId].name)}</b>
-      <span className="skill-card-tier">{c.actionId === 'sword_flight' ? tr('Taught', 'Sư phụ dạy') : `${loc(TIER_META[c.tier].name)} +${c.level}`}</span>
+      <span className="skill-card-tier">{c.actionId === 'sword_flight' ? tr('Taught', 'Sư phụ dạy') : loc(TIER_META[c.tier].name)}</span>
     </button>
   );
 

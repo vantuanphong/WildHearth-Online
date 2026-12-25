@@ -313,7 +313,7 @@ h2, h3, h4 { font-weight: 400; }
 /* A list, and beside it whatever is picked */
 .panel-split { display: grid; gap: 24px; }
 /* A skill card: its frame is the colour of its tier */
-.skill-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.skill-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; }
 .skill-card, .skill-frame { --edge: #A98A5E; --edge-lit: #D8BE93; }
 .tier-rare { --edge: #3478BD; --edge-lit: #8CC4F2; }
 .tier-epic { --edge: #7E43BE; --edge-lit: #C79BF0; }
@@ -335,12 +335,14 @@ h2, h3, h4 { font-weight: 400; }
 .skill-card[aria-pressed='true'] { background: #FFF6E0; outline: 3px solid #F0A045; }
 .skill-card-art { position: relative; display: block; margin: 6px 0 4px; }
 .skill-card-art .item-art { width: 64px; height: 64px; }
-.skill-card-tier { margin-bottom: 3px; padding: 0 6px; background: var(--edge); color: #FFF6E0; font-size: 12px; }
+.skill-card b { display: flex; flex: 1; align-items: center; min-height: 2.3em; padding: 0 2px; text-wrap: balance; }
+.skill-card-tier { margin-bottom: 3px; white-space: nowrap; padding: 0 6px; background: var(--edge); color: #FFF6E0; font-size: 12px; }
 .skill-card.tier-legend .skill-card-tier { color: #2A170C; }
 .panel-counter .skill-card .text-soft { margin-bottom: 3px; color: #6E4A29; }
 .skill-card-off .item-art { filter: grayscale(1) brightness(0.8); opacity: 0.6; }
 .skill-card-art .tag-use { position: absolute; top: 2px; left: 2px; }
-.skill-card-art .tag-fuse { position: absolute; right: 2px; bottom: 2px; }
+.skill-card-art .tag-fuse { position: absolute; left: 2px; bottom: 2px; }
+.tag-level { position: absolute; right: 2px; bottom: 2px; padding: 0 4px; background: #2A170C; color: #FFF6E0; font-size: 12px; font-weight: 700; }
 .pet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
 .pet-card { position: relative; width: 100%; padding: 8px 6px 9px; }
 .pet-tag { position: absolute; top: 6px; left: 6px; }
@@ -369,10 +371,11 @@ h2, h3, h4 { font-weight: 400; }
   text-shadow: 1px 0 #2A170C, -1px 0 #2A170C, 0 1px #2A170C, 0 -1px #2A170C;
 }
 .tag-use, .tag-fuse { padding: 0 5px; color: #FFF6E0; font-size: 12px; white-space: nowrap; }
+.panel-sheet p { text-wrap: pretty; }
 .tag-use { background: #6B4123; }
 .tag-fuse { background: #3F7A3A; }
-.combo-row { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; }
-.combo-cell { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; text-align: center; font-size: 13px; line-height: 1.1; }
+.combo-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px 4px; }
+.combo-cell { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; text-align: center; text-wrap: balance; font-size: 13px; line-height: 1.1; }
 .combo-cell .hud-slot { width: 100%; max-width: 56px; height: auto; aspect-ratio: 1; }
 .btn.panel-detail-close, .panel-shade { display: none; }
 @media (min-width: 768px) and (min-height: 481px) {
@@ -390,9 +393,15 @@ h2, h3, h4 { font-weight: 400; }
     border-image: url('./assets/ui/paper.png') 8 fill / 16px round;
   }
 }
-@media (max-width: 767px) {
-  .combo-row { grid-template-columns: repeat(5, minmax(0, 1fr)); row-gap: 8px; }
+/* Lying down there is width to spare and hardly any height */
+@media (min-width: 640px) and (max-height: 480px) {
+  .combo-row { grid-template-columns: repeat(10, minmax(0, 1fr)); }
 }
+@media (max-width: 480px) {
+  .combo-row { gap: 10px 2px; }
+  .combo-cell { font-size: 12px; letter-spacing: -0.2px; }
+}
+@media (max-width: 420px) { .panel-sheet [role='group'] .btn { padding-right: 9px; padding-left: 9px; } }
 /* No room beside the list: phones, held either way */
 @media (max-width: 767px), (max-height: 480px) {
   .panel-detail { display: none; }
