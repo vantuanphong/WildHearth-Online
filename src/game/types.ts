@@ -167,6 +167,9 @@ export type TradeId = 'fish' | 'farm' | 'cook' | 'care' | 'mine' | 'wood';
 export type YardId = 'fence' | 'bench' | 'lamp';
 export interface YardPiece { id: YardId; x: number; y: number }
 export type WoodId = 'pine' | 'maple' | 'birch' | 'oak';
+/** Left on the beach by the sea. */
+export type ShellId = 'shell_fan' | 'shell_spiral' | 'shell_star' | 'shell_pearl';
+export type HiveId = 'west' | 'middle' | 'south';
 export type OreId = 'copper' | 'iron' | 'crystal';
 export interface TradeState {
   xp: number;
@@ -277,6 +280,12 @@ export interface PlayerSave {
   /** Carrying Finn's bait box. */
   baitBox?: boolean;
   chests?: string[];
+  shells?: Record<ShellId, number>;
+  /** Which of that day's shells are picked up already. */
+  shore?: { day: number; taken: number[] };
+  honey?: number;
+  /** When each of Wren's hives was last emptied, as day + time of day. */
+  hives?: Partial<Record<HiveId, number>>;
   /** Ways opened for good. */
   openings?: string[];
   seeds: Record<CropId, number>;

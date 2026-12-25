@@ -1,4 +1,5 @@
 import { SAGE } from './flight';
+import { BEE_TENT } from './north';
 import { LoadedSpriteKey } from './assetLoader';
 import { SpriteTint } from './spriteTint';
 
@@ -21,6 +22,8 @@ export interface WorldNpc {
   /** Where they sleep: an id from HOUSE_IDS, and the corners to walk round on the way. The rest keep night hours outside. */
   home?: string;
   homeVia?: Array<[number, number]>;
+  /** Sleeps in a tent out there instead of a house. */
+  tent?: { x: number; y: number };
   /** Never leaves the house. */
   recluse?: boolean;
   /** Stops on a walk around the village, visited in order. */
@@ -85,6 +88,7 @@ export const TOWN_NPCS: WorldNpc[] = [
       ['Never fight hungry.', 'Đói bụng thì đừng đi đánh quái.'],
       ['Got a moon fish? I can cook it.', 'Có cá trăng không? Mình nấu cho.'],
       ['The stew is nearly ready.', 'Nồi hầm sắp chín rồi.'],
+      ['My honey comes from Wren, up in the Flower Fields.', 'Mật ong mình dùng là của Wren, trên Đồng Hoa đó.'],
     ],
   },
   {
@@ -148,6 +152,16 @@ export const TOWN_NPCS: WorldNpc[] = [
     lines: [
       ['They all have names.', 'Đứa nào cũng có tên hết đó.'],
       ['Feed your pet every day.', 'Nhớ cho thú cưng ăn mỗi ngày.'],
+    ],
+  },
+  {
+    id: 'wren', tent: BEE_TENT, name: 'Wren', role: ['beekeeper', 'nuôi ong'], x: 446, y: -1024, sprite: 'farmer',
+    tint: [overalls('#D9A032')],
+    lines: [
+      ['Walk slowly. They only mind the hurry.', 'Đi chậm thôi. Tụi nó chỉ ghét người hấp tấp.'],
+      ['A jar from each hive every two days.', 'Cứ hai ngày mỗi tổ đầy một hũ.'],
+      ['The oak flowers make it taste of rain.', 'Mật hoa sồi có mùi như trời mới mưa.'],
+      ['Help yourself, they made plenty.', 'Cứ lấy đi, tụi nó làm nhiều lắm.'],
     ],
   },
   {

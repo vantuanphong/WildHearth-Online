@@ -134,6 +134,13 @@ export const FAVORS: Record<string, Favor> = {
     thanks: ['It let me sit on its foot! Timo said sorry two times. You can have my lucky card.', 'Nó cho em ngồi lên bàn chân luôn! Timo xin lỗi em hai lần. Cho anh chị lá bài may mắn của em nè.'],
     gives: ['an epic card', '1 thẻ sử thi'], give: pay(0, (s) => ({ cards: [...s.cards, generateCard(undefined, 'epic')] })),
   },
+  wren: {
+    title: ['What the sea sounds like', 'Tiếng biển nghe ra sao'],
+    asks: ['Do not laugh. I have never been to the beach. It is one morning on foot, but the hives need me by noon. They say you can hear the sea in a spiral shell. Would you bring me two, one for each ear?', 'Bạn đừng cười nha. Mình chưa ra biển lần nào. Đi bộ có một buổi sáng thôi, mà trưa là phải về lo tổ ong rồi. Người ta nói áp vỏ ốc xoắn vô tai là nghe được tiếng biển. Bạn kiếm cho mình hai cái, mỗi tai một cái nha?'],
+    yes: ['One for each ear', 'Mỗi tai một cái'], line: ['Spiral shells for Wren', 'Vỏ ốc xoắn cho Wren'], goal: { kind: 'bring', what: { kind: 'shell', id: 'shell_spiral' }, need: 2 },
+    thanks: ['Oh. It sounds just like a hive. Then I have been living by the sea all along.', 'Ủa. Nghe y như tiếng tổ ong. Vậy là lâu nay mình ở cạnh biển mà không biết.'],
+    gives: ['120 gold and 3 jars of honey', '120 vàng và 3 hũ mật ong'], give: pay(120, (s) => ({ honey: (s.honey ?? 0) + 3 })),
+  },
   jun: {
     title: ['How far it goes', 'Đường còn bao xa'],
     asks: ['I was on my way to the mountain when I stopped here. They say there is a ledge near the top where you can see everything. Go and sit there for me. If it is worth it, I will go. If not, I will unpack.', 'Hồi ghé đây là mình đang trên đường lên núi. Nghe nói gần đỉnh có mỏm đá nhìn thấy hết mọi thứ. Bạn lên đó ngồi giùm mình đi. Đáng thì mình đi tiếp, không thì mình dỡ đồ ra.'],
@@ -147,6 +154,8 @@ export const getFavor = (save: PlayerSave, id: string): FavorState | null => sav
 
 function countGoods(save: PlayerSave, what: Goods): number {
   if (what.kind === 'wool') return save.wool ?? 0;
+  if (what.kind === 'honey') return save.honey ?? 0;
+  if (what.kind === 'shell') return save.shells?.[what.id] ?? 0;
   if (what.kind === 'wood') return save.wood?.[what.id.slice(5) as WoodId] ?? 0;
   if (what.kind === 'juice') return save.juice?.[what.id] ?? 0;
   if (what.kind === 'crop') return save.harvested[what.id] ?? 0;

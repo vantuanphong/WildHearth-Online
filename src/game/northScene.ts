@@ -3,7 +3,7 @@ import { drawSnowCap } from './groundCover';
 import { RUBBLE } from './mountain';
 import { hash2 } from './noise';
 import { BRIDGE, CAMPS, FALLS, HOP_STONES, NORTH_CHESTS, getLyingSnow, WALL_TREES, getFlow, getRiverDepth } from './north';
-import { bake, drawFlame, drawProp, getPropImage, step } from './scenery';
+import { bake, drawFlame, drawProp, getPropImage, mixHex, step } from './scenery';
 import { PlayerSave } from './types';
 
 type Visible = (x: number, y: number) => boolean;
@@ -19,19 +19,22 @@ function getFirePit(): HTMLCanvasElement {
   });
 }
 
-function getTent(): HTMLCanvasElement {
-  return bake('tent', 46, 32, '#2A1610', (x, y) => {
+/** Red canvas, or whatever colour someone brought along. */
+export function getTent(cloth?: string): HTMLCanvasElement {
+  const lit = cloth ? [mixHex(cloth, '#3A1C10', 0.14), cloth, mixHex(cloth, '#FFF2C8', 0.22)] : ['#C9503C', '#DB6A4C', '#E98A62'];
+  const dark = cloth ? [0.5, 0.42, 0.34].map((k) => mixHex(cloth, '#3A1C10', k)) : ['#8E3328', '#A83F31', '#BE4E3B'];
+  return bake(`tent-${cloth ?? ''}`, 46, 32, '#2A1610', (x, y) => {
     const half = 2 + y * 0.66;
     const d = x - 22.5;
     if (Math.abs(d) > half || y > 30) return null;
     if (y > 9 && Math.abs(d + 2) < (y - 9) * 0.34) return d < -2 ? '#3B2317' : '#24140D';
     if (Math.abs(Math.abs(d) - half) < 1.6) return '#F0DDB0';
-    return step(d < 0 ? ['#C9503C', '#DB6A4C', '#E98A62'] : ['#8E3328', '#A83F31', '#BE4E3B'], ((x * 3 + y) % 11) / 11);
+    return step(d < 0 ? lit : dark, ((x * 3 + y) % 11) / 11);
   });
 }
 
 /** A flat stone, wet and worn. */
-function getSlab(variant: number): HTMLCanvasElement {
+export function getSlab(variant: number): HTMLCanvasElement {
   const w = [21, 26, 18][variant];
   return bake(`slab-${variant}`, w, 11, '#1B2A33', (x, y) => {
     const d = Math.hypot((x - w / 2 + 0.5) / (w / 2), (y - 4.5) / 4.6) + (hash2(x + variant * 40, 3) - 0.5) * 0.12;
@@ -52,6 +55,21 @@ function drawSlab(ctx: CanvasRenderingContext2D, x: number, y: number, variant: 
   ctx.fillRect(x - w / 2 - lap, y + 10, 10, 2);
   ctx.fillRect(x - w / 2 + 12, y + 14, w - 26, 2);
   ctx.fillRect(x + w / 2 - 12 + lap, y + 10, 12, 2);
+}
+
+/** A chest somebody left out there. */
+export function drawChest(ctx: CanvasRenderingContext2D, x: number, y: number, shaded = true) {
+  const sprite = getLoadedSprite('farmChest');
+  if (!sprite) return;
+  const w = 38;
+  const h = Math.round((sprite.height / sprite.width) * w);
+  if (shaded) {
+    ctx.fillStyle = 'rgba(18, 12, 8, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(x, y, 19, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.drawImage(sprite, x - w / 2, y + 4 - h, w, h);
 }
 
 /** Everything of the valley that stands up from the ground. */
@@ -97,17 +115,7 @@ export function getNorthItems(ctx: CanvasRenderingContext2D, save: PlayerSave, e
     if (!isVisible(chest.x, chest.y) || save.chests?.includes(chest.id)) continue;
     items.push({
       y: chest.y,
-      draw: () => {
-        const sprite = getLoadedSprite('farmChest');
-        if (!sprite) return;
-        const w = 38;
-        const h = Math.round((sprite.height / sprite.width) * w);
-        ctx.fillStyle = 'rgba(18, 12, 8, 0.34)';
-        ctx.beginPath();
-        ctx.ellipse(chest.x, chest.y, 19, 6, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.drawImage(sprite, chest.x - w / 2, chest.y + 4 - h, w, h);
-      },
+      draw: () => drawChest(ctx, chest.x, chest.y),
     });
   }
   return items;

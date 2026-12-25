@@ -25,13 +25,14 @@ export const TASTES: Record<string, Taste> = {
   hana: { likes: ['moon_fish', 'gold_shroom'], secret: ['The stew is my grandmother’s. She never wrote it down, so I guess each time.', 'Món hầm là của bà mình. Bà không ghi lại nên lần nào mình cũng đoán.'] },
   nora: { likes: ['orange', 'golden_carp'], secret: ['I have not lost one traveller at this gate. I count them, out and in.', 'Chưa có ai đi qua cổng này mà không về. Ra vào mấy người tôi đều đếm.'] },
   otto: { likes: ['moon_berry', 'wood_oak'], secret: ['Your house leans a little to the left. I thought you should know.', 'Nhà của bạn hơi nghiêng qua trái. Tôi nghĩ bạn nên biết.'] },
-  iris: { likes: ['moon_berry', 'frost_koi'], secret: ['The cards are drawn, not made. Somebody drew yours before you were born.', 'Thẻ là do người ta vẽ ra. Thẻ của bạn có người vẽ từ trước khi bạn sinh ra rồi.'] },
+  iris: { likes: ['moon_berry', 'shell_pearl'], secret: ['The cards are drawn, not made. Somebody drew yours before you were born.', 'Thẻ là do người ta vẽ ra. Thẻ của bạn có người vẽ từ trước khi bạn sinh ra rồi.'] },
   finn: { likes: ['coral_bream', 'forest_eel'], secret: ['There is one big fish under the lake dock. I let it go every year.', 'Dưới cầu hồ có một con cá to lắm. Năm nào tôi cũng câu được rồi thả.'] },
   kelda: { likes: ['red_salmon', 'moon_berry'], secret: ['I fell off this river forty times. I only tell people about the last run.', 'Tôi té xuống sông này bốn chục lần rồi. Kể cho người ta thì chỉ kể lần chạy được thôi.'] },
   sage: { likes: ['frost_koi', 'orange'], secret: ['I learned to fly because I was afraid of the steps. Tell no one.', 'Hồi đó tôi học bay là vì sợ mấy bậc thang trên vách. Đừng kể ai nghe.'] },
   lila: { likes: ['wool', 'moon_berry'], secret: ['The wild ones follow you because you wait for them. Most people do not.', 'Tụi nó chịu theo bạn vì bạn biết chờ. Ít người chờ được lắm.'] },
-  timo: { likes: ['red_berry', 'apple'], secret: ['I dug a tunnel behind the elder’s house! It goes nowhere yet.', 'Em đào hầm sau nhà bà Maple đó! Mà chưa thông đi đâu hết.'] },
-  bee: { likes: ['blue_berry', 'orange'], secret: ['When I grow up I will ride a golem to the sea.', 'Lớn lên em sẽ cưỡi golem ra biển.'] },
+  timo: { likes: ['red_berry', 'honey'], secret: ['I dug a tunnel behind the elder’s house! It goes nowhere yet.', 'Em đào hầm sau nhà bà Maple đó! Mà chưa thông đi đâu hết.'] },
+  bee: { likes: ['blue_berry', 'shell_star'], secret: ['When I grow up I will ride a golem to the sea.', 'Lớn lên em sẽ cưỡi golem ra biển.'] },
+  wren: { likes: ['shell_spiral', 'blue_berry'], secret: ['Most stings are my fault. The bees are only surprised.', 'Bị chích toàn là lỗi của mình thôi. Tụi ong nó giật mình ấy mà.'] },
   jun: { likes: ['koi_flower', 'moss_fruit'], secret: ['I was only going to stay one night. That was in spring.', 'Mình định ở lại một đêm thôi. Mà đó là từ hồi mùa xuân.'] },
 };
 

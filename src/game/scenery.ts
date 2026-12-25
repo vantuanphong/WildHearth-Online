@@ -29,7 +29,7 @@ export function bake(key: string, w: number, h: number, outline: string, shade: 
 
 export const step = (tones: string[], v: number) => tones[Math.max(0, Math.min(tones.length - 1, Math.floor(v * tones.length)))];
 
-function mixHex(a: string, b: string, t: number): string {
+export function mixHex(a: string, b: string, t: number): string {
   const p = (s: string, i: number) => parseInt(s.slice(i, i + 2), 16);
   return `#${[1, 3, 5].map((i) => Math.round(p(a, i) + (p(b, i) - p(a, i)) * t).toString(16).padStart(2, '0')).join('')}`;
 }
@@ -151,21 +151,6 @@ function getBoat(): HTMLCanvasElement {
   });
 }
 
-function getShell(variant: number): HTMLCanvasElement {
-  if (variant === 0) {
-    return bake('starfish', 11, 10, '#8A3F28', (x, y) => {
-      const a = Math.atan2(y - 5, x - 5) + Math.PI / 2;
-      const reach = 2.4 + 2.8 * Math.pow(Math.abs(Math.cos(a * 2.5)), 1.6);
-      const d = Math.hypot(x - 5, y - 5);
-      return d > reach ? null : d < 1.4 ? '#FFC58A' : '#E98A58';
-    });
-  }
-  return bake('shell', 9, 7, '#8D6A62', (x, y) => {
-    if (Math.hypot((x - 4) / 4.4, (y - 6) / 6) > 1) return null;
-    return x % 2 ? '#FBE6DC' : '#E9B7AC';
-  });
-}
-
 function getBrazier(): HTMLCanvasElement {
   return bake('brazier', 16, 24, '#120C10', (x, y) => {
     const d = Math.abs(x - 7.5);
@@ -175,7 +160,7 @@ function getBrazier(): HTMLCanvasElement {
   });
 }
 
-type PropKind = 'boulder' | 'spire' | 'log' | 'stump' | 'mushrooms' | 'boat' | 'shell' | 'brazier';
+type PropKind = 'boulder' | 'spire' | 'log' | 'stump' | 'mushrooms' | 'boat' | 'brazier';
 
 export interface Prop {
   x: number;
@@ -218,9 +203,6 @@ export const SCENERY: Prop[] = [
   ...boulders('beach', [[30, 170, 0], [28, 604, 0], [14, 930, 1], [10, 1140, 0], [4, 1500, 0], [22, 1640, 1]]),
   { x: -168, y: 640, kind: 'boat', solid: 24 },
   { x: -140, y: 1300, kind: 'boat', solid: 24 },
-  ...([[-120, 250], [-60, 340], [-70, 760], [-20, 520], [-100, 900], [-30, 1090], [-120, 1160], [-60, 1440], [-126, 1650], [-40, 1840]] as const).map(
-    ([x, y], i): Prop => ({ x, y, kind: 'shell', variant: i % 2 })
-  ),
 ];
 
 export function getPropImage(prop: Prop): HTMLCanvasElement {
@@ -231,7 +213,6 @@ export function getPropImage(prop: Prop): HTMLCanvasElement {
   if (kind === 'stump') return getStump();
   if (kind === 'mushrooms') return getMushrooms();
   if (kind === 'boat') return getBoat();
-  if (kind === 'shell') return getShell(variant);
   return getBrazier();
 }
 

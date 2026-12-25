@@ -6,6 +6,7 @@ import { FRUITS } from '../game/fruit';
 import { t } from '../game/i18n';
 import { Goods } from '../game/petFood';
 import { JUICE_IDS } from '../game/press';
+import { SHELL_IDS, countShells } from '../game/gather';
 import { WOOD_IDS, countWood } from '../game/wood';
 import { getThingName } from '../game/things';
 import { CropId, FishId, PlayerSave } from '../game/types';
@@ -28,6 +29,8 @@ export function GiftModal({ save, to, onUpdate, onClose }: { save: PlayerSave; t
     ...(Object.keys(FISH_META) as FishId[]).map((id) => ({ gift: { kind: 'fish' as const, id }, qty: save.fishCaught[id] ?? 0 })),
     ...JUICE_IDS.map((id) => ({ gift: { kind: 'juice' as const, id }, qty: save.juice?.[id] ?? 0 })),
     ...WOOD_IDS.map((id) => ({ gift: { kind: 'wood' as const, id: `wood_${id}` as const }, qty: countWood(save, id) })),
+    ...SHELL_IDS.map((id) => ({ gift: { kind: 'shell' as const, id }, qty: countShells(save, id) })),
+    { gift: { kind: 'honey' as const, id: 'honey' as const }, qty: save.honey ?? 0 },
     { gift: { kind: 'wool' as const, id: 'wool' as const }, qty: save.wool ?? 0 },
   ].filter((g) => g.qty > 0);
 

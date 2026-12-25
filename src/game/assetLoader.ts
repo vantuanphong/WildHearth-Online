@@ -1,5 +1,5 @@
 import { rememberOriginal } from './tileAverage';
-import type { WoodId } from './types';
+import type { ShellId, WoodId } from './types';
 
 // Sprites and terrain tiles, already cut out and sized by tools/bakeSprites.ts.
 // To add one: put the picture in src/assets/images, list it in that tool, and run it.
@@ -33,7 +33,11 @@ export type WoodSpriteKey =
   | 'axe' | 'stumpWood' | 'stumpBirch' | 'saplingPine' | 'saplingLeaf' | 'saplingMaple'
   | `${'woodBit' | 'seedBit'}_${WoodId}`;
 
+/** Cut by tools/cut_shore.py. */
+export type ShoreSpriteKey = 'beehive' | `bit_${ShellId | 'honey'}`;
+
 export type LoadedSpriteKey =
+  | ShoreSpriteKey
   | WoodSpriteKey
   | FurnitureSpriteKey
   | FarmSpriteKey

@@ -21,6 +21,7 @@ import { CHAPTERS, getStoryLine, getStoryStep } from '../game/story';
 import { BossMaterialId, CookingRecipeId, CropId, DailyQuestKind, FishId, PlayerSave, RelicWeaponId, WeaponType } from '../game/types';
 import { JUICE_IDS, PRESS_COST, countJuice, getJuicePrice } from '../game/press';
 import { YARD, YARD_IDS, addYard, countYard } from '../game/yard';
+import { HONEY_PRICE, SHELLS, SHELL_IDS, countShells } from '../game/gather';
 import { WOODS, WOOD_IDS, countWood, hasWood, payWood } from '../game/wood';
 import { SADDLE } from '../game/riding';
 import { TOWN_NPCS, WorldNpc } from '../game/village';
@@ -118,6 +119,8 @@ export function TownModal({
     ...FISHES.map((id) => ({ food: { kind: 'fish' as const, id }, meta: FISH_META[id], qty: save.fishCaught[id] ?? 0 })),
     ...JUICE_IDS.map((id) => ({ food: { kind: 'juice' as const, id }, meta: { name: getThingName(id, lang), sellPrice: getJuicePrice(id) }, qty: countJuice(save, id) })),
     ...WOOD_IDS.map((id) => ({ food: { kind: 'wood' as const, id: `wood_${id}` as const }, meta: { name: tr(...WOODS[id].wood), sellPrice: WOODS[id].price }, qty: countWood(save, id) })),
+    ...SHELL_IDS.map((id) => ({ food: { kind: 'shell' as const, id }, meta: { name: tr(...SHELLS[id].name), sellPrice: SHELLS[id].price }, qty: countShells(save, id) })),
+    { food: { kind: 'honey' as const, id: 'honey' as const }, meta: { name: tr('Honey', 'Mật ong'), sellPrice: HONEY_PRICE }, qty: save.honey ?? 0 },
     { food: { kind: 'wool' as const, id: 'wool' as const }, meta: { name: 'Wool', sellPrice: WOOL_PRICE }, qty: save.wool ?? 0 },
   ].filter((g) => g.qty > 0);
   const good = goods.find((g) => g.food.id === picked) ?? goods[0] ?? null;

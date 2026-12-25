@@ -59,6 +59,9 @@ export const CAMPS = [
 ] as const;
 export type CampId = (typeof CAMPS)[number]['id'];
 
+/** Where the beekeeper of the Flower Fields sleeps. */
+export const BEE_TENT = { x: 412, y: -1112 };
+
 /** Washed up where only a swimmer gets to. */
 export const NORTH_CHESTS = [
   { id: 'island', x: ISLAND.x, y: ISLAND.y - 6, gold: 180, orbs: 2 },

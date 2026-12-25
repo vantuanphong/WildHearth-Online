@@ -65,6 +65,15 @@ export const TREES: TreeProp[] = [
   { x: 990, y: 1846, kind: 'autumn' },
   { x: 1090, y: 1862, kind: 'pine' },
   ...NORTH_TREES,
+  // More oaks, last so that nothing before them moves
+  { x: 1004, y: 268, kind: 'oak' },
+  { x: 1164, y: 620, kind: 'oak' },
+  { x: 1324, y: 492, kind: 'oak' },
+  { x: 1230, y: 270, kind: 'oak' },
+  { x: 780, y: 1212, kind: 'oak' },
+  { x: 860, y: 1404, kind: 'oak' },
+  { x: 1010, y: -1100, kind: 'oak' },
+  { x: 150, y: -600, kind: 'oak' },
 ];
 
 export const LANTERNS = [

@@ -796,6 +796,17 @@ class SoundFX {
     [392, 349, 311, 262].forEach((f, i) => this.tone(f, f * 0.98, 0.26, 'triangle', 0.06, i * 0.17));
   }
 
+  /** A bee going past. */
+  buzz(near: number) {
+    const base = 190 + Math.random() * 50;
+    this.tone(base, base * 1.12, 0.34, 'sawtooth', 0.007 * near);
+    this.tone(base * 1.12, base * 0.94, 0.4, 'sawtooth', 0.006 * near, 0.3);
+  }
+
+  sand() {
+    this.noiseBurst(0.16, 1500, 700, 'bandpass', 0.07, 0.8);
+  }
+
   farmPop() {
     this.tone(380, 620, 0.1, 'sine', 0.06);
   }

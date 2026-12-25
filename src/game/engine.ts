@@ -123,12 +123,12 @@ import {
 import { takeItem } from './petFood';
 import { MOUNTS, whyNotRide } from './riding';
 import {
-  BRIDGE, CAMPS, CLIFF_Y, FALLS, HOP_END, HOP_START, HOP_STONES, NORTH_CHESTS, NORTH_TOP, UNDER_FALLS, VALLEY_TOP, WALL_TREES, getFlow, getRiverDepth, getWhirl, isOnBridge, isOnLedge, getLyingSnow, keepInValley,
+  BEE_TENT, BRIDGE, CAMPS, CLIFF_Y, FALLS, HOP_END, HOP_START, HOP_STONES, NORTH_CHESTS, NORTH_TOP, UNDER_FALLS, VALLEY_TOP, WALL_TREES, getFlow, getRiverDepth, getWhirl, isOnBridge, isOnLedge, getLyingSnow, keepInValley,
 } from './north';
 import { drawNorthCover, drawNorthGround, getNorthOverview } from './northGround';
 import { drawDragonflies, getNorthLife, updateNorthLife } from './northLife';
 import { CLIFFS, RUBBLE, getSnowline, isOnCliff, setRubbleCleared } from './mountain';
-import { drawNorthWater, getNorthItems } from './northScene';
+import { drawNorthWater, getNorthItems, getTent } from './northScene';
 import { Drill, DrillKind, isBalance, drawDrill, pressDrill, startDrill, stepDrill } from './drills';
 import {
   BAIT_BOX, BUOYS, LEARNED, SKILL_NAMES, TEACHERS, WADE, getLessonLines, getLessonStep, getSurfing, getSwimming, getWaterLevel, isLessonDue, knows, setStep,
@@ -151,6 +151,10 @@ import {
 } from './flight';
 import { getDressedHero } from './heroLook';
 import { YARD, YARD_ROOM, addYard, countYard, drawGhost, getYardBars, getYardSolids, getYardStanding, isTaken, snapPiece } from './yard';
+import {
+  CAIRN, CAIRN_DUST, GATHER_STEPS, Gather, GatherTarget, HIVES, HONEY_HEALS, SHELLS, WILD_CHESTS, WILD_SOLIDS, WildChest, getGatherNear, getHoneyWait, takeHoney, takeShell,
+} from './gather';
+import { getGatherItems, getReachLean, getStoop } from './gatherScene';
 import { GROW_DAYS, TreeStage, WOODS, WOOD_TREES, WoodTree, countSeeds, fell, getTreeStage, plantTree, readWoods, tidyTrees } from './wood';
 import { BITE, CHOP, CHOP_STAND, Chop, PUNCH, DOWN_AT, FALL_TIME, Falling, FlyingWood, drawAxe, drawFalling, drawFlyingWood, drawNotch, drawYoung, getChopPose, moveWood } from './woodScene';
 import { FEATHER_REACH, Flyover, LANDINGS, drawFeather, drawFlyover, hasLanded, isFlyoverDue, startFlyover } from './flyover';
@@ -1836,7 +1840,7 @@ export class WildHearthEngine {
       if (this.feast.t % FEAST_LINE > 0.5) this.updateFeast(FEAST_LINE - (this.feast.t % FEAST_LINE) + 0.01);
       return;
     }
-    if (this.standUp() || this.dig || this.chop || this.planting) return;
+    if (this.standUp() || this.dig || this.chop || this.planting || this.gather) return;
     if (this.placing) {
       this.putDown();
       return;
@@ -1948,6 +1952,11 @@ export class WildHearthEngine {
       this.openWildChest(chest);
       return;
     }
+    const found = this.getFind();
+    if (found) {
+      this.startGather(found);
+      return;
+    }
     const rock = this.getRockNear();
     if (rock) {
       this.startDig(rock);
@@ -2002,7 +2011,7 @@ export class WildHearthEngine {
   }
 
   private getWildChest() {
-    return NORTH_CHESTS.find((c) => !this.save.chests?.includes(c.id) && Math.hypot(c.x - this.px, c.y - this.py) < 54) ?? null;
+    return [...NORTH_CHESTS, ...WILD_CHESTS.filter((c) => !c.buried)].find((c) => !this.save.chests?.includes(c.id) && Math.hypot(c.x - this.px, c.y - this.py) < 54) ?? null;
   }
 
   /** Lights the fire, or rests at it once it burns. */
@@ -2025,12 +2034,12 @@ export class WildHearthEngine {
     this.pushHud();
   }
 
-  private openWildChest(chest: (typeof NORTH_CHESTS)[number]) {
+  private openWildChest(chest: Pick<WildChest, 'id' | 'gold' | 'orbs'>) {
     this.save.chests = [...(this.save.chests ?? []), chest.id];
     this.save.gold += chest.gold;
     Object.assign(this.save, addRopes(this.save, 'silver', chest.orbs));
     sfx.catchSuccess();
-    this.showToast(this.tr(`Found ${chest.gold} gold and ${chest.orbs} Leather Ropes`, `Được ${chest.gold} vàng và ${chest.orbs} Dây Da`), 'gold');
+    this.showToast(this.tr(`Found ${chest.gold} gold and ${chest.orbs} Leather Rope${chest.orbs > 1 ? 's' : ''}`, `Được ${chest.gold} vàng và ${chest.orbs} Dây Da`), 'gold');
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -2072,7 +2081,11 @@ export class WildHearthEngine {
     this.callbacks.onOpenModal('press');
   }
 
-  public drinkJuice(id: JuiceId) {
+  public drinkJuice(id: JuiceId | 'honey') {
+    if (id === 'honey') {
+      this.eatHoney();
+      return;
+    }
     if (countJuice(this.save, id) <= 0) return;
     this.save = { ...this.save, juice: { ...this.save.juice, [id]: countJuice(this.save, id) - 1 } };
     this.stamina = getHeroMaxStamina(this.save);
@@ -2080,6 +2093,117 @@ export class WildHearthEngine {
     sfx.farmPop();
     this.showToast(this.tr('Refreshing! Stamina comes back faster.', 'Mát quá! Thể lực hồi nhanh hơn một lúc.'), 'good');
     for (let i = 0; i < 8; i += 1) this.spawnParticle(this.px + (i - 3.5) * 5, this.py - 18, (i - 3.5) * 12, -40 - Math.random() * 30, JUICES[id].color, 4, 0.5, 'circle', { gravity: 160 });
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  private eatHoney() {
+    if (!this.save.honey) return;
+    this.save = { ...this.save, honey: this.save.honey - 1 };
+    this.stamina = getHeroMaxStamina(this.save);
+    const most = this.getEffectiveMaxHp();
+    this.save.hp = Math.min(most, Math.round(this.save.hp + most * HONEY_HEALS));
+    sfx.farmPop();
+    this.showToast(this.tr('Sweet! You feel better.', 'Ngọt lịm! Khỏe hẳn ra.'), 'good');
+    for (let i = 0; i < 8; i += 1) this.spawnParticle(this.px + (i - 3.5) * 5, this.py - 18, (i - 3.5) * 12, -40 - Math.random() * 30, '#FFC93E', 4, 0.5, 'circle', { gravity: 160 });
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  /** What the hero is bent over right now: a shell, a hive, sand, the cairn. */
+  private gather: Gather | null = null;
+  private buzzIn = 0;
+
+  private getFind(): GatherTarget | null {
+    return this.indoors || this.isAloft() || this.swimming ? null : getGatherNear(this.save, this.px, this.py);
+  }
+
+  private getFindHint(what: GatherTarget): string {
+    if (what.kind === 'shell') return this.tr(`Pick up the ${SHELLS[what.id].name[0].toLowerCase()}`, `Nhặt ${SHELLS[what.id].name[1].toLowerCase()}`);
+    if (what.kind === 'buried') return this.tr('Dig in the sand', 'Đào chỗ cát này');
+    if (what.kind === 'cairn') return this.tr('Leave a stone', 'Đặt một viên đá');
+    const wait = getHoneyWait(this.save, what.id);
+    if (wait <= 0) return this.tr('Take the honey', 'Lấy mật ong');
+    return wait > 1 ? this.tr('Honey the day after tomorrow', 'Mốt mới có mật') : this.tr('Honey in a day', 'Chừng một ngày nữa có mật');
+  }
+
+  private startGather(what: GatherTarget) {
+    if (what.kind === 'hive' && getHoneyWait(this.save, what.id) > 0) {
+      this.showToast(this.tr('The bees are still filling it', 'Ong còn đang làm, chưa đầy đâu'), 'info');
+      return;
+    }
+    this.dismount();
+    this.gather = { what, t: 0, done: 0 };
+  }
+
+  private updateGather(dt: number) {
+    if ((this.buzzIn -= dt) <= 0) {
+      this.buzzIn = 1.6 + Math.random() * 2.2;
+      const near = Math.min(...HIVES.map((h) => Math.hypot(h.x - this.px, h.y - this.py)));
+      if (near < 190 && !this.indoors && this.areBeesOut()) sfx.buzz(1 - near / 190);
+    }
+    const g = this.gather;
+    if (!g) return;
+    const move = this.getMoveVector();
+    if (move.x || move.y || this.blocking || this.dashTimer > 0 || this.swingTimer > 0 || this.indoors || this.isAloft() || this.swimming) {
+      this.gather = null;
+      return;
+    }
+    const { what } = g;
+    const { all, at } = GATHER_STEPS[what.kind];
+    g.t += dt;
+    this.heroIdleTime = 0;
+    this.pMoveAmp = Math.max(0, this.pMoveAmp - dt * 8);
+    if (Math.abs(what.x - this.px) > 3) this.pFacing = what.x > this.px ? 0 : Math.PI;
+    while (g.done < at.length && g.t >= at[g.done]) {
+      g.done += 1;
+      this.doGather(what, g.done, at.length);
+    }
+    if (g.t >= all) this.gather = null;
+  }
+
+  private areBeesOut(): boolean {
+    return !this.isBedtime() && this.save.weather !== 'rain' && this.save.weather !== 'snow';
+  }
+
+  /** The moment the hand closes, the lid comes off, or a handful of sand flies. */
+  private doGather(what: GatherTarget, nth: number, last: number) {
+    const spray = (n: number, y: number, colors: string[], up: number) => {
+      for (let i = 0; i < n; i += 1) this.spawnParticle(what.x + (Math.random() - 0.5) * 22, y, (Math.random() - 0.5) * 90, -up - Math.random() * up, colors[i % colors.length], 3 + (i % 2), 0.45, 'square', { gravity: 300 });
+    };
+    if (what.kind === 'hive') {
+      if (nth === 2) {
+        takeHoney(this.save, what.id);
+        sfx.pickup();
+        spray(7, what.y - 34, ['#FFC93E', '#F0A92A'], 24);
+        this.spawnText(this.px, this.py - 50, this.tr('+1 Honey', '+1 Mật ong'), '#FFE3A8', true);
+        this.gainXp(4);
+      } else {
+        sfx.land();
+        return;
+      }
+    } else if (what.kind === 'shell') {
+      takeShell(this.save, what);
+      sfx.pickup();
+      spray(5, what.y + 3, ['#F6E3B4', '#DDBF85'], 26);
+      const rare = what.id === 'shell_pearl';
+      if (rare) sfx.catchSuccess();
+      this.spawnText(this.px, this.py - 50, `+1 ${this.tr(...SHELLS[what.id].name)}`, rare ? '#BFE6FF' : '#FFE3A8', true);
+      this.gainXp(rare ? 6 : 2);
+    } else if (what.kind === 'cairn') {
+      this.save.openings = [...(this.save.openings ?? []), 'cairn'];
+      this.save.dust += CAIRN_DUST;
+      this.stamina = getHeroMaxStamina(this.save);
+      sfx.land();
+      this.triggerShake(1, 0.08);
+      this.tell(this.tr(`Your stone lies on top now. Somebody had tucked ${CAIRN_DUST} dust in between.`, `Viên đá của bạn nằm trên cùng rồi. Ai đó còn giấu ${CAIRN_DUST} bụi trong kẽ đá.`), 'gold');
+    } else {
+      sfx.sand();
+      spray(11, what.y - 2, ['#F6E3B4', '#DDBF85', '#C9A668'], 52);
+      if (nth < last) return;
+      this.openWildChest(what);
+      return;
+    }
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -2392,7 +2516,7 @@ export class WildHearthEngine {
 
   /** From their post to their front door. */
   private getWayHome(npc: Villager): Array<[number, number]> | null {
-    const door = npc.home && DOORS.find((d) => d.id === npc.home);
+    const door = npc.tent ?? (npc.home && DOORS.find((d) => d.id === npc.home));
     return door ? [[npc.post.x, npc.post.y], ...(npc.homeVia ?? []), [door.x, door.y + 6]] : null;
   }
 
@@ -2634,6 +2758,7 @@ export class WildHearthEngine {
     this.dig = null;
     this.chop = null;
     this.planting = null;
+    this.gather = null;
     this.placing = null;
   }
 
@@ -2798,6 +2923,7 @@ export class WildHearthEngine {
       });
     }
     this.updatePlanting(dt);
+    this.updateGather(dt);
     const { chop } = this;
     if (!chop) return;
     const move = this.getMoveVector();
@@ -6430,6 +6556,7 @@ export class WildHearthEngine {
     pushCircle(558, 752, 24);
     pushCircle(HEARTH.x, HEARTH.y + 2, 40);
     for (const rock of ORE_ROCKS) pushCircle(rock.x, rock.y, 17);
+    for (const [wx, wy, wr] of WILD_SOLIDS) pushCircle(wx, wy, wr);
     for (const [fx, fy, fr] of FARM_SOLIDS) pushCircle(fx, fy, fr);
     if (this.save.press) pushCircle(...PRESS_SOLID);
     TREES.forEach((t, i) => {
@@ -7226,7 +7353,7 @@ export class WildHearthEngine {
     this.updateLivingWorld(dt);
 
     // Update facing toward mouse in zoomed world space
-    if (this.dig || this.chop || this.planting) {
+    if (this.dig || this.chop || this.planting || this.gather) {
       // Eyes on the work
     } else if (this.pointerAim) {
       const { x: wx, y: wy } = this.screenToWorld(this.mouseX, this.mouseY);
@@ -8134,6 +8261,8 @@ export class WildHearthEngine {
       hint = this.tr('Too heavy. A golem at a run could break it.', 'Nặng quá. Cưỡi golem lướt vào may ra vỡ.');
     }
     if (!hint && !this.indoors && this.getWildChest()) hint = this.tr('Open the chest', 'Mở rương');
+    const found = hint || this.gather ? null : this.getFind();
+    if (found) hint = this.getFindHint(found);
     const rock = hint || this.dig ? null : this.getRockNear();
     if (rock) hint = this.tr(`Mine ${ORES[rock.ore].name[0].toLowerCase()}`, `Đào ${ORES[rock.ore].name[1].toLowerCase()}`);
     if (this.dig) return null;
@@ -8666,11 +8795,10 @@ export class WildHearthEngine {
       if (!isVisible(prop.x, prop.y)) continue;
       const image = getPropImage(prop);
       renderList.push({
-        // Shells lie flat, so everything else walks over them
-        y: prop.kind === 'shell' ? -1 : prop.y,
+        y: prop.y,
         draw: () => {
           drawProp(ctx, image, prop.x, prop.y);
-          if (!getCave(prop.x, prop.y) && prop.kind !== 'brazier' && prop.kind !== 'shell') {
+          if (!getCave(prop.x, prop.y) && prop.kind !== 'brazier') {
             const w = image.width * 2;
             const h = image.height * 2;
             drawSnowCap(ctx, image, Math.round(prop.x - w / 2), Math.round(prop.y + 4 - h), w, h, snow);
@@ -8808,6 +8936,9 @@ export class WildHearthEngine {
         },
       });
     }
+    renderList.push(...getGatherItems(ctx, this.save, {
+      elapsed: this.elapsed, snow, busy: this.areBeesOut(), gather: this.gather, hero: { x: this.px, y: this.py }, isVisible,
+    }));
     if (this.camY < 200) renderList.push(...getNorthItems(ctx, this.save, this.elapsed, snow, isVisible), ...getNorthLife(ctx, isVisible));
     renderList.push(...this.farm.getItems(ctx, this.save, getHour(this.save.timeOfDay), this.elapsed, snow, isVisible));
     // Charming cobblestone farm well near plots
@@ -9800,7 +9931,7 @@ export class WildHearthEngine {
     add(getLoadedSprite('greenhouse'), 572, 665, { w: 148 });
     add(getLoadedSprite('cottage'), 136, 717, { w: 142 * (1 + (this.save.cottageLevel - 1) * 0.065) });
     for (const prop of SCENERY) {
-      if (prop.kind === 'shell' || getCave(prop.x, prop.y)) continue;
+      if (getCave(prop.x, prop.y)) continue;
       const image = getPropImage(prop);
       add(image, prop.x, prop.y + 2, { h: image.height * 2 }, 0.5);
     }
@@ -9809,6 +9940,8 @@ export class WildHearthEngine {
       const sprite = p.kind === 'pot' ? 'flowerPot' : p.kind === 'bench' ? 'bench' : p.kind === 'barrel' ? 'barrel' : 'crate';
       add(getLoadedSprite(sprite), p.x, p.y + 4, { w: p.kind === 'bench' ? 64 : p.kind === 'pot' ? 24 : p.kind === 'barrel' ? 30 : 36 });
     }
+    for (const h of HIVES) add(getLoadedSprite('beehive'), h.x, h.y + 5, { w: 43 });
+    add(getTent('#E3AE3C'), BEE_TENT.x, BEE_TENT.y + 3, { w: 96 });
     add(getLoadedSprite('well'), 558, 772, { h: 70 }, 0.5);
     if (isVisible(HEARTH.x, HEARTH.y)) add(getLoadedSprite('hearth'), HEARTH.x, HEARTH.y + 26, { w: 104 });
     for (const [x, y] of BUSHES) add(getLoadedSprite('bush'), x, y + 8, { h: 36 }, 0.52);
@@ -10400,8 +10533,9 @@ export class WildHearthEngine {
 
     const dig = this.dig && this.dig.t >= 0 ? getDigPose(this.dig.t) : this.chop && this.chop.t >= 0 ? getChopPose(this.chop.t) : null;
     const isAttacking = this.swingTimer > 0 || this.dashTimer > 0 || poseActive || Boolean(dig?.lunge);
-    const kneel = this.planting ? Math.sin(Math.min(1, this.planting.t / 0.72) * Math.PI) : 0;
-    const leap = this.planting
+    const stoop = this.gather && getStoop(this.gather);
+    const kneel = this.planting ? Math.sin(Math.min(1, this.planting.t / 0.72) * Math.PI) : stoop ?? 0;
+    const leap = this.planting || (stoop ?? 0) > 0.12
       ? { sprite: 'heroLand' as const, turn: 0, wide: 1 + kneel * 0.04, tall: 1 - kneel * 0.08, lift: 0, hand: [-13, -18, 3.5] as [number, number, number] }
       : this.jump && !isAttacking && !this.blocking ? getJumpPose(this.jump) : null;
     const isWalkingFrame = this.pMoveAmp > 0.25 && Math.sin(this.pBob) > 0;
@@ -10443,7 +10577,7 @@ export class WildHearthEngine {
         ctx.scale(leap.wide, leap.tall);
         if (leap.sprite !== 'heroLand') ctx.translate(0, mid);
         this.drawTrailingWeapon(ctx, leap.hand);
-      } else ctx.rotate(waddle + swingLean + poseLean + (dig?.lean ?? 0) + (this.dashTimer > 0 ? 0.2 : 0) + (this.blocking ? -0.1 : 0));
+      } else ctx.rotate(waddle + swingLean + poseLean + (dig?.lean ?? 0) + getReachLean(this.gather) + (this.dashTimer > 0 ? 0.2 : 0) + (this.blocking ? -0.1 : 0));
       if (!leap) ctx.scale(stretchX, stretchY);
       ctx.drawImage(heroSprite, Math.round(-dw / 2), Math.round(-targetH), dw, targetH);
       if (this.hitFlash > 0) {
