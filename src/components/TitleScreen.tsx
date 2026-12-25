@@ -23,8 +23,8 @@ export function TitleScreen({ hasSave, level, language, onToggleLanguage, onStar
       <img src={titleHeroArt} alt="" className="absolute inset-0 h-full w-full object-cover" />
 
       <h1 className="font-display title-logo relative mt-[7vh] text-center text-[min(4.5rem,18vw)] leading-[0.8] text-[#FFF1D0] sm:text-8xl md:text-9xl">
-        {language === 'vi' ? 'Mang Gió Về' : 'Bring Back'}
-        <span className={`block text-[#FFD56B] ${language === 'vi' ? 'mt-[0.25em] text-[0.42em]' : ''}`}>{language === 'vi' ? 'Bring Back the Wind' : 'the Wind'}</span>
+        Bring Back
+        <span className="block text-[#FFD56B]">the Wind</span>
       </h1>
 
       <div className="hud-frame relative mb-[5vh] flex w-72 flex-col gap-2 p-3">

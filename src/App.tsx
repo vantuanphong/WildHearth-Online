@@ -20,7 +20,6 @@ import { WorldMapModal } from './components/WorldMapModal';
 import { useGamepad } from './components/useGamepad';
 import { sfx } from './game/audio';
 import { WildHearthEngine } from './game/engine';
-import { getGameName } from './game/i18n';
 import { prepareGround } from './game/groundCover';
 import { prepareWorld } from './game/worldGround';
 import {
@@ -65,7 +64,6 @@ export default function App() {
   useEffect(prepareGround, []);
   useEffect(() => {
     document.documentElement.lang = save.language ?? 'en';
-    document.title = getGameName(save.language);
   }, [save.language]);
   useEffect(prepareWorld, []);
   useGamepad(engineRef, screen !== 'playing' || activeModal !== null);
@@ -195,7 +193,7 @@ export default function App() {
       <canvas
         ref={canvasRef}
         className="block h-full w-full cursor-crosshair"
-        aria-label={getGameName(save.language)}
+        aria-label="Bring Back the Wind"
       />
 
       {hud && (

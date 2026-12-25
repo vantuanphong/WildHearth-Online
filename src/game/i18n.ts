@@ -5,8 +5,6 @@ export function t(lang: LanguageCode | undefined, en: string, vi: string): strin
   return lang === 'vi' ? vi : en;
 }
 
-export const getGameName = (lang?: LanguageCode): string => t(lang, 'Bring Back the Wind', 'Mang Gió Về');
-
 export function getZoneLabel(zone: ZoneId, lang: LanguageCode = 'en'): string {
   if (lang === 'vi') {
     if (zone === 'beach') return 'Bãi Biển';

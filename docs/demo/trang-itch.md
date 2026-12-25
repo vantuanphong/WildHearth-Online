@@ -1,6 +1,6 @@
 # Trang itch.io cho bản demo
 
-Tên: **Bring Back the Wind**, tiếng Việt là **Mang Gió Về**. Tên cũ WildHearth đã có game khác trên Steam dùng.
+Tên: **Bring Back the Wind**, dùng chung cho mọi ngôn ngữ. Tên cũ WildHearth đã có game khác trên Steam dùng.
 
 Đóng gói: `npm run pack`, rồi tải lên file `release/bring-back-the-wind.zip`.
 
