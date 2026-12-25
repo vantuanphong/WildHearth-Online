@@ -669,6 +669,26 @@ class SoundFX {
     }
   }
 
+  /** Something very heavy goes up. */
+  heave() {
+    this.noiseBurst(0.26, 180, 520, 'bandpass', 0.05, 0.9);
+    this.tone(70, 118, 0.26, 'triangle', 0.045);
+    this.noiseBurst(0.05, 2600, 1500, 'bandpass', 0.02, 4);
+  }
+
+  heavySwing() {
+    this.noiseBurst(0.15, 950, 150, 'bandpass', 0.15, 0.8);
+    this.tone(150, 52, 0.15, 'sawtooth', 0.03);
+  }
+
+  /** And comes down: stone on earth, then what it threw up. */
+  thud(wet = false) {
+    this.tone(88, 30, 0.34, 'sine', 0.24);
+    this.tone(150, 44, 0.12, 'triangle', 0.12);
+    this.noiseBurst(0.12, 520, 90, 'lowpass', 0.2, 0.8);
+    this.noiseBurst(0.3, wet ? 1500 : 1100, wet ? 420 : 260, 'bandpass', 0.05, 0.6);
+  }
+
   elementCast(element: 'wind' | 'earth' | 'nature' | 'spirit' | 'fire', tierRank = 0) {
     const now = performance.now();
     if (now - this.lastCastAt < 75) return;

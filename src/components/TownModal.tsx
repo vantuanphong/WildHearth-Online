@@ -24,6 +24,7 @@ import { JUICE_IDS, PRESS_COST, countJuice, getJuicePrice } from '../game/press'
 import { YARD, YARD_IDS, addYard, countYard } from '../game/yard';
 import { HONEY_PRICE, SHELLS, SHELL_IDS, countShells } from '../game/gather';
 import { WOODS, WOOD_IDS, countWood, hasWood, payWood } from '../game/wood';
+import { WEAPONS as ARMS, WEAPON_IDS, WeaponId, getHeld, holdWeapon, ownsWeapon } from '../game/weapons';
 import { SADDLE } from '../game/riding';
 import { TOWN_NPCS, WorldNpc } from '../game/village';
 import { PixelItemIcon, PixelItemKind, WeaponGlyph } from './CardArt';
@@ -48,6 +49,7 @@ interface TownModalProps {
   onClose: () => void;
   onClaimQuest: (questId: string) => void;
   onUpgradeWeapon: (weapon: WeaponType) => void;
+  onForgeWeapon: (id: WeaponId) => void;
   onCookRecipe: (recipeId: CookingRecipeId) => void;
   onCraftRelic: (relicId: RelicWeaponId) => void;
   onEquipRelic: (weapon: WeaponType, relicId: RelicWeaponId | null) => void;
@@ -89,7 +91,7 @@ const QUEST_ICON: Record<DailyQuestKind, PixelItemKind | 'sword'> = {
 };
 
 export function TownModal({
-  save, initialTab = 'market', host, timeOfDay, onUpdate, onSleep, onClose, onClaimQuest, onUpgradeWeapon, onCookRecipe, onCraftRelic, onEquipRelic,
+  save, initialTab = 'market', host, timeOfDay, onUpdate, onSleep, onClose, onClaimQuest, onUpgradeWeapon, onForgeWeapon, onCookRecipe, onCraftRelic, onEquipRelic,
 }: TownModalProps) {
   const lang = save.language ?? 'en';
   const tr = (en: string, vi: string) => t(lang, en, vi);
@@ -347,14 +349,53 @@ export function TownModal({
                       <button
                         type="button"
                         className="btn"
-                        disabled={save.weapon === w}
+                        disabled={getHeld(save).id === w}
                         onClick={() => {
                           sfx.pickup();
-                          onUpdate({ ...save, weapon: w });
+                          onUpdate({ ...save, ...holdWeapon(save, w) });
                         }}
                       >
-                        {save.weapon === w ? tr('In hand', 'Đang cầm') : tr('Use', 'Dùng')}
+                        {getHeld(save).id === w ? tr('In hand', 'Đang cầm') : tr('Use', 'Dùng')}
                       </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </Section>
+          <Section title={tr('Made to order', 'Đặt Bram rèn')}>
+            <div className="note-row">
+              {WEAPON_IDS.map((id) => {
+                const { forge, name, family } = ARMS[id];
+                if (!forge) return null;
+                const owned = ownsWeapon(save, id);
+                const have = save.ores?.[forge.ore] ?? 0;
+                return (
+                  <div key={id} className="note good sm:max-w-[17rem]">
+                    <span className="good-art"><WeaponGlyph weapon={id} /></span>
+                    <b>{tr(...name)}</b>
+                    <span className="text-soft mb-2 text-[13px]">
+                      {tr(...forge.note)} {tr(`Shares its level with the ${getWeaponLabel(family, 'en').toLowerCase()}.`, `Chung cấp với ${getWeaponLabel(family, 'vi').toLowerCase()}.`)}
+                    </span>
+                    {!owned && <Needs lang={lang} items={[{ id: forge.ore, icon: forge.ore, name: tr(...ORES[forge.ore].name), have, need: forge.qty }]} />}
+                    <div className="mt-auto grid w-full gap-1.5">
+                      {owned ? (
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={getHeld(save).id === id}
+                          onClick={() => {
+                            sfx.pickup();
+                            onUpdate({ ...save, ...holdWeapon(save, id) });
+                          }}
+                        >
+                          {getHeld(save).id === id ? tr('In hand', 'Đang cầm') : tr('Use', 'Dùng')}
+                        </button>
+                      ) : (
+                        <button type="button" className="btn btn-main" disabled={save.gold < forge.gold || have < forge.qty} onClick={() => onForgeWeapon(id)}>
+                          {tr('Order it', 'Đặt rèn')} <Price gold={forge.gold} have={purse} />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

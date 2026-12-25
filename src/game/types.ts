@@ -3,6 +3,8 @@ import type { BossId, MoveId, Variant } from './bestiary';
 import type { TutorialStep } from './tutorial';
 import type { VfxKind } from './vfx';
 
+import type { WeaponId } from './weapons';
+
 export type WeaponType = 'sword' | 'bow' | 'staff';
 
 export type ControlMode = 'auto_combo' | 'manual' | 'rhythm';
@@ -347,6 +349,9 @@ export interface PlayerSave {
   activeMealBuff?: ActiveMealBuff | null;
   bossMaterials?: Record<BossMaterialId, number>;
   unlockedRelics?: RelicWeaponId[];
+  /** Weapons forged so far, and which one of each family is in use. See weapons.ts. */
+  arms?: WeaponId[];
+  held?: Partial<Record<WeaponType, WeaponId>>;
   equippedRelic?: Record<WeaponType, RelicWeaponId | null>;
   language?: LanguageCode;
   /** Points spent on each stat; the free ones follow from the level. */
@@ -377,6 +382,7 @@ export interface LiveHudSnapshot {
   timeOfDay: number;
   dayCount: number;
   weapon: WeaponType;
+  heldWeapon: WeaponId;
   controlMode: ControlMode;
   comboCursor: number;
   comboSlotCount: number;
