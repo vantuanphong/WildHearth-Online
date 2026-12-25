@@ -270,6 +270,8 @@ export interface PlayerSave {
   lessons?: Partial<Record<WaterSkill, number>>;
   story?: StoryState;
   favors?: Record<string, FavorState>;
+  /** The quest being followed, see quests.ts. */
+  tracked?: string;
   trades?: Partial<Record<TradeId, TradeState>>;
   ores?: Record<OreId, number>;
   /** Lent by Otto. */
@@ -407,8 +409,9 @@ export interface LiveHudSnapshot {
   swimming: boolean;
   /** The taught move on its own button: the bell in the air, sitting down on the ground. */
   art: { skill: 'bell' | 'breath'; ready: boolean; sitting: boolean; rest: number } | null;
-  /** What the water teachers are waiting for. */
-  lessons: string[];
+  /** What to do, the quest being followed first. */
+  quests: Array<{ id: string; line: string; followed: boolean }>;
+  lessonCounts: { floats: number; gates: number; tries: number };
   /** Nothing but the view is wanted now. */
   quiet: boolean;
   /** Dark bars above and below, while a boss shows itself. */

@@ -11,6 +11,7 @@ import { SKILL_NAMES, TEACHERS } from '../game/lessons';
 import { FAVOURITE_FOOD } from '../game/pets';
 import { JOBS } from '../game/petWork';
 import { GUIDE_GOAL, GUIDE_GOLD, claimGuide, isGuideReady } from '../game/ropes';
+import { LessonCounts } from '../game/quests';
 import { getThingName } from '../game/things';
 import { ORES } from '../game/trades';
 import { MonsterSpecies, OreId, PetSpecies, PlayerSave, ZoneId } from '../game/types';
@@ -21,14 +22,17 @@ import { Face } from './Counter';
 import { FishBook } from './FishBook';
 import { Panel, Section, useNotice } from './Panel';
 import { PixelPortrait } from './PixelPortrait';
+import { QuestPage } from './QuestPage';
 
-type Page = 'people' | 'beasts' | 'fish' | 'finds';
+type Page = 'quests' | 'people' | 'beasts' | 'fish' | 'finds';
 
 const TAMEABLE = Object.keys(JOBS) as PetSpecies[];
 
 /** The traveller's notebook. It only knows what its owner has come across. */
-export function HandbookModal({ save, onUpdate, onClose }: { save: PlayerSave; onUpdate: (next: PlayerSave) => void; onClose: () => void }) {
-  const [page, setPage] = useState<Page>('people');
+export function HandbookModal({ save, counts, onUpdate, onClaimQuest, onClose }: {
+  save: PlayerSave; counts: LessonCounts; onUpdate: (next: PlayerSave) => void; onClaimQuest: (id: string) => void; onClose: () => void;
+}) {
+  const [page, setPage] = useState<Page>('quests');
   const [notice, flash] = useNotice();
   const lang = save.language ?? 'en';
   const tr = (en: string, vi: string) => t(lang, en, vi);
@@ -71,6 +75,7 @@ export function HandbookModal({ save, onUpdate, onClose }: { save: PlayerSave; o
       title={tr('Notebook', 'Sổ tay')}
       lang={lang}
       tabs={[
+        { id: 'quests', label: tr('To do', 'Việc'), count: save.dailyQuests.filter((q) => !q.claimed && q.progress >= q.target).length },
         { id: 'people', label: tr('People', 'Dân làng') },
         { id: 'beasts', label: tr('Monsters', 'Quái'), count: TAMEABLE.filter((s) => isGuideReady(save, s)).length },
         { id: 'fish', label: tr('Fish', 'Cá') },
@@ -82,6 +87,8 @@ export function HandbookModal({ save, onUpdate, onClose }: { save: PlayerSave; o
       notice={notice}
       onClose={onClose}
     >
+      {page === 'quests' && <QuestPage save={save} counts={counts} onTrack={(id) => onUpdate({ ...save, tracked: id })} onClaim={onClaimQuest} />}
+
       {page === 'people' && (
         <Section title={`${tr('People you know', 'Người quen')} ${met.length}/${TOWN_NPCS.length}`}>
           <ul>

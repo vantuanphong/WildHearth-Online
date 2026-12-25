@@ -9,6 +9,8 @@ interface WorldMapModalProps {
   language: LanguageCode;
   currentZone: ZoneId;
   hero: { x: number; y: number };
+  /** Where the quest being followed leads. */
+  goal: { x: number; y: number } | null;
   /** Camp fires already lit. */
   camps: string[];
   paint: (canvas: HTMLCanvasElement, region: Region) => void;
@@ -44,7 +46,7 @@ const NORTH: typeof MOUNTAIN = [
 ];
 const regionOf = (y: number): Region => REGIONS.find((r) => y >= r.top && y < r.bottom)?.id ?? 'home';
 
-export function WorldMapModal({ language, currentZone, hero, camps, paint, onTravel, onClose }: WorldMapModalProps) {
+export function WorldMapModal({ language, currentZone, hero, goal, camps, paint, onTravel, onClose }: WorldMapModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [region, setRegion] = useState<Region>(regionOf(hero.y));
   const tr = (en: string, vi: string) => t(language, en, vi);
@@ -98,6 +100,9 @@ export function WorldMapModal({ language, currentZone, hero, camps, paint, onTra
           />
           {regionOf(hero.y) === region && (
             <span className="atlas-hero" style={place(hero.x, hero.y)} title={tr('You are here', 'Bạn đang ở đây')} />
+          )}
+          {goal && regionOf(goal.y) === region && (
+            <span className="atlas-goal" style={place(goal.x, goal.y)} title={tr('The quest you follow', 'Việc đang theo')} />
           )}
           {zones.map((z) => (
             <div key={z.id} className="atlas-tag" style={place(z.x, z.y)}>{zoneButton(z)}</div>

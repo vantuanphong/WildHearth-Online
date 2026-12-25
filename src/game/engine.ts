@@ -141,7 +141,7 @@ import { CLIFFS, RUBBLE, getSnowline, isOnCliff, setRubbleCleared } from './moun
 import { drawNorthWater, getNorthItems, getTent } from './northScene';
 import { Drill, DrillKind, isBalance, drawDrill, pressDrill, startDrill, stepDrill } from './drills';
 import {
-  BAIT_BOX, BUOYS, LEARNED, SKILL_NAMES, TEACHERS, WADE, getLessonLines, getLessonStep, getSurfing, getSwimming, getWaterLevel, hasOtherWork, isLessonDue, knows, setStep, KICKS, PUPIL,
+  BAIT_BOX, BUOYS, LEARNED, SKILL_NAMES, TEACHERS, WADE, getLessonStep, getSurfing, getSwimming, getWaterLevel, hasOtherWork, isLessonDue, knows, setStep, KICKS, PUPIL,
 } from './lessons';
 import { LOOKOUT, Vista, drawVistaLife, getLedgeTop, isByLookout, paintLedge, paintVista } from './vista';
 import { drawBaitBox, drawBuoy, drawShower } from './lessonScene';
@@ -149,7 +149,7 @@ import { hash2 } from './noise';
 import { POINTS_PER_LEVEL, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getStatBonus } from './stats';
 import { FENCES_H, FENCES_V, getStructureCasters, getStructures } from './structures';
 import {
-  FEAST, FEAST_LINE, HEARTH, CHAPTERS, advanceStory, getHearthLevel, getReward, getStory, getStoryLine, getStoryPlace, getStoryStep,
+  FEAST, FEAST_LINE, HEARTH, CHAPTERS, advanceStory, getHearthLevel, getReward, getStory, getStoryStep,
 } from './story';
 import { countDaily, createDailyQuests } from './daily';
 import {
@@ -166,7 +166,7 @@ import {
 } from './gather';
 import { getGatherItems, getReachLean, getStoop } from './gatherScene';
 import {
-  ANSWER_LINE, BUILT, CREW, LIGHTING_HOUR, NIGHT, NIGHT_BITE, PLACES, THANKS, TORCH, TOWER, buildOvernight, canLight, getHaul, getTowerLine, getTowerStage, getTowerTalk, isBlow, isTowerDue, isTowerLit,
+  ANSWER_LINE, BUILT, CREW, LIGHTING_HOUR, NIGHT, NIGHT_BITE, PLACES, THANKS, TORCH, TOWER, buildOvernight, canLight, getHaul, getTowerStage, getTowerTalk, isBlow, isTowerDue, isTowerLit,
   isWorkTime, lightTower,
 } from './tower';
 import { drawBeam, drawCrewTool, drawFarLights, getCrewLean, getTowerImage, getTowerItems, getTowerLights } from './towerScene';
@@ -184,7 +184,8 @@ import { CALM_TIME, NEAR, SPARE_RATE, Sit, drawAir, getBreath, getSitPose, getTu
 import { CLEAR, Jump, JUMP_COST, getJumpPose, kickOff, startFall, startJump, stepJump, touchDown, vault } from './jump';
 import { REACH, Roof, getRoofHeight, getRoofs, isOverHouse, isOverTiles, keepOffChimney } from './roofs';
 import { BLOW, Dig, FlyingOre, IMPACT, STAND, drawFlyingOre, drawOreRock, drawPick, getDigPose, moveOre } from './mining';
-import { countFavor, getFavorLine, getFavorTalk, getOpenFavors } from './favors';
+import { countFavor, getFavorTalk } from './favors';
+import { Place, getTracked, listQuests, pickForScreen } from './quests';
 import { SCENERY, drawFlame, drawHearthFire, drawProp, getCrystalImage, getPropImage } from './scenery';
 import { drawCloudShadows, drawWeather } from './weather';
 
@@ -271,6 +272,7 @@ export class WildHearthEngine {
   private pFacing = 0;
   private pBob = 0;
   private pMoveAmp = 0;
+  private goal: Place | null = null;
   /** Runs one way while aiming the other. */
   private backwards = false;
   private stamina = 100;
@@ -2758,9 +2760,9 @@ export class WildHearthEngine {
     return !this.indoors && Math.hypot(this.px - HEARTH.x, (this.py - HEARTH.y) / 0.8) < reach;
   }
 
-  private getStoryGoal(): { x: number; y: number } | null {
-    if (!this.getStoryNow()) return null;
-    const place = getStoryPlace(this.save);
+  /** Where the quest being followed leads. */
+  public getGoal(): { x: number; y: number } | null {
+    const place = this.goal;
     return place && 'who' in place ? this.npcs.find((n) => n.id === place.who) ?? null : place;
   }
 
@@ -8993,6 +8995,11 @@ export class WildHearthEngine {
   }
 
   private pushHud() {
+    const bell = getLessonStep(this.save, 'bell');
+    const counts = { floats: this.floatsPassed.size, gates: this.gatesPassed, tries: bell === 1 ? this.kicks : this.chalked.size };
+    const quests = listQuests(this.save, this.save.language ?? 'en', counts, this.touchLayout);
+    const followed = getTracked(this.save, quests);
+    this.goal = followed?.place ?? null;
     const activePet = this.getActivePet();
     const maxHp = this.getEffectiveMaxHp();
     const unlocked = getUnlockedSlots(this.save.level);
@@ -9122,7 +9129,8 @@ export class WildHearthEngine {
       bars: this.meeting !== null && this.meeting.t < BACK_AT,
       nameCard: this.nameCard && { name: this.tr(...BOSSES[this.nameCard.boss].name), told: this.tr(...EPITHETS[this.nameCard.boss]) },
       caption: this.feast ? this.tr(...this.getNightLines()[Math.min(this.getNightLines().length - 1, Math.floor(this.feast.t / FEAST_LINE))]) : null,
-      lessons: [getStoryLine(this.save, curLang === 'vi'), getTowerLine(this.save, curLang === 'vi'), getStory(this.save).step === 3 && getLessonStep(this.save, 'swim') === 0 ? this.tr('Finn at the lake teaches swimming', 'Ghé Finn ở bờ hồ học bơi') : null, ...getLessonLines(this.save, curLang, this.floatsPassed.size, this.gatesPassed, getLessonStep(this.save, 'bell') === 1 ? this.kicks : this.chalked.size), ...getOpenFavors(this.save).slice(0, 2).map((id) => getFavorLine(this.save, id, curLang === 'vi'))].filter((l): l is string => l !== null),
+      quests: pickForScreen(this.save, quests).map((q) => ({ id: q.id, line: q.line, followed: q === followed })),
+      lessonCounts: counts,
       ride: this.riding ? 'down' : !this.indoors && this.getActivePet() && !whyNotRide(this.save, this.getActivePet()!) ? 'up' : null,
       orbKind: getRopeInHand(this.save),
       heartOrbs: countRopes(this.save, getRopeInHand(this.save)),
@@ -10451,7 +10459,7 @@ export class WildHearthEngine {
       ground: this.minimapGround,
       north: this.py < 420 ? getNorthOverview() : null,
       npcs: this.npcsOutside,
-      goal: this.getStoryGoal(),
+      goal: this.getGoal(),
       px: this.px,
       py: this.py,
       camX: this.camX,

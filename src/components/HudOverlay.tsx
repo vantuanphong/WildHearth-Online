@@ -5,7 +5,7 @@ import { formatHour, getHour } from '../game/clock';
 import { getQuestTitle, getWeatherLabel, getZoneLabel, t } from '../game/i18n';
 import { Action, CARD_KEYS, getCodeLabel } from '../game/keys';
 import { useSettings } from '../game/settings';
-import { TOUCH_LAYOUT_QUERY, getMinimapRect, isTouchLayout } from '../game/layout';
+import { getMinimapRect, isTouchLayout, subscribeLayout } from '../game/layout';
 import { BELL_REST } from '../game/bell';
 import { BAITS } from '../game/fish';
 import { WEAPONS as HELD } from '../game/weapons';
@@ -48,12 +48,6 @@ interface HudOverlayProps {
 }
 
 const WEAPONS: WeaponType[] = ['sword', 'bow', 'staff'];
-
-const subscribeLayout = (cb: () => void) => {
-  const query = window.matchMedia(TOUCH_LAYOUT_QUERY);
-  query.addEventListener('change', cb);
-  return () => query.removeEventListener('change', cb);
-};
 
 const percent = (value: number, max: number) => Math.max(0, Math.min(100, (value / Math.max(1, max)) * 100));
 
@@ -497,9 +491,13 @@ export function HudOverlay({
             </button>
           </div>
         )}
-        {!hud.tutorial && hud.lessons.length + openQuests.length > 0 && (
+        {!hud.tutorial && hud.quests.length + openQuests.length > 0 && (
           <ul className="hud-tasks tabular-nums">
-            {hud.lessons.map((line) => <li key={line} className="text-[#FFE082]">{line}</li>)}
+            {hud.quests.map((q) => (
+              <li key={q.id} className={`text-[#FFE082] ${q.followed ? 'hud-followed' : ''}`}>
+                {touch ? q.line : <button type="button" className="pointer-events-auto text-left hover:text-white" onClick={() => onOpenModal('book')}>{q.line}</button>}
+              </li>
+            ))}
             {openQuests.map((q) => {
               const done = q.progress >= q.target;
               const title = getQuestTitle(q.kind, lang);
@@ -513,7 +511,7 @@ export function HudOverlay({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => (done ? onClaimQuest(q.id) : onOpenModal('quests'))}
+                      onClick={() => (done ? onClaimQuest(q.id) : onOpenModal('book'))}
                       className={`pointer-events-auto text-left hover:text-white ${touch ? 'min-h-11' : ''} ${
                         done ? 'text-[#FFE082] underline underline-offset-2' : ''
                       }`}

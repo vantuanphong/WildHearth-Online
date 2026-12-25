@@ -193,6 +193,7 @@ export function parseSave(raw: string): PlayerSave | null {
       lessons: readLessons(parsed.lessons),
       story: readStory(parsed.story),
       favors: readFavors(parsed.favors),
+      tracked: typeof parsed.tracked === 'string' ? parsed.tracked : undefined,
       trades: readTrades(parsed.trades),
       ores: readOres(parsed.ores),
       axe: parsed.axe === true,

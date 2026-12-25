@@ -16,3 +16,9 @@ export function getMinimapRect(viewWidth: number, touch: boolean) {
   const margin = touch ? 11 : 17;
   return { x: viewWidth - w - margin, y: margin, w, h };
 }
+
+export const subscribeLayout = (cb: () => void) => {
+  const query = window.matchMedia(TOUCH_LAYOUT_QUERY);
+  query.addEventListener('change', cb);
+  return () => query.removeEventListener('change', cb);
+};

@@ -216,38 +216,39 @@ function giveFlightCard(save: PlayerSave): PlayerSave {
 
 export const setStep = (save: PlayerSave, skill: WaterSkill, step: number): PlayerSave => ({ ...save, lessons: { ...save.lessons, [skill]: step } });
 
-/** What to do next, for the list on the left of the screen. */
-export function getLessonLines(save: PlayerSave, lang: LanguageCode, floats: number, gates = 0, tries = 0): string[] {
+/** What to do next with each teacher. */
+export function getLessonLines(save: PlayerSave, lang: LanguageCode, floats: number, gates = 0, tries = 0): Partial<Record<WaterSkill, string>> {
   const vi = lang === 'vi';
-  const out: string[] = [];
+  const out: Partial<Record<WaterSkill, string>> = {};
+  const tell = (skill: WaterSkill, line: string) => { out[skill] = line; };
   const swim = getLessonStep(save, 'swim');
   if (swim === 1) {
     const n = countLakeFish(save);
-    out.push(n >= FISH_ASKED ? (vi ? 'Mang cá về cho Finn' : 'Take the fish to Finn') : vi ? `Câu cá hồ cho Finn ${n}/${FISH_ASKED}` : `Lake fish for Finn ${n}/${FISH_ASKED}`);
-  } else if (swim === 2) out.push(vi ? 'Lội xuống mép hồ, tập nín thở' : 'Wade into the lake and hold your breath');
-  else if (swim === 3) out.push(vi ? `Bơi qua phao một lượt ${floats}/${BUOYS.length}` : `Swim past the floats ${floats}/${BUOYS.length}`);
-  else if (swim === 4) out.push(save.baitBox ? (vi ? 'Mang hộp mồi về cho Finn' : 'Take the bait box to Finn') : vi ? 'Bơi ra đảo giữa sông, tìm hộp mồi' : 'Find the bait box on the river island');
+    tell('swim', n >= FISH_ASKED ? (vi ? 'Mang cá về cho Finn' : 'Take the fish to Finn') : vi ? `Câu cá hồ cho Finn ${n}/${FISH_ASKED}` : `Lake fish for Finn ${n}/${FISH_ASKED}`);
+  } else if (swim === 2) tell('swim', vi ? 'Lội xuống mép hồ, tập nín thở' : 'Wade into the lake and hold your breath');
+  else if (swim === 3) tell('swim', vi ? `Bơi qua phao một lượt ${floats}/${BUOYS.length}` : `Swim past the floats ${floats}/${BUOYS.length}`);
+  else if (swim === 4) tell('swim', save.baitBox ? (vi ? 'Mang hộp mồi về cho Finn' : 'Take the bait box to Finn') : vi ? 'Bơi ra đảo giữa sông, tìm hộp mồi' : 'Find the bait box on the river island');
   const surf = getLessonStep(save, 'surf');
-  if (surf === 1) out.push(vi ? 'Tìm người sống sau Thác Bạc' : 'Find who lives behind Silver Falls');
-  else if (surf === 2) out.push(vi ? 'Đứng vững ở mép thác' : 'Keep your feet at the edge of the falls');
-  else if (surf === 3) out.push(vi ? 'Nhảy qua đá trong vực thác' : 'Jump the stones in the pool');
-  else if (surf === 4) out.push(vi ? 'Chạy trên sông từ vực xuống cầu gỗ' : 'Run the river from the pool to the bridge');
+  if (surf === 1) tell('surf', vi ? 'Tìm người sống sau Thác Bạc' : 'Find who lives behind Silver Falls');
+  else if (surf === 2) tell('surf', vi ? 'Đứng vững ở mép thác' : 'Keep your feet at the edge of the falls');
+  else if (surf === 3) tell('surf', vi ? 'Nhảy qua đá trong vực thác' : 'Jump the stones in the pool');
+  else if (surf === 4) tell('surf', vi ? 'Chạy trên sông từ vực xuống cầu gỗ' : 'Run the river from the pool to the bridge');
   const fly = getLessonStep(save, 'fly');
   if (fly === 1) {
     const [iron, crystal] = [Math.min(BLADE_ORES.iron, save.ores?.iron ?? 0), Math.min(BLADE_ORES.crystal, save.ores?.crystal ?? 0)];
-    out.push(hasBladeOres(save) ? (vi ? 'Mang quặng lên đỉnh núi cho Hạc' : 'Take the ore up to Hạc') : vi ? `Quặng cho Hạc: sắt ${iron}/${BLADE_ORES.iron}, pha lê ${crystal}/${BLADE_ORES.crystal}` : `Ore for Hạc: iron ${iron}/${BLADE_ORES.iron}, crystal ${crystal}/${BLADE_ORES.crystal}`);
-  } else if (fly === 2) out.push(vi ? 'Đứng vững trên kiếm của Hạc' : 'Keep your feet on the sword');
-  else if (fly === 3) out.push(vi ? `Bay qua vòng mây ${gates}/${CLOUD_GATES.length}` : `Fly through the clouds ${gates}/${CLOUD_GATES.length}`);
-  else if (fly === 4) out.push(vi ? 'Về gặp Hạc nhận thẻ' : 'Go back to Hạc');
+    tell('fly', hasBladeOres(save) ? (vi ? 'Mang quặng lên đỉnh núi cho Hạc' : 'Take the ore up to Hạc') : vi ? `Quặng cho Hạc: sắt ${iron}/${BLADE_ORES.iron}, pha lê ${crystal}/${BLADE_ORES.crystal}` : `Ore for Hạc: iron ${iron}/${BLADE_ORES.iron}, crystal ${crystal}/${BLADE_ORES.crystal}`);
+  } else if (fly === 2) tell('fly', vi ? 'Đứng vững trên kiếm của Hạc' : 'Keep your feet on the sword');
+  else if (fly === 3) tell('fly', vi ? `Bay qua vòng mây ${gates}/${CLOUD_GATES.length}` : `Fly through the clouds ${gates}/${CLOUD_GATES.length}`);
+  else if (fly === 4) tell('fly', vi ? 'Về gặp Hạc nhận thẻ' : 'Go back to Hạc');
   const bell = getLessonStep(save, 'bell');
-  if (bell === 1) out.push(vi ? `Nhảy rồi đạp thêm nhịp trên không ${tries}/${KICKS}` : `Jump, then again in the air ${tries}/${KICKS}`);
-  else if (bell === 2) out.push(vi ? `Dậm trúng vòng phấn gần cổng Nora ${tries}/${CHALK.length}` : `Land the bell on the chalk rings ${tries}/${CHALK.length}`);
-  else if (bell === 3) out.push(vi ? 'Dậm vỡ một chỗ đất nứt ngoài rừng' : 'Break cracked ground in the woods');
-  else if (bell === 4) out.push(vi ? 'Về gặp Nora ở cổng' : 'Go back to Nora at the gate');
+  if (bell === 1) tell('bell', vi ? `Nhảy rồi đạp thêm nhịp trên không ${tries}/${KICKS}` : `Jump, then again in the air ${tries}/${KICKS}`);
+  else if (bell === 2) tell('bell', vi ? `Dậm trúng vòng phấn gần cổng Nora ${tries}/${CHALK.length}` : `Land the bell on the chalk rings ${tries}/${CHALK.length}`);
+  else if (bell === 3) tell('bell', vi ? 'Dậm vỡ một chỗ đất nứt ngoài rừng' : 'Break cracked ground in the woods');
+  else if (bell === 4) tell('bell', vi ? 'Về gặp Nora ở cổng' : 'Go back to Nora at the gate');
   const breath = getLessonStep(save, 'breath');
-  if (breath === 1) out.push(vi ? 'Ngồi thở cạnh bà Maple' : 'Sit and breathe beside Maple');
-  else if (breath === 2 || breath === 3) out.push(vi ? 'Ngồi yên ngoài rừng, chờ thú lại gần' : 'Sit still in the woods until an animal comes');
-  else if (breath === 4) out.push(vi ? 'Về kể cho bà Maple' : 'Go and tell Maple');
+  if (breath === 1) tell('breath', vi ? 'Ngồi thở cạnh bà Maple' : 'Sit and breathe beside Maple');
+  else if (breath === 2 || breath === 3) tell('breath', vi ? 'Ngồi yên ngoài rừng, chờ thú lại gần' : 'Sit still in the woods until an animal comes');
+  else if (breath === 4) tell('breath', vi ? 'Về kể cho bà Maple' : 'Go and tell Maple');
   return out;
 }
 

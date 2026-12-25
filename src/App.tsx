@@ -249,6 +249,7 @@ export default function App() {
           language={hud.language}
           currentZone={hud.zone}
           hero={engineRef.current.getHeroPosition()}
+          goal={engineRef.current.getGoal()}
           camps={save.camps ?? []}
           paint={(canvas, region) => engineRef.current?.paintWorldMap(canvas, region)}
           onTravel={(zone) => {
@@ -344,7 +345,7 @@ export default function App() {
         );
       })}
 
-      {activeModal === 'book' && <HandbookModal save={save} onUpdate={handleSaveUpdate} onClose={() => setActiveModal(null)} />}
+      {activeModal === 'book' && hud && <HandbookModal save={save} counts={hud.lessonCounts} onClaimQuest={(id) => engineRef.current?.claimQuest(id)} onUpdate={handleSaveUpdate} onClose={() => setActiveModal(null)} />}
 
       {activeModal === 'tower' && <TowerModal save={save} onUpdate={handleSaveUpdate} onService={() => setActiveModal('home')} onClose={() => setActiveModal(null)} />}
 

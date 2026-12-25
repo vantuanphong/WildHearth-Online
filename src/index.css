@@ -152,6 +152,8 @@ h2, h3, h4 { font-weight: 400; }
   font-weight: 600;
 }
 .hud-tasks li + li { margin-top: 2px; }
+.hud-followed { position: relative; padding-left: 15px; }
+.hud-followed::before { content: ''; position: absolute; top: 5px; left: 1px; width: 7px; height: 7px; background: #FFD166; outline: 1px solid #2A170C; transform: rotate(45deg); }
 .hud-touch .hud-tasks { max-width: 160px; margin-top: 4px; padding: 3px 7px; font-size: 13px; line-height: 1.25; }
 
 /* Which screens the triggers lead to, for whoever holds a controller */
@@ -359,6 +361,9 @@ h2, h3, h4 { font-weight: 400; }
   padding: 8px 0;
   border-top: 1px solid #C9A56B;
 }
+.quest-followed { display: flex; flex: none; align-items: center; gap: 8px; padding-left: 6px; }
+.atlas-list .hud-tag { min-width: 0; padding: 4px 8px; white-space: normal; line-height: 1.1; }
+.quest-followed::before { content: ''; width: 9px; height: 9px; background: #FFD166; outline: 2px solid #2A170C; transform: rotate(45deg); }
 .panel-icon {
   display: flex;
   flex: none;
@@ -498,6 +503,8 @@ h2, h3, h4 { font-weight: 400; }
 .atlas-tag { position: absolute; transform: translate(-50%, -50%); }
 .atlas-list { display: none; grid-template-columns: 1fr 1fr; gap: 8px; }
 .atlas-hero { pointer-events: none; position: absolute; z-index: 1; width: 14px; height: 14px; border: 3px solid #2A170C; background: #FFF6E0; transform: translate(-50%, -50%); }
+/* The same mark as on the small map */
+.atlas-goal { pointer-events: none; position: absolute; z-index: 2; width: 15px; height: 15px; border: 3px solid #2A170C; background: #FFD166; transform: translate(-50%, -50%) rotate(45deg); }
 @media (max-width: 767px), (max-height: 480px) {
   .atlas-tag { display: none; }
   .atlas-list { display: grid; }
