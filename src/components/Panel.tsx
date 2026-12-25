@@ -1,5 +1,5 @@
 import { ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { PixelIcon } from './PixelIcon';
 import { t } from '../game/i18n';
 import { LanguageCode } from '../game/types';
 import { PixelItemIcon } from './CardArt';
@@ -52,9 +52,9 @@ export function Panel<T extends string>({
             type="button"
             onClick={onClose}
             aria-label={t(lang, 'Close', 'Đóng')}
-            className="flex h-11 w-11 shrink-0 items-center justify-center hover:text-white"
+            className="btn btn-danger btn-square panel-close"
           >
-            <X className="h-5 w-5" />
+            <PixelIcon name="close" />
           </button>
         </header>
         {tabs && (
@@ -89,7 +89,7 @@ export function Detail({ open, lang, onClose, children }: { open: boolean; lang:
       {open && <div className="panel-shade" onClick={onClose} />}
       <aside className={`panel-detail ${open ? 'is-open' : ''}`}>
         <button type="button" className="btn btn-square panel-detail-close" onClick={onClose} aria-label={t(lang, 'Back to the list', 'Về danh sách')}>
-          <X className="h-4 w-4" />
+          <PixelIcon name="close" />
         </button>
         {children}
       </aside>

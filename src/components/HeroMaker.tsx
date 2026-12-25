@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Dices } from 'lucide-react';
+import { PixelIcon } from './PixelIcon';
 import { ensureSpritesLoaded, getLoadedTile, LoadedSpriteKey } from '../game/assetLoader';
 import { sfx } from '../game/audio';
 import { DYES, getDressedHero, LOOK_PARTS, PART_NAMES, readLook, rollLook } from '../game/heroLook';
@@ -152,7 +152,7 @@ export function HeroMaker({ lang, look: worn, onDone, onClose }: HeroMakerProps)
           ))}
           <div className="mt-4 flex gap-2">
             <button type="button" className="btn flex items-center gap-2" onClick={() => change(rollLook())}>
-              <Dices className="h-5 w-5" />
+              <PixelIcon name="dice" />
               {tr('Random', 'Ngẫu nhiên')}
             </button>
             <button type="button" className="btn btn-main flex-1" onClick={done} data-testid="hero-done">

@@ -1,5 +1,6 @@
 import { BarCaster } from './groundCover';
 import { getZoneLabel } from './i18n';
+import { SignWay, drawSignpost, getSignWidth } from './signpost';
 import { drawFenceSegmentH, drawFenceSegmentV } from './sprites';
 import { LanguageCode, ZoneId } from './types';
 import { VILLAGE_FENCES_H, VILLAGE_FENCES_V } from './village';
@@ -15,19 +16,19 @@ export const FENCES_V: Array<[x: number, y1: number, y2: number]> = [
   ...VILLAGE_FENCES_V,
 ];
 
-const SIGNS: Array<{ x: number; y: number; arrow: string; zone: ZoneId }> = [
-  { x: -10, y: 318, arrow: '←', zone: 'beach' },
-  { x: 630, y: 312, arrow: '→', zone: 'forest' },
-  { x: 426, y: 524, arrow: '↓', zone: 'farm' },
-  { x: 462, y: 62, arrow: '↑', zone: 'meadow' },
-  { x: 590, y: -1530, arrow: '↑', zone: 'pinewood' },
-  { x: 1180, y: -3570, arrow: '↑', zone: 'falls' },
-  { x: 1286, y: -4650, arrow: '↑', zone: 'foothill' },
-  { x: 696, y: -7690, arrow: '↑', zone: 'peak' },
-  { x: 282, y: 850, arrow: '↓', zone: 'lakeside' },
-  { x: 712, y: 1100, arrow: '→', zone: 'forest' },
-  { x: 1424, y: 312, arrow: '→', zone: 'cavern' },
-  { x: 1348, y: 845, arrow: '↓', zone: 'frost_cavern' },
+const SIGNS: Array<{ x: number; y: number; way: SignWay; zone: ZoneId }> = [
+  { x: -10, y: 318, way: 'left', zone: 'beach' },
+  { x: 630, y: 312, way: 'right', zone: 'forest' },
+  { x: 426, y: 524, way: 'down', zone: 'farm' },
+  { x: 462, y: 62, way: 'up', zone: 'meadow' },
+  { x: 590, y: -1530, way: 'up', zone: 'pinewood' },
+  { x: 1180, y: -3570, way: 'up', zone: 'falls' },
+  { x: 1286, y: -4650, way: 'up', zone: 'foothill' },
+  { x: 696, y: -7690, way: 'up', zone: 'peak' },
+  { x: 282, y: 850, way: 'down', zone: 'lakeside' },
+  { x: 712, y: 1100, way: 'right', zone: 'forest' },
+  { x: 1424, y: 312, way: 'right', zone: 'cavern' },
+  { x: 1348, y: 845, way: 'down', zone: 'frost_cavern' },
 ];
 
 const SNOW = '#EDF4FA';
@@ -45,32 +46,8 @@ export function drawSnowLine(ctx: CanvasRenderingContext2D, x: number, y: number
   ctx.globalAlpha = alpha;
 }
 
-function drawSign(ctx: CanvasRenderingContext2D, x: number, y: number, text: string, snow: number) {
-  ctx.fillStyle = 'rgba(24, 18, 10, 0.25)';
-  ctx.beginPath();
-  ctx.ellipse(x, y + 22, 14, 4.5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#2A1A12';
-  ctx.fillRect(x - 4, y - 2, 8, 25);
-  ctx.fillStyle = '#7D4D28';
-  ctx.fillRect(x - 2, y, 4, 22);
-  ctx.fillStyle = '#2A1A12';
-  ctx.fillRect(x - 48, y - 20, 96, 24);
-  ctx.fillRect(x - 50, y - 18, 100, 20);
-  ctx.fillStyle = '#C99660';
-  ctx.fillRect(x - 48, y - 18, 96, 20);
-  ctx.fillStyle = '#F2DCB5';
-  ctx.fillRect(x - 46, y - 18, 92, 16);
-  ctx.font = '16px "VT323", monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = '#2A170C';
-  ctx.fillText(text, x, y - 5);
-  drawSnowLine(ctx, x - 48, y - 20, 96, snow);
-}
-
 /** Shadows of the fences and signposts. */
-export function getStructureCasters(isVisible: (x: number, y: number) => boolean): BarCaster[] {
+export function getStructureCasters(isVisible: (x: number, y: number) => boolean, language: LanguageCode): BarCaster[] {
   const list: BarCaster[] = [];
   for (const [x1, x2, y] of FENCES_H) {
     if (!isVisible((x1 + x2) / 2, y) && !isVisible(x1, y) && !isVisible(x2, y)) continue;
@@ -82,7 +59,9 @@ export function getStructureCasters(isVisible: (x: number, y: number) => boolean
     for (let y = y1; y <= y2; y += POST_GAP_V) if (isVisible(x, y)) list.push({ x, y: y + 7, bars: [[-4, 8, 0, 22]] });
   }
   for (const sign of SIGNS) {
-    if (isVisible(sign.x, sign.y)) list.push({ x: sign.x, y: sign.y + 22, bars: [[-3, 6, 0, 22], [-48, 96, 18, 42]] });
+    if (!isVisible(sign.x, sign.y)) continue;
+    const w = getSignWidth(getZoneLabel(sign.zone, language), sign.way);
+    list.push({ x: sign.x, y: sign.y + 22, bars: [[-5, 10, 0, 54], [-w / 2, w, 20, 44]] });
   }
   return list;
 }
@@ -137,10 +116,16 @@ export function getStructures(
     }
   }
   for (const sign of SIGNS) {
-    if (!seen(sign.x - 50, sign.x + 50, sign.y, sign.y)) continue;
+    if (!seen(sign.x - 80, sign.x + 80, sign.y, sign.y)) continue;
     list.push({
       y: sign.y + 22,
-      draw: () => drawSign(ctx, sign.x, sign.y, `${sign.arrow} ${getZoneLabel(sign.zone, language)}`, snow),
+      draw: () => {
+        const name = getZoneLabel(sign.zone, language);
+        const w = getSignWidth(name, sign.way);
+        drawSignpost(ctx, sign.x, sign.y, name, sign.way);
+        // Not on the slope of the point
+        drawSnowLine(ctx, sign.x - w / 2 + (sign.way === 'left' ? 14 : 2), sign.y - 23, w - (sign.way === 'left' || sign.way === 'right' ? 16 : 4), snow);
+      },
     });
   }
   return list;

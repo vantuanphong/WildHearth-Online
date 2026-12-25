@@ -616,6 +616,7 @@ h2, h3, h4 { font-weight: 400; }
 .btn-main { border-image-source: url('./assets/ui/btnMain.png'); }
 .btn-danger { border-image-source: url('./assets/ui/btnDanger.png'); color: #FFF6E0; }
 .btn-square { width: 40px; padding: 0 0 5px; }
+.panel-close { flex: none; margin: 4px 0; }
 .btn-choice[aria-pressed='true'] { border-image-source: url('./assets/ui/btnDark.png'); color: #FFF1D0; }
 .hud-slot-aim { border-image-source: url('./assets/ui/slotNext.png'); }
 

@@ -1,5 +1,5 @@
 import { DragEvent, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Lock, LockOpen } from 'lucide-react';
+import { PixelIcon } from './PixelIcon';
 import { sfx } from '../game/audio';
 import { localize } from '../game/content';
 import {
@@ -230,7 +230,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
             aria-label={locked ? opens : `${tr('Empty slot', 'Ô trống')} ${i + 1}`}
             className={`hud-slot hud-slot-empty ${slot === i ? 'hud-slot-aim' : ''}`}
           >
-            {locked ? <Lock className="h-4 w-4 text-[#E8CF9E]" /> : <span className="hud-key">{i + 1}</span>}
+            {locked ? <PixelIcon name="lock" className="text-[#E8CF9E]" /> : <span className="hud-key">{i + 1}</span>}
           </button>
         )}
         <span className={c && !locked ? '' : 'text-soft'}>
@@ -293,7 +293,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
             aria-label={c.locked ? tr('Unlock card', 'Mở khóa thẻ') : tr('Lock card', 'Khóa thẻ')}
             onClick={() => replaceCard({ ...c, locked: !c.locked })}
           >
-            {c.locked ? <Lock className="h-4 w-4" /> : <LockOpen className="h-4 w-4" />}
+            <PixelIcon name={c.locked ? 'lock' : 'unlock'} />
           </button>}
         </div>
 
@@ -313,7 +313,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
           {inSlot >= 0 ? (
             <>
               <button type="button" className="btn btn-square" disabled={inSlot === 0} onClick={() => move(inSlot, -1)} aria-label={tr('Move earlier', 'Dời lên trước')}>
-                <ArrowLeft className="h-4 w-4" />
+                <PixelIcon name="left" />
               </button>
               <button type="button" className="btn flex-1" onClick={() => {
                 writePreset((slots) => (slots[inSlot] = null));
@@ -322,7 +322,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
                 {tr(`Take out of slot ${inSlot + 1}`, `Gỡ khỏi ô ${inSlot + 1}`)}
               </button>
               <button type="button" className="btn btn-square" disabled={inSlot >= unlocked - 1} onClick={() => move(inSlot, 1)} aria-label={tr('Move later', 'Dời ra sau')}>
-                <ArrowRight className="h-4 w-4" />
+                <PixelIcon name="right" />
               </button>
             </>
           ) : (
@@ -378,7 +378,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
                         aria-label={`${a.locked ? tr('Release', 'Bỏ giữ') : tr('Keep', 'Giữ')} ${loc(AFFIX_META[a.type].label)}`}
                         className="flex h-8 w-6 items-center justify-center disabled:opacity-30"
                       >
-                        {a.locked ? <Lock className="h-3.5 w-3.5" /> : <LockOpen className="h-3.5 w-3.5 opacity-60" />}
+                        <PixelIcon name={a.locked ? 'lock' : 'unlock'} className={a.locked ? '' : 'opacity-60'} />
                       </button>
                     )}
                     {loc(AFFIX_META[a.type].label)} +{a.value}

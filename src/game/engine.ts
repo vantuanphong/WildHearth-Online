@@ -166,6 +166,7 @@ import {
 } from './tower';
 import { drawBeam, drawCrewTool, drawFarLights, getCrewLean, getTowerImage, getTowerItems, getTowerLights } from './towerScene';
 import { BLOW_CARDS, BLOW_END, BladePose, Blow, DROP, FREE, FLAT, HOLD, ON_BACK, READY, SHOULDER, TOUCH, TRAILING, WALL, getBladeLine, getBlowPose, getBlowWalk, getFling, isCommitted } from './heavy';
+import { getNoticeBoard, getWildPlot } from './signpost';
 import { WEAPONS, WeaponId, getChosen, getHeld, holdWeapon, ownsWeapon } from './weapons';
 import { GROW_DAYS, TreeStage, WOODS, WOOD_TREES, WoodTree, countSeeds, fell, getTreeStage, plantTree, readWoods, tidyTrees } from './wood';
 import { BITE, CHOP, CHOP_STAND, Chop, PUNCH, DOWN_AT, FALL_TIME, Falling, FlyingWood, drawAxe, drawFalling, drawFlyingWood, drawNotch, drawYoung, getChopPose, moveWood } from './woodScene';
@@ -2272,6 +2273,10 @@ export class WildHearthEngine {
     }
     if (bestPlotIdx >= 0) {
       this.interactFarmPlot(bestPlotIdx);
+      return;
+    }
+    if (this.isByWildPlot()) {
+      this.showToast(this.tr('Make your house bigger and this bed can be dug', 'Nâng cấp nhà thì mới có thêm luống này'), 'info');
       return;
     }
     if (Math.hypot(204 - this.px, 314 - this.py) < 72) {
@@ -8909,6 +8914,7 @@ export class WildHearthEngine {
         }
       }
     }
+    if (!hint && !this.indoors && this.isByWildPlot()) hint = this.tr('Untouched soil', 'Đất chưa khai hoang');
     if (!hint && !this.indoors && this.isNearPondBridge()) {
       hint =
         this.fishingState === 'bite'
@@ -9887,73 +9893,42 @@ export class WildHearthEngine {
     };
 
     const drawNoticeboard = (nx: number, ny: number) => {
-      // Grounded shadow under both wooden posts
       ctx.fillStyle = 'rgba(24, 16, 10, 0.28)';
       ctx.beginPath();
-      ctx.roundRect(nx - 24, ny - 2, 48, 9, 4.5);
+      ctx.ellipse(nx, ny + 3, 31, 6, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = 'rgba(16, 10, 6, 0.38)';
-      ctx.beginPath();
-      ctx.ellipse(nx - 14, ny + 2, 6, 2.8, 0, 0, Math.PI * 2);
-      ctx.ellipse(nx + 14, ny + 2, 6, 2.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Support posts
-      ctx.fillStyle = '#2A180D';
-      ctx.fillRect(nx - 17, ny - 26, 7, 29);
-      ctx.fillRect(nx + 10, ny - 26, 7, 29);
-      ctx.fillStyle = '#7C4B26';
-      ctx.fillRect(nx - 15.5, ny - 25, 4, 27);
-      ctx.fillRect(nx + 11.5, ny - 25, 4, 27);
-      // Wooden board backing & sloped shingle roof
-      ctx.fillStyle = '#2A180D';
-      ctx.beginPath();
-      ctx.roundRect(nx - 24, ny - 54, 48, 32, 4);
-      ctx.fill();
-      ctx.fillStyle = '#9E6838';
-      ctx.beginPath();
-      ctx.roundRect(nx - 22, ny - 52, 44, 28, 3);
-      ctx.fill();
-      ctx.fillStyle = '#6E4220';
-      ctx.fillRect(nx - 20, ny - 49, 40, 22);
-      // Terracotta cap roof
-      ctx.fillStyle = '#2A180D';
-      ctx.beginPath();
-      ctx.roundRect(nx - 27, ny - 60, 54, 9, 3);
-      ctx.fill();
-      ctx.fillStyle = '#B85437';
-      ctx.beginPath();
-      ctx.roundRect(nx - 25, ny - 58, 50, 5, 2);
-      ctx.fill();
-      // Pinned parchment notices
-      ctx.fillStyle = '#FFF2D2';
-      ctx.fillRect(nx - 17, ny - 46, 12, 14);
-      ctx.fillRect(nx - 2, ny - 45, 11, 12);
-      ctx.fillRect(nx + 11, ny - 47, 8, 13);
-      ctx.fillStyle = '#8C5B32';
-      ctx.fillRect(nx - 15, ny - 42, 8, 1.5);
-      ctx.fillRect(nx - 15, ny - 38, 6, 1.5);
-      ctx.fillRect(nx, ny - 41, 7, 1.5);
-      // Pins
-      ctx.fillStyle = '#C93A2B';
-      ctx.fillRect(nx - 12, ny - 46, 2.5, 2.5);
-      ctx.fillRect(nx + 3, ny - 45, 2.5, 2.5);
-      ctx.fillRect(nx + 14, ny - 47, 2.5, 2.5);
+      ctx.drawImage(getNoticeBoard(), nx - 37, ny - 71);
+      if (this.snowCover > 0.03) {
+        // Lying in steps down both sides of the roof
+        ctx.globalAlpha = this.snowCover;
+        for (const [tone, deep] of [['#AFC3DA', 7], ['#EDF4FA', 5]] as const) {
+          ctx.fillStyle = tone;
+          for (let i = 1; i < 9; i += 1) {
+            const out = 3 + i * 3;
+            const h = deep + (i % 3 === 1 ? 2 : 0);
+            ctx.fillRect(nx - out, ny - 69 + i * 2, 3, h);
+            ctx.fillRect(nx + out - 3, ny - 69 + i * 2, 3, h);
+          }
+          ctx.fillRect(nx - 3, ny - 69, 6, deep + 2);
+        }
+        ctx.globalAlpha = 1;
+      }
       // Pulsing golden/wax-seal indicator when quests are ready to claim
       const readyQ = this.save.dailyQuests.filter((q) => q.progress >= q.target && !q.claimed).length;
       if (readyQ > 0) {
         const bob = Math.sin(this.elapsed * 5) * 2;
         ctx.fillStyle = '#3B120C';
         ctx.beginPath();
-        ctx.arc(nx, ny - 68 + bob, 9, 0, Math.PI * 2);
+        ctx.arc(nx, ny - 82 + bob, 9, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#D94330';
         ctx.beginPath();
-        ctx.arc(nx, ny - 68 + bob, 7.5, 0, Math.PI * 2);
+        ctx.arc(nx, ny - 82 + bob, 7.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#FFF5DE';
         ctx.font = '14px "VT323", monospace';
         ctx.textAlign = 'center';
-        ctx.fillText('!', nx, ny - 64 + bob);
+        ctx.fillText('!', nx, ny - 78 + bob);
       }
     };
 
@@ -10603,7 +10578,7 @@ export class WildHearthEngine {
   }
 
   private getShadowCasters(isVisible: (x: number, y: number) => boolean): Array<Caster | BarCaster> {
-    const casters: Array<Caster | BarCaster> = getStructureCasters(isVisible);
+    const casters: Array<Caster | BarCaster> = getStructureCasters(isVisible, this.save.language ?? 'en');
     const add = (sprite: HTMLCanvasElement | null, x: number, y: number, size: { w?: number; h?: number }, shade?: number, leafy?: boolean) => {
       if (!sprite || !isVisible(x, y)) return;
       const ratio = sprite.width / sprite.height;
@@ -10960,6 +10935,15 @@ export class WildHearthEngine {
     ctx.restore();
   }
 
+  /** Standing at a bed that comes with a bigger house. */
+  private isByWildPlot(): boolean {
+    for (let i = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6; i < 12; i += 1) {
+      const pos = getFarmPlotPosition(i);
+      if (Math.hypot(pos.x - this.px, pos.y - this.py) < 40) return true;
+    }
+    return false;
+  }
+
   private drawFarmPlots(ctx: CanvasRenderingContext2D) {
     const unlockedPlots = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
     const soilImg = getLoadedTile('soilTile');
@@ -10969,25 +10953,16 @@ export class WildHearthEngine {
       const locked = i >= unlockedPlots;
       const plot = this.save.plots[i];
 
+      if (locked) {
+        ctx.drawImage(getWildPlot(i), pos.x - 26, pos.y - 30);
+        continue;
+      }
+
       // Rounded wooden garden bed border
       ctx.fillStyle = '#2A1A12';
       ctx.beginPath();
       ctx.roundRect(pos.x - 25, pos.y - 25, 50, 50, 6);
       ctx.fill();
-
-      if (locked) {
-        ctx.fillStyle = '#577B4A';
-        ctx.beginPath();
-        ctx.roundRect(pos.x - 23, pos.y - 23, 46, 46, 4);
-        ctx.fill();
-        ctx.fillStyle = '#6D965B';
-        ctx.fillRect(pos.x - 20, pos.y - 20, 40, 6);
-        ctx.font = '13px "VT323", monospace';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = 'rgba(255,248,225,0.75)';
-        ctx.fillText(this.tr('Locked', 'Chưa mở'), pos.x, pos.y + 3);
-        continue;
-      }
 
       ctx.save();
       ctx.beginPath();
