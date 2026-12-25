@@ -12,6 +12,7 @@ import { PetsModal } from './components/PetsModal';
 import { PressModal } from './components/PressModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TOWN_TAB, TownModal } from './components/TownModal';
+import { TowerModal } from './components/TowerModal';
 import { TvModal } from './components/TvModal';
 import { WorldMapModal } from './components/WorldMapModal';
 import { useGamepad } from './components/useGamepad';
@@ -34,7 +35,7 @@ import {
 } from './game/storage';
 import { HeroLook, LanguageCode, LiveHudSnapshot, PlayerSave } from './game/types';
 
-type ActiveModal = null | 'bag' | 'deck' | 'pets' | 'shop' | 'forge' | 'kitchen' | 'home' | 'profile' | 'settings' | 'quests' | 'map' | 'tv' | 'gift' | 'lesson' | 'story' | 'favor' | 'press';
+type ActiveModal = null | 'bag' | 'deck' | 'pets' | 'shop' | 'forge' | 'kitchen' | 'home' | 'profile' | 'settings' | 'quests' | 'map' | 'tv' | 'gift' | 'lesson' | 'story' | 'favor' | 'press' | 'tower';
 
 export default function App() {
   const [screen, setScreen] = useState<'title' | 'making' | 'playing'>('title');
@@ -310,6 +311,8 @@ export default function App() {
           onClose={() => setActiveModal(null)}
         />
       )}
+
+      {activeModal === 'tower' && <TowerModal save={save} onUpdate={handleSaveUpdate} onService={() => setActiveModal('home')} onClose={() => setActiveModal(null)} />}
 
       {activeModal === 'tv' && <TvModal save={save} timeOfDay={hud?.timeOfDay ?? save.timeOfDay} onClose={() => setActiveModal(null)} />}
 

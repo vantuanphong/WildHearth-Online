@@ -1,5 +1,6 @@
 import { getLoadedSprite } from './assetLoader';
 import { BUSHES, TREES } from './constants';
+import { isOnSite } from './tower';
 import { getFarmPlotPosition } from './data';
 import { BarCaster } from './groundCover';
 import { SCENERY } from './scenery';
@@ -44,6 +45,7 @@ const WIDE: Record<YardId, number> = { fence: 14, bench: 30, lamp: 12 };
 export function isTaken(save: PlayerSave, piece: YardPiece): boolean {
   const near = (x: number, y: number, w: number, h: number) => Math.abs(x - piece.x) < w && Math.abs(y - piece.y) < h;
   if ((save.yard ?? []).some((p) => near(p.x, p.y, WIDE[p.id] + WIDE[piece.id], 20))) return true;
+  if (isOnSite(piece.x, piece.y)) return true;
   if (TREES.some((t) => near(t.x, t.y, 20 + WIDE[piece.id], 26))) return true;
   if (BUSHES.some(([x, y]) => near(x, y, 14 + WIDE[piece.id], 22)) || SCENERY.some((s) => near(s.x, s.y, 14 + WIDE[piece.id], 20))) return true;
   for (let i = 0; i < 12; i += 1) {

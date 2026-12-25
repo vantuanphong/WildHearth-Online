@@ -155,6 +155,11 @@ import {
   CAIRN, CAIRN_DUST, GATHER_STEPS, Gather, GatherTarget, HIVES, HONEY_HEALS, SHELLS, WILD_CHESTS, WILD_SOLIDS, WildChest, getGatherNear, getHoneyWait, takeHoney, takeShell,
 } from './gather';
 import { getGatherItems, getReachLean, getStoop } from './gatherScene';
+import {
+  ANSWER_LINE, BUILT, CREW, LIGHTING_HOUR, NIGHT, NIGHT_BITE, PLACES, THANKS, TORCH, TOWER, buildOvernight, canLight, getHaul, getTowerLine, getTowerStage, getTowerTalk, isBlow, isTowerDue, isTowerLit,
+  isWorkTime, lightTower,
+} from './tower';
+import { drawBeam, drawCrewTool, drawFarLights, getCrewLean, getTowerImage, getTowerItems, getTowerLights } from './towerScene';
 import { GROW_DAYS, TreeStage, WOODS, WOOD_TREES, WoodTree, countSeeds, fell, getTreeStage, plantTree, readWoods, tidyTrees } from './wood';
 import { BITE, CHOP, CHOP_STAND, Chop, PUNCH, DOWN_AT, FALL_TIME, Falling, FlyingWood, drawAxe, drawFalling, drawFlyingWood, drawNotch, drawYoung, getChopPose, moveWood } from './woodScene';
 import { FEATHER_REACH, Flyover, LANDINGS, drawFeather, drawFlyover, hasLanded, isFlyoverDue, startFlyover } from './flyover';
@@ -184,6 +189,9 @@ interface Villager extends WorldNpc {
   rest: number;
   walking: boolean;
   facingLeft: boolean;
+  /** Helping at the tower: how many corners of the way there are behind them. */
+  job: number;
+  atWork: boolean;
 }
 
 const NPC_REACH = 76;
@@ -358,7 +366,7 @@ export class WildHearthEngine {
   private petActedAt = -9;
   /** Damage the pet's shield still takes for the hero. */
   private petShield = 0;
-  private npcs: Villager[] = TOWN_NPCS.map((npc, i) => ({ ...npc, post: { x: npc.x, y: npc.y }, asleep: Boolean(npc.recluse), wayHome: 0, stop: 0, rest: 1 + (i % 4), walking: false, facingLeft: false }));
+  private npcs: Villager[] = TOWN_NPCS.map((npc, i) => ({ ...npc, post: { x: npc.x, y: npc.y }, asleep: Boolean(npc.recluse), wayHome: 0, stop: 0, rest: 1 + (i % 4), walking: false, facingLeft: false, job: 0, atWork: false }));
   private npcSpeech: Record<string, { text: string; timer: number }> = {};
   private npcSpeechCooldown = 2.6;
   private lastBobSign = 0;
@@ -1994,7 +2002,7 @@ export class WildHearthEngine {
     this.castSpot = { ...spot, fromX: this.px, fromY: this.py };
     this.fishingState = 'waiting';
     const bait = getBaitOn(this.save);
-    this.fishingTimer = getWait(this.save, place, bait) * (hasKnack(this.save, 'fish', 'five', 0) ? 0.6 : 1);
+    this.fishingTimer = getWait(this.save, place, bait) * (hasKnack(this.save, 'fish', 'five', 0) ? 0.6 : 1) * (place === 'sea' && this.getFlame() > 0 ? NIGHT_BITE : 1);
     this.baitUsed = bait;
     if (bait) {
       const left = { worm: 0, shiny: 0, ...this.save.bait };
@@ -2159,6 +2167,10 @@ export class WildHearthEngine {
       this.castLine();
       return;
     }
+    if (this.isTowerInHand()) {
+      this.useTower();
+      return;
+    }
     if (this.isPressInHand()) {
       this.usePress();
       return;
@@ -2321,6 +2333,25 @@ export class WildHearthEngine {
   }
 
   /** Beside the press, and nobody and nothing ripe is closer. */
+  /** At the foot of the tower, and nobody nearer to talk to. */
+  private isTowerInHand(): boolean {
+    const stage = getTowerStage(this.save);
+    const away = Math.hypot(TOWER.x - this.px, TOWER.y + 14 - this.py);
+    if (this.indoors || stage < 1 || isTowerLit(this.save) || away > 66) return false;
+    return !this.npcsOutside.some((n) => Math.hypot(n.x - this.px, n.y - this.py) < away * 0.7);
+  }
+
+  private getTowerHint(): string {
+    if (canLight(this.save)) return this.tr('Light the lantern', 'Thắp đèn');
+    return BUILT[getTowerStage(this.save) + 1] ? this.tr('Lantern Tower', 'Tháp Đèn') : this.tr(`Wait for dusk, ${LIGHTING_HOUR}:00`, `Đợi trời tối, ${LIGHTING_HOUR}:00`);
+  }
+
+  private useTower() {
+    if (canLight(this.save)) this.beginNight();
+    else if (BUILT[getTowerStage(this.save) + 1]) this.callbacks.onOpenModal('tower', 'otto');
+    else this.showToast(this.tr('The whole village comes at dusk. Wait until then.', 'Trời tối cả làng mới ra. Đợi chút nha.'), 'info');
+  }
+
   private isPressInHand(): boolean {
     if (!this.save.press || this.indoors || !this.isBy(PRESS)) return false;
     const d = Math.hypot(PRESS.x - this.px, PRESS.y - this.py);
@@ -2617,7 +2648,9 @@ export class WildHearthEngine {
   }
 
   private say(npc: Villager) {
-    const [en, vi] = npc.lines[Math.floor(Math.random() * npc.lines.length)];
+    const news = getTowerTalk(this.save, npc.id);
+    const lines = news.length && Math.random() < 0.5 ? news : npc.lines;
+    const [en, vi] = lines[Math.floor(Math.random() * lines.length)];
     this.npcSpeech[npc.id] = { text: this.tr(en, vi), timer: 3.8 };
   }
 
@@ -2683,7 +2716,65 @@ export class WildHearthEngine {
   }
 
   /** The night the fire is woken: everybody stands round it until the last line is told. */
-  private feast: { t: number; before: Array<Pick<Villager, 'id' | 'x' | 'y' | 'asleep' | 'wayHome' | 'walking'>> } | null = null;
+  private feast: { t: number; /** The other night: the tower is lit. */ tower?: true; before: Array<Pick<Villager, 'id' | 'x' | 'y' | 'asleep' | 'wayHome' | 'walking'>> } | null = null;
+
+  private getNightLines() {
+    return this.feast?.tower ? NIGHT : FEAST;
+  }
+
+  /** The night the tower is lit. Everybody comes down to the sea. */
+  private beginNight() {
+    const before = this.npcs.map(({ id, x, y, asleep, wayHome, walking, atWork }) => ({ id, x, y, asleep, wayHome, walking, atWork }));
+    this.stopWork();
+    this.dismount();
+    this.save = lightTower(this.save);
+    this.feast = { t: 0, tower: true, before };
+    this.save.timeOfDay = Math.max(this.save.timeOfDay, 0.86);
+    this.nightMiniBossSpawnedNight = this.save.dayCount;
+    this.doorFade = 1;
+    this.toast = null;
+    this.news = [];
+    this.npcSpeech = {};
+    for (const npc of this.npcs) {
+      const place = PLACES[npc.id];
+      npc.atWork = false;
+      npc.walking = false;
+      npc.asleep = !place;
+      if (!place) continue;
+      [npc.x, npc.y] = place;
+      npc.facingLeft = npc.x > TOWER.x;
+    }
+    [this.px, this.py] = [TORCH.x, TORCH.y];
+    this.pFacing = 0;
+    this.petX = this.px - 34;
+    this.petY = this.py + 22;
+    this.pMoveAmp = 0;
+    this.snapCamera();
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
+  /** The lantern this very moment, 0 to 1. */
+  private getFlame(): number {
+    if (!isTowerLit(this.save)) return 0;
+    if (this.feast?.tower) return Math.max(0, Math.min(1, (this.feast.t - FEAST_LINE) * 1.4));
+    const { timeOfDay } = this.save;
+    return timeOfDay > 0.72 || timeOfDay < 0.06 ? 1 : 0;
+  }
+
+  /** Seconds since the first light out at sea showed. */
+  private getAnswered(): number {
+    return this.feast?.tower ? this.feast.t - ANSWER_LINE * FEAST_LINE : 99;
+  }
+
+  /** The eye follows the lamp out over the sea, and comes back at the end. */
+  private lookOut(dt: number) {
+    const { t } = this.feast!;
+    const viewW = this.canvas.width / this.camZoom;
+    const out = t > (ANSWER_LINE - 0.4) * FEAST_LINE && t < (NIGHT.length - 0.5) * FEAST_LINE;
+    const want = Math.max(WORLD_MIN_X, (out ? -330 : this.px) - viewW / 2);
+    this.camX += (want - this.camX) * Math.min(1, dt * 1.3);
+  }
 
   private beginFeast() {
     this.dismount();
@@ -2719,28 +2810,42 @@ export class WildHearthEngine {
     const line = Math.floor(feast.t / FEAST_LINE);
     feast.t += dt;
     this.doorFade = Math.max(0, this.doorFade - dt * 0.9);
+    if (feast.tower) this.lookOut(dt);
     if (Math.floor(feast.t / FEAST_LINE) === line) return;
-    if (line === 0) {
+    if (feast.tower) {
+      if (line === 0) {
+        sfx.lampLit();
+        this.triggerShake(2, 0.3);
+      } else if (line + 1 === ANSWER_LINE) sfx.synergy();
+    } else if (line === 0) {
       sfx.levelUp();
       this.triggerShake(6, 0.5);
       this.pushLight(HEARTH.x, HEARTH.y - 40, 620, '#FFB059', 1, 2.4);
     }
-    if (line + 1 >= FEAST.length) this.endFeast();
+    if (line + 1 >= this.getNightLines().length) this.endFeast();
     this.pushHud();
   }
 
   private endFeast() {
     for (const was of this.feast!.before) Object.assign(this.npcs.find((n) => n.id === was.id)!, was);
+    const { tower } = this.feast!;
     this.feast = null;
     this.settleNpcs();
     this.doorFade = 1;
+    if (tower) {
+      this.snapCamera();
+      this.showToast(this.tr(`From everybody: ${THANKS.gold} gold, ${THANKS.dust} dust and an epic card`, `Cả làng góp tặng bạn ${THANKS.gold} vàng, ${THANKS.dust} bụi và 1 thẻ sử thi`), 'gold');
+      this.tell(this.tr('The tower burns every night now. Fish come to the light, and the tide brings more shells.', 'Từ giờ đêm nào tháp cũng sáng. Cá bu lại gần cầu tàu, sáng ra vỏ sò dạt vào nhiều hơn.'));
+      this.callbacks.onSaveChange({ ...this.save });
+      return;
+    }
     const { gold, dust } = getReward(3);
     this.showToast(this.tr(`Keeper of the Hearth. ${gold} gold, ${dust} dust and a legendary card`, `Bạn là Người Giữ Lửa. Nhận ${gold} vàng, ${dust} bụi và 1 thẻ huyền thoại`), 'gold');
     this.callbacks.onSaveChange({ ...this.save });
   }
 
   private getFlare(): number {
-    if (!this.feast) return 0;
+    if (!this.feast || this.feast.tower) return 0;
     const t = this.feast.t - FEAST_LINE;
     return t < 0 ? 0 : Math.min(1, t * 1.6) * (0.45 + 0.55 * Math.exp(-Math.max(0, t - 2.5) * 0.35));
   }
@@ -2759,6 +2864,10 @@ export class WildHearthEngine {
     }
     if (getFavorTalk(this.save, npc.id)) {
       this.callbacks.onOpenModal('favor', npc.id);
+      return;
+    }
+    if (isTowerDue(this.save, npc.id)) {
+      this.callbacks.onOpenModal('tower', npc.id);
       return;
     }
     if (npc.service) {
@@ -2783,10 +2892,67 @@ export class WildHearthEngine {
     return door ? [[npc.post.x, npc.post.y], ...(npc.homeVia ?? []), [door.x, door.y + 6]] : null;
   }
 
+  /** To the tower in the morning and back at midday. Says whether that is what they are doing. */
+  private help(npc: Villager, dt: number): boolean {
+    const crew = CREW[npc.id];
+    if (!crew) return false;
+    const on = isWorkTime(this.save);
+    if (!on && !npc.job && !npc.atWork) return false;
+    if (npc.asleep || npc.wayHome > 0) return false;
+    if (npc.atWork && on) {
+      if (crew.does === 'carry') {
+        const h = getHaul(this.elapsed);
+        Object.assign(npc, { x: h.x, y: h.y, walking: h.walking, facingLeft: h.left });
+      } else if (isBlow(npc.id, this.elapsed - dt, this.elapsed)) {
+        const near = 1 - Math.hypot(npc.x - this.px, npc.y - this.py) / 330;
+        if (near > 0) {
+          sfx.hammer(near);
+          for (let i = 0; i < 3; i += 1) this.spawnParticle(npc.x + (crew.left ? -20 : 20), npc.y - 2, (Math.random() - 0.5) * 60, -30 - Math.random() * 40, i ? '#D9B27A' : '#A8713E', 3, 0.4, 'square', { gravity: 260 });
+        }
+      }
+      return true;
+    }
+    npc.atWork = false;
+    const { way } = crew;
+    // Those who stroll about set out from wherever they are, straight to the first corner on the lane
+    const next = on ? npc.job : npc.job - 1;
+    if (on ? next >= way.length : next < 0) {
+      npc.job = on ? way.length : 0;
+      npc.atWork = on;
+      npc.walking = false;
+      npc.rest = 0;
+      npc.stop = 0;
+      if (on) npc.facingLeft = Boolean(crew.left);
+      return on;
+    }
+    const [tx, ty] = way[next];
+    const [dx, dy] = [tx - npc.x, ty - npc.y];
+    const left = Math.hypot(dx, dy);
+    const step = 58 * dt;
+    npc.walking = true;
+    if (Math.abs(dx) > 2) npc.facingLeft = dx < 0;
+    if (left > step) {
+      npc.x += (dx / left) * step;
+      npc.y += (dy / left) * step;
+    } else {
+      [npc.x, npc.y] = [tx, ty];
+      npc.job = on ? next + 1 : next;
+    }
+    return true;
+  }
+
   /** Puts everybody where they belong at this hour, for when nobody was watching. */
   private settleNpcs() {
     const bedtime = this.isBedtime();
+    const work = isWorkTime(this.save);
     for (const npc of this.npcs) {
+      const crew = CREW[npc.id];
+      if (crew && !work && npc.job) Object.assign(npc, { job: 0, atWork: false, walking: false, x: npc.post.x, y: npc.post.y, stop: 0, asleep: false, wayHome: 0 });
+      if (crew && work && !npc.atWork) {
+        const [x, y] = crew.way[crew.way.length - 1];
+        Object.assign(npc, { job: crew.way.length, atWork: true, walking: false, x, y, asleep: false, wayHome: 0, facingLeft: Boolean(crew.left) });
+      }
+      if (npc.atWork) continue;
       const way = this.getWayHome(npc);
       if (npc.recluse || !way || (npc.asleep === bedtime && (bedtime || npc.wayHome === 0))) continue;
       npc.asleep = bedtime;
@@ -2832,7 +2998,7 @@ export class WildHearthEngine {
 
   private updateNpcs(dt: number) {
     for (const npc of this.npcs) {
-      if (this.commute(npc, dt) || !npc.route) continue;
+      if (this.help(npc, dt) || this.commute(npc, dt) || !npc.route) continue;
       const nearHero = Math.hypot(npc.x - this.px, npc.y - this.py) < 58;
       npc.walking = false;
       if (nearHero) continue;
@@ -3939,6 +4105,7 @@ export class WildHearthEngine {
     this.save.dailyQuests = createDailyQuests(this.save.dayCount);
     this.rockHp.clear();
     // The soil is dry again every morning, unless it rains
+    const built = buildOvernight(this.save);
     for (const plot of this.save.plots) plot.watered = plot.cropId !== null && (this.save.weather === 'rain' || hasKnack(this.save, 'farm', 'ten', 0));
 
     // Everyone wakes up rested
@@ -3968,6 +4135,7 @@ export class WildHearthEngine {
         'info'
       );
     }
+    if (built) this.tell(this.tr(...BUILT[getTowerStage(this.save)]), 'gold');
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -6835,6 +7003,8 @@ export class WildHearthEngine {
     pushCircle(372, 366, 36);
     pushCircle(558, 752, 24);
     pushCircle(HEARTH.x, HEARTH.y + 2, 40);
+    pushCircle(TOWER.x - 14, TOWER.y - 8, 25);
+    pushCircle(TOWER.x + 14, TOWER.y - 8, 25);
     for (const rock of ORE_ROCKS) pushCircle(rock.x, rock.y, 17);
     for (const [wx, wy, wr] of WILD_SOLIDS) pushCircle(wx, wy, wr);
     for (const [fx, fy, fr] of FARM_SOLIDS) pushCircle(fx, fy, fr);
@@ -8498,6 +8668,8 @@ export class WildHearthEngine {
     const close = this.indoors || this.isNearPondBridge() ? null : this.getPlantInHand();
     if (hint) {
       // The lesson goes before whatever else is in reach
+    } else if (this.isTowerInHand()) {
+      hint = this.getTowerHint();
     } else if (this.isPressInHand()) {
       hint = this.save.press!.ready > 0 ? this.tr('Take the juice', 'Lấy nước ép') : this.tr('Fruit press', 'Máy ép');
     } else if (close) {
@@ -8612,8 +8784,8 @@ export class WildHearthEngine {
       swimming: this.swimming,
       art: this.indoors || this.riding || this.drill ? null : this.getArt(),
       quiet: this.vista !== null || this.feast !== null,
-      caption: this.feast ? this.tr(...FEAST[Math.min(FEAST.length - 1, Math.floor(this.feast.t / FEAST_LINE))]) : null,
-      lessons: [getStoryLine(this.save, curLang === 'vi'), getStory(this.save).step === 3 && getLessonStep(this.save, 'swim') === 0 ? this.tr('Finn at the lake teaches swimming', 'Ghé Finn ở bờ hồ học bơi') : null, ...getLessonLines(this.save, curLang, this.floatsPassed.size, this.gatesPassed, getLessonStep(this.save, 'bell') === 1 ? this.kicks : this.chalked.size), ...getOpenFavors(this.save).slice(0, 2).map((id) => getFavorLine(this.save, id, curLang === 'vi'))].filter((l): l is string => l !== null),
+      caption: this.feast ? this.tr(...this.getNightLines()[Math.min(this.getNightLines().length - 1, Math.floor(this.feast.t / FEAST_LINE))]) : null,
+      lessons: [getStoryLine(this.save, curLang === 'vi'), getTowerLine(this.save, curLang === 'vi'), getStory(this.save).step === 3 && getLessonStep(this.save, 'swim') === 0 ? this.tr('Finn at the lake teaches swimming', 'Ghé Finn ở bờ hồ học bơi') : null, ...getLessonLines(this.save, curLang, this.floatsPassed.size, this.gatesPassed, getLessonStep(this.save, 'bell') === 1 ? this.kicks : this.chalked.size), ...getOpenFavors(this.save).slice(0, 2).map((id) => getFavorLine(this.save, id, curLang === 'vi'))].filter((l): l is string => l !== null),
       ride: this.riding ? 'down' : !this.indoors && this.getActivePet() && !whyNotRide(this.save, this.getActivePet()!) ? 'up' : null,
       orbKind: getRopeInHand(this.save),
       heartOrbs: countRopes(this.save, getRopeInHand(this.save)),
@@ -9615,6 +9787,7 @@ export class WildHearthEngine {
         isVisible,
       })
     );
+    renderList.push(...getTowerItems(ctx, this.save, { snow, flame: this.getFlame(), hero: { x: this.px, y: heroDepth }, isVisible }));
     for (const p of props) {
       if (isVisible(p.x, p.y)) renderList.push({ y: p.y, draw: p.draw });
     }
@@ -9941,6 +10114,11 @@ export class WildHearthEngine {
     ctx.save();
     ctx.scale(this.camZoom, this.camZoom);
     ctx.translate(Math.round(-this.camX + sx), Math.round(-this.camY + sy));
+    if (this.camX < 520 && this.py > -300) {
+      const flame = this.getFlame();
+      drawBeam(ctx, this.elapsed, flame, evening);
+      if (flame > 0) drawFarLights(ctx, this.elapsed, this.getAnswered(), evening);
+    }
     this.drawFloatingLights(ctx, evening, isVisible);
     this.drawSlashes(ctx);
     this.drawProjectiles(ctx);
@@ -9989,7 +10167,7 @@ export class WildHearthEngine {
     ctx.fill();
     ctx.drawImage(sprite, HEARTH.x - w / 2, HEARTH.y + 28 - h, w, h);
     // Dark for a breath, then higher than the roofs
-    const waking = this.feast && this.feast.t < FEAST_LINE;
+    const waking = this.feast && !this.feast.tower && this.feast.t < FEAST_LINE;
     drawHearthFire(ctx, HEARTH.x, HEARTH.y + 2, this.elapsed, waking ? 0 : getHearthLevel(this.save), this.getFlare());
     if (this.getStoryNow()?.kind === 'hearth') this.drawDueMark(ctx, HEARTH.x, HEARTH.y - 82);
   }
@@ -10041,6 +10219,7 @@ export class WildHearthEngine {
       { image: getStallImage(), x: 492, y: 202, h: 110 },
       { key: 'greenhouse', x: 572, y: 656, h: 150 },
       ...HOUSES.map((h) => ({ image: getHouseImage(h.roof), x: h.x, y: h.y, h: h.w * 0.9 })),
+      { image: getTowerImage(getTowerStage(this.save), false), x: TOWER.x, y: TOWER.y, h: getTowerImage(getTowerStage(this.save), false)?.height ?? 0 },
       ...VILLAGE_STALLS.map((stall) => ({ image: getStallImage(stall.awning), x: stall.x, y: stall.y, h: 100 })),
     ];
     props.sort((a, b) => a.y - b.y);
@@ -10245,6 +10424,8 @@ export class WildHearthEngine {
     for (const h of HIVES) add(getLoadedSprite('beehive'), h.x, h.y + 5, { w: 43 });
     add(getTent('#E3AE3C'), BEE_TENT.x, BEE_TENT.y + 3, { w: 96 });
     add(getLoadedSprite('well'), 558, 772, { h: 70 }, 0.5);
+    const tower = getTowerImage(getTowerStage(this.save), false);
+    if (tower) add(tower, TOWER.x, TOWER.y + 4, { h: tower.height });
     if (isVisible(HEARTH.x, HEARTH.y)) add(getLoadedSprite('hearth'), HEARTH.x, HEARTH.y + 26, { w: 104 });
     for (const [x, y] of BUSHES) add(getLoadedSprite('bush'), x, y + 8, { h: 36 }, 0.52);
     for (const plant of FRUIT_PLANTS) if (plant.kind === 'bush') add(getLoadedSprite('bush'), plant.x, plant.y + 8, { h: 38 }, 0.52);
@@ -10282,7 +10463,7 @@ export class WildHearthEngine {
     lights.push({ x: 136, y: 706, radius: 170, color: '#FFA24D', power: 0.9 * flicker(3) });
     for (const h of HOUSES) lights.push({ x: h.x, y: h.y - 14, radius: 150, color: '#FFA24D', power: 0.66 });
     for (const stall of VILLAGE_STALLS) lights.push({ x: stall.x, y: stall.y - 20, radius: 110, color: '#FFB765', power: 0.55 });
-    lights.push({ x: HEARTH.x, y: HEARTH.y - 16, radius: this.feast && this.feast.t < FEAST_LINE ? 54 : 84 + getHearthLevel(this.save) * 20 + this.getFlare() * 190, color: '#FF9440', power: flicker(7) * 0.85 });
+    lights.push({ x: HEARTH.x, y: HEARTH.y - 16, radius: this.feast && !this.feast.tower && this.feast.t < FEAST_LINE ? 54 : 84 + getHearthLevel(this.save) * 20 + this.getFlare() * 190, color: '#FF9440', power: flicker(7) * 0.85 });
     for (const c of CAMPS) if (this.save.camps?.includes(c.id)) lights.push({ x: c.x, y: c.y - 12, radius: 230, color: '#FF9440', power: flicker(c.y) });
     lights.push({ x: BEACH_BONFIRE.x, y: BEACH_BONFIRE.y - 8, radius: 210, color: '#FF8A3C', power: flicker(1) });
     // A little lantern light around the hero, so nobody walks blind
@@ -10314,7 +10495,9 @@ export class WildHearthEngine {
       const fade = Math.max(0, dl.life / dl.maxLife);
       lights.push({ x: dl.x, y: dl.y, radius: dl.radius * 1.3, color: dl.color, power: Math.min(1, dl.intensity * fade * 1.8), constant: true });
     }
-    if (this.feast) {
+    if (this.feast?.tower) for (const l of lights) l.power *= 0.34;
+    lights.push(...getTowerLights(this.elapsed, this.getFlame()));
+    if (this.feast && !this.feast.tower) {
       // The village has put its own lamps out for this
       const dim = this.feast.t < FEAST_LINE ? 0.1 : 0.22;
       for (const l of lights) if (l.x !== HEARTH.x || l.y !== HEARTH.y - 16) l.power *= dim;
@@ -11058,7 +11241,8 @@ export class WildHearthEngine {
     const y = Math.round(npc.y);
     const height = npc.height ?? 50;
     const near = Math.hypot(this.px - npc.x, this.py - npc.y) < 145;
-    const lookLeft = npc.walking ? npc.facingLeft : near ? this.px < npc.x - 6 : npc.facingLeft;
+    const tool = npc.atWork ? CREW[npc.id].does : null;
+    const lookLeft = npc.walking || tool || this.feast?.tower ? npc.facingLeft : near ? this.px < npc.x - 6 : npc.facingLeft;
     ctx.fillStyle = 'rgba(20, 16, 10, 0.32)';
     ctx.beginPath();
     ctx.ellipse(x, y + 13, height * 0.23, 4.5, 0, 0, Math.PI * 2);
@@ -11072,13 +11256,15 @@ export class WildHearthEngine {
       ctx.translate(x, y + 14 - (npc.walking ? Math.round(Math.abs(Math.sin(stride)) * 3) : 0));
       if (npc.walking) ctx.rotate(Math.sin(stride) * 0.05);
       if (lookLeft) ctx.scale(-1, 1);
+      if (tool) ctx.rotate(getCrewLean(npc.id, tool, this.elapsed));
       ctx.scale(1, breath);
       ctx.drawImage(sprite, Math.round(-width / 2), -height, width, height);
+      if (tool) drawCrewTool(ctx, npc.id, tool, this.elapsed, height);
       ctx.restore();
     }
 
     const speech = this.npcSpeech[npc.id];
-    if (!speech && !this.feast && (this.isStoryWith(npc.id) || isLessonDue(this.save, npc.id) || getFavorTalk(this.save, npc.id))) this.drawDueMark(ctx, x, y - height - (near ? 24 : 6));
+    if (!speech && !this.feast && (this.isStoryWith(npc.id) || isTowerDue(this.save, npc.id) || isLessonDue(this.save, npc.id) || getFavorTalk(this.save, npc.id))) this.drawDueMark(ctx, x, y - height - (near ? 24 : 6));
     if (this.feast) return;
     if (!speech && !near) return;
     const text = speech ? speech.text : npc.name;
