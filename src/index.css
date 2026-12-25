@@ -210,6 +210,19 @@ h2, h3, h4 { font-weight: 400; }
   inset: auto 0 0 0;
   background: rgba(42, 23, 12, 0.72);
 }
+/* Over the picture, never beside it */
+.hud-wait {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  color: #FFF6E0;
+  font-size: 20px;
+  line-height: 1;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
 
 .hud-kbd {
   min-width: 20px;

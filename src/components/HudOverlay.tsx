@@ -104,7 +104,7 @@ function Slot({
       {waiting && (
         <>
           <span className="hud-cooldown" style={{ height: `${percent(cooldown, cooldownMax ?? cooldown)}%` }} />
-          <span className="hud-outline relative z-10 text-sm font-bold tabular-nums">
+          <span className="hud-outline hud-wait">
             {cooldown >= 1 ? Math.ceil(cooldown) : cooldown.toFixed(1)}
           </span>
         </>
