@@ -4406,7 +4406,6 @@ export class WildHearthEngine {
     if (action === 'bag') this.callbacks.onOpenModal('bag');
     if (action === 'deck') this.callbacks.onOpenModal('deck');
     if (action === 'pets') this.callbacks.onOpenModal('pets');
-    if (action === 'village') this.callbacks.onOpenModal('shop');
     if (action === 'map') this.callbacks.onOpenModal('map');
     if (action === 'book') this.callbacks.onOpenModal('book');
     if (action?.startsWith('card')) this.triggerManualCard(CARD_KEYS.indexOf(action));

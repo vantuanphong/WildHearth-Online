@@ -1,69 +1,87 @@
 import { ReactNode, useState } from 'react';
+import { sfx } from '../game/audio';
 import { Variant } from '../game/bestiary';
 import { localize } from '../game/content';
 import { ELEMENT_META } from '../game/data';
 import { BEASTS, BOSS_FIGHTS, BOSS_IDS, FIGHTS, FINDS, getBossZone, getSlain, isBeastKnown, isKnown } from '../game/handbook';
 import { BOSSES } from '../game/bestiary';
 import { MOST_HEARTS, TASTES, getHearts } from '../game/friends';
-import { getQuestTitle, getZoneLabel, t } from '../game/i18n';
+import { getZoneLabel, t } from '../game/i18n';
 import { SKILL_NAMES, TEACHERS } from '../game/lessons';
+import { FAVOURITE_FOOD } from '../game/pets';
+import { JOBS } from '../game/petWork';
+import { GUIDE_GOAL, GUIDE_GOLD, claimGuide, isGuideReady } from '../game/ropes';
 import { getThingName } from '../game/things';
 import { ORES } from '../game/trades';
-import { MonsterSpecies, OreId, PlayerSave, ZoneId } from '../game/types';
+import { MonsterSpecies, OreId, PetSpecies, PlayerSave, ZoneId } from '../game/types';
 import { TOWN_NPCS } from '../game/village';
 import { getZoneAt } from '../game/zones';
 import { PixelItemIcon, PixelItemKind } from './CardArt';
 import { Face } from './Counter';
 import { FishBook } from './FishBook';
-import { Panel, Section } from './Panel';
+import { Panel, Section, useNotice } from './Panel';
 import { PixelPortrait } from './PixelPortrait';
 
-type Page = 'todo' | 'people' | 'beasts' | 'fish' | 'finds';
+type Page = 'people' | 'beasts' | 'fish' | 'finds';
+
+const TAMEABLE = Object.keys(JOBS) as PetSpecies[];
 
 /** The traveller's notebook. It only knows what its owner has come across. */
-export function HandbookModal({ save, todo, onClose }: { save: PlayerSave; todo: string[]; onClose: () => void }) {
-  const [page, setPage] = useState<Page>('todo');
+export function HandbookModal({ save, onUpdate, onClose }: { save: PlayerSave; onUpdate: (next: PlayerSave) => void; onClose: () => void }) {
+  const [page, setPage] = useState<Page>('people');
+  const [notice, flash] = useNotice();
   const lang = save.language ?? 'en';
   const tr = (en: string, vi: string) => t(lang, en, vi);
   const met = TOWN_NPCS.filter((n) => isKnown(save, `met_${n.id}`));
   const beasts = BEASTS.filter((b) => isBeastKnown(save, b)).length;
   const places = (zones: ZoneId[]) => zones.map((z) => getZoneLabel(z, lang)).join(', ');
 
+  const tameNotes = (species: PetSpecies, known: boolean) => {
+    const caught = save.caughtCount?.[species] ?? 0;
+    const paid = (save.guidePaid ?? []).includes(species);
+    const [food, job] = [getThingName(FAVOURITE_FOOD[species], lang), JOBS[species].name];
+    return (
+      <>
+        <span className="block">
+          {known ? tr(`Loves ${food}. On the farm: ${job[0].toLowerCase()}.`, `Thích ăn ${food}. Ở nông trại: ${job[1].toLowerCase()}.`) : tr(`Loves ${food}.`, `Thích ăn ${food}.`)}
+        </span>
+        {isGuideReady(save, species) ? (
+          <button
+            type="button"
+            className="btn btn-main mt-1"
+            onClick={() => {
+              sfx.upgrade();
+              onUpdate(claimGuide(save, species));
+              flash(tr(`+${GUIDE_GOLD} gold, +1 Silver Rope`, `+${GUIDE_GOLD} vàng, +1 Dây Bạc`));
+            }}
+          >
+            {tr('Take the reward', 'Nhận thưởng')}
+          </button>
+        ) : (
+          <span className="block tabular-nums">
+            {paid ? tr(`Caught ${caught}, reward taken`, `Đã bắt ${caught} con, đã nhận thưởng`) : tr(`Caught ${caught}/${GUIDE_GOAL}`, `Đã bắt ${caught}/${GUIDE_GOAL}`)}
+          </span>
+        )}
+      </>
+    );
+  };
+
   return (
     <Panel<Page>
       title={tr('Notebook', 'Sổ tay')}
       lang={lang}
       tabs={[
-        { id: 'todo', label: tr('To do', 'Việc') },
         { id: 'people', label: tr('People', 'Dân làng') },
-        { id: 'beasts', label: tr('Monsters', 'Quái') },
+        { id: 'beasts', label: tr('Monsters', 'Quái'), count: TAMEABLE.filter((s) => isGuideReady(save, s)).length },
         { id: 'fish', label: tr('Fish', 'Cá') },
         { id: 'finds', label: tr('Things', 'Đồ nhặt') },
       ]}
       tab={page}
       onTab={setPage}
       narrow
+      notice={notice}
       onClose={onClose}
     >
-      {page === 'todo' && (
-        <>
-          <Section title={tr('In hand', 'Đang làm')}>
-            {todo.length ? <ul>{todo.map((line) => <li key={line} className="panel-row">{line}</li>)}</ul>
-              : <p className="text-soft">{tr('Nothing in hand. People with a yellow mark over their head need something.', 'Chưa có việc gì. Ai có dấu vàng trên đầu là đang cần nhờ bạn.')}</p>}
-          </Section>
-          <Section title={tr("Today's work", 'Việc hôm nay')}>
-            <ul>
-              {save.dailyQuests.map((q) => (
-                <li key={q.id} className="panel-row justify-between">
-                  <span>{getQuestTitle(q.kind, lang)}</span>
-                  <b className="tabular-nums">{q.claimed ? tr('Done', 'Xong') : q.progress >= q.target ? tr('See Maple', 'Tới bà Maple nhận quà') : `${q.progress}/${q.target}`}</b>
-                </li>
-              ))}
-            </ul>
-          </Section>
-        </>
-      )}
-
       {page === 'people' && (
         <Section title={`${tr('People you know', 'Người quen')} ${met.length}/${TOWN_NPCS.length}`}>
           <ul>
@@ -100,13 +118,16 @@ export function HandbookModal({ save, todo, onClose }: { save: PlayerSave; todo:
       {page === 'beasts' && (
         <>
           <Section title={`${tr('Monsters', 'Quái')} ${beasts}/${BEASTS.length}`}>
+            <p className="mb-2">{tr(`Catch ${GUIDE_GOAL} of a kind for ${GUIDE_GOLD} gold and a Silver Rope.`, `Bắt đủ ${GUIDE_GOAL} con mỗi loài được thưởng ${GUIDE_GOLD} vàng và 1 Dây Bạc.`)}</p>
             <ul className="book-list">
-              {BEASTS.map((b) => (
+              {BEASTS.map((b, i) => (
                 <BeastLine
                   key={b.id} species={b.species} variant={b.variant} known={isBeastKnown(save, b)} name={tr(...b.name)}
                   about={tr(...FIGHTS[b.species as keyof typeof FIGHTS])}
                   where={`${places(b.zones)}, ${tr('level', 'cấp')} ${b.levels.join('–')}`}
                   slain={getSlain(save, b.id)} tr={tr}
+                  // A kind is counted whole, so its cave cousins have no line of their own
+                  tame={BEASTS.findIndex((o) => o.species === b.species) === i && b.species in JOBS ? tameNotes(b.species as PetSpecies, isBeastKnown(save, b)) : undefined}
                 />
               ))}
             </ul>
@@ -152,8 +173,8 @@ export function HandbookModal({ save, todo, onClose }: { save: PlayerSave; todo:
   );
 }
 
-function BeastLine({ species, variant, known, name, about, where, slain, tr }: {
-  species: MonsterSpecies; variant?: Variant; known: boolean; name: string; about: ReactNode; where: string; slain: number; tr: (en: string, vi: string) => string;
+function BeastLine({ species, variant, known, name, about, where, slain, tame, tr }: {
+  species: MonsterSpecies; variant?: Variant; known: boolean; name: string; about: ReactNode; where: string; slain: number; tame?: ReactNode; tr: (en: string, vi: string) => string;
 }) {
   return (
     <li className={known ? '' : 'book-unseen'}>
@@ -163,6 +184,7 @@ function BeastLine({ species, variant, known, name, about, where, slain, tr }: {
         {slain > 0 && <span className="text-soft tabular-nums">, {tr(`beaten ${slain} times`, `đã hạ ${slain} lần`)}</span>}
         {known && <span className="block">{about}</span>}
         <span className="text-soft block">{where}</span>
+        {tame}
       </span>
     </li>
   );

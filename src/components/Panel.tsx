@@ -159,6 +159,16 @@ export function Section({ title, aside, children }: { title: string; aside?: Rea
   );
 }
 
+/** A label with its value or control at the far end. */
+export function Line({ label, children }: { label: ReactNode; children: ReactNode }) {
+  return (
+    <div className="panel-row min-h-12 justify-between">
+      <span>{label}</span>
+      <span className="flex items-center gap-2 text-right font-bold tabular-nums">{children}</span>
+    </div>
+  );
+}
+
 /** One line of a list: picture, name and detail, then an action. */
 export function Row({ icon, name, detail, children }: { icon: ReactNode; name: ReactNode; detail?: ReactNode; children?: ReactNode }) {
   return (

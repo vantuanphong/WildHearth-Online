@@ -3,6 +3,7 @@ import { BagModal } from './components/BagModal';
 import { ComboDeckModal } from './components/ComboDeckModal';
 import { LessonModal } from './components/LessonModal';
 import { FavorModal } from './components/FavorModal';
+import { SettingsModal } from './components/SettingsModal';
 import { StoryModal } from './components/StoryModal';
 import { GiftModal } from './components/GiftModal';
 import { HeroMaker } from './components/HeroMaker';
@@ -254,10 +255,6 @@ export default function App() {
             setActiveModal(null);
             engineRef.current?.startPlacing(id);
           }}
-          onOpen={(modal) => {
-            setHost(null);
-            setActiveModal(modal);
-          }}
           onClose={() => setActiveModal(null)}
         />
       )}
@@ -322,7 +319,7 @@ export default function App() {
         />
       )}
 
-      {activeModal === 'book' && <HandbookModal save={save} todo={hud?.lessons ?? []} onClose={() => setActiveModal(null)} />}
+      {activeModal === 'book' && <HandbookModal save={save} onUpdate={handleSaveUpdate} onClose={() => setActiveModal(null)} />}
 
       {activeModal === 'tower' && <TowerModal save={save} onUpdate={handleSaveUpdate} onService={() => setActiveModal('home')} onClose={() => setActiveModal(null)} />}
 
@@ -347,12 +344,12 @@ export default function App() {
         />
       )}
 
-      {(activeModal === 'profile' || activeModal === 'settings') && (
-        <HeroProfileModal
+      {activeModal === 'profile' && <HeroProfileModal save={save} onUpdate={handleSaveUpdate} onClose={() => setActiveModal(null)} />}
+
+      {activeModal === 'settings' && (
+        <SettingsModal
           save={save}
           audioPrefs={audioPrefs}
-          initialTab={activeModal === 'settings' ? 'settings' : 'gear'}
-          onUpdate={handleSaveUpdate}
           onAudioChange={handleAudioChange}
           screenShake={screenShake}
           onScreenShakeChange={handleScreenShake}

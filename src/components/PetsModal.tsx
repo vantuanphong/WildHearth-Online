@@ -3,11 +3,10 @@ import { sfx } from '../game/audio';
 import { getVariantName } from '../game/bestiary';
 import { localize } from '../game/content';
 import {
-  CROP_META, FISH_META, MONSTER_HABITATS, MONSTER_META, PET_EVOLUTION_REQUIREMENTS, PET_EVOLVED_META,
+  CROP_META, FISH_META, MONSTER_META, PET_EVOLUTION_REQUIREMENTS, PET_EVOLVED_META,
 } from '../game/data';
 import { FRUITS } from '../game/fruit';
 import { t } from '../game/i18n';
-import { GUIDE_GOAL, GUIDE_GOLD, claimGuide, isGuideReady } from '../game/ropes';
 import { FoodChoice } from '../game/petFood';
 import {
   FAVOURITE_FOOD, SIZES, TEAM_SIZE, TRAITS, canPart, feedPet, getMealBond, getMealsLeft, getPenRoom, getPetHp, getPetMaxHp, getPetPrice,
@@ -27,7 +26,7 @@ import { MOUNTS, whyNotRide } from '../game/riding';
 import { RARITY } from '../game/taming';
 import { PixelPortrait } from './PixelPortrait';
 
-type Tab = 'team' | 'work' | 'pen' | 'guide';
+type Tab = 'team' | 'work' | 'pen';
 
 interface PetsModalProps {
   save: PlayerSave;
@@ -340,7 +339,6 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onRide, onClose }
     );
   };
 
-  const caught = new Set([...(save.caughtSpecies ?? []), ...save.pets.map((p) => p.species)]);
   const go = (next: Tab) => {
     setTab(next);
     setPickedUid(null);
@@ -359,7 +357,6 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onRide, onClose }
         { id: 'team', label: `${tr('Team', 'Đội')} ${team.length}/${TEAM_SIZE}` },
         { id: 'work', label: `${tr('Farm', 'Làm việc')} ${workers.length}/${workRoom}` },
         { id: 'pen', label: `${tr('Pen', 'Chuồng')} ${save.pets.length}/${getPenRoom(save)}` },
-        { id: 'guide', label: tr('Guide', 'Sổ tay'), count: SPECIES.filter((id) => isGuideReady(save, id)).length },
       ]}
       tab={tab}
       onTab={go}
@@ -367,123 +364,80 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onRide, onClose }
       counter
       onClose={onClose}
     >
-      {tab !== 'guide' && (
-        <>
-          {lila && tab === 'pen' && <Keeper npc={lila} lang={lang}>{tr('Got one you cannot look after? I pay well, and they live well here.', 'Có con nào nuôi không xuể thì để chị mua lại, ở đây tụi nó sướng lắm.')}</Keeper>}
-          <div className="panel-split">
-            <div className="min-w-0">
-              {tab === 'pen' && penned.length > 0 && (
-                <div className="mb-2 flex min-h-10 flex-wrap items-center justify-between gap-2">
-                  <span>{ticked ? tr(`${ticked.length} picked`, `Đã chọn ${ticked.length} con`) : tr('Tap a pet to see it', 'Bấm vào con muốn xem')}</span>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => {
-                      setTicked(ticked ? null : []);
-                      setAsking(null);
-                      setOpen(false);
-                    }}
-                  >
-                    {ticked ? tr('Done', 'Thôi chọn') : tr('Pick several', 'Chọn nhiều con')}
-                  </button>
-                </div>
-              )}
-              {ticked && <div className="note mb-3">{partButtons(ticked)}</div>}
-              <div className="pet-grid">
-                {shown.map(card)}
-                {tab !== 'pen' && Array.from({ length: tab === 'team' ? TEAM_SIZE - team.length : workRoom - workers.length }, (_, i) => (
-                  <button key={i} type="button" className="pet-empty" onClick={() => go('pen')}>{tr('Add one from the pen', 'Thêm từ chuồng')}</button>
-                ))}
-              </div>
-              {tab === 'work' && (
-                <>
-                  <div className="note mt-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <b>{tr('In the chest', 'Trong rương')}</b>
-                      <button type="button" className="btn btn-main" disabled={!box.length} onClick={() => change(emptyChest(save))}>{tr('Take it all', 'Lấy hết')}</button>
-                    </div>
-                    {box.length ? (
-                      <ul className="things">
-                        {box.map(({ id, qty }) => <li key={id} title={getThingName(id, lang)}><PixelItemIcon kind={id} /> {qty}</li>)}
-                      </ul>
-                    ) : <p className="text-soft text-sm">{tr('Nothing yet. What your pets gather ends up here.', 'Chưa có gì. Đồ pet kiếm được sẽ nằm ở đây.')}</p>}
-                  </div>
-                  <div className="note mt-3">
-                    <b>{tr('Feeding trough', 'Máng ăn')}: {save.trough ?? 0}/{TROUGH_ROOM} {tr('meals', 'bữa')}</b>
-                    <p className="text-soft mb-2 text-sm">
-                      {tr('Pets eat from it when hungry. An empty belly makes them slow. Fruit is 1 meal, crops and fish 2.', 'Pet đói thì tự ra ăn, để đói là làm chậm hẳn. Trái cây được 1 bữa, nông sản và cá được 2 bữa.')}
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {foods.map(({ food, qty }) => (
-                        <button
-                          key={food.id}
-                          type="button"
-                          className="hud-slot"
-                          disabled={(save.trough ?? 0) + getMealsIn(food) > TROUGH_ROOM}
-                          onClick={() => change(fillTrough(save, food))}
-                          title={getThingName(food.id, lang)}
-                          aria-label={tr(`Put ${getThingName(food.id, lang)} in the trough`, `Bỏ ${getThingName(food.id, lang)} vào máng`)}
-                        >
-                          <PixelItemIcon kind={food.id} className="hud-glyph" />
-                          <span className="hud-count">{qty}</span>
-                        </button>
-                      ))}
-                      {!foods.length && <span className="text-soft text-sm">{tr('You have no food on you.', 'Bạn đang không có đồ ăn.')}</span>}
-                    </div>
-                  </div>
-                </>
-              )}
-              {tab === 'team' && (
-                <p className="text-soft mt-3">{fillKeys(tr('One is out at a time; {pet} switches. The others learn by watching.', 'Mỗi lúc một con ra trận, bấm {pet} để đổi. Hai con còn lại đứng xem cũng lên cấp.'))}</p>
-              )}
-              {tab === 'pen' && penned.length === 0 && (
-                <p className="text-soft">{tr('The pen is empty. Wear a monster down, tie it up and feed it.', 'Chuồng đang trống. Đánh quái mệt, trói lại rồi cho ăn.')}</p>
-              )}
+      {lila && tab === 'pen' && <Keeper npc={lila} lang={lang}>{tr('Got one you cannot look after? I pay well, and they live well here.', 'Có con nào nuôi không xuể thì để chị mua lại, ở đây tụi nó sướng lắm.')}</Keeper>}
+      <div className="panel-split">
+        <div className="min-w-0">
+          {tab === 'pen' && penned.length > 0 && (
+            <div className="mb-2 flex min-h-10 flex-wrap items-center justify-between gap-2">
+              <span>{ticked ? tr(`${ticked.length} picked`, `Đã chọn ${ticked.length} con`) : tr('Tap a pet to see it', 'Bấm vào con muốn xem')}</span>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setTicked(ticked ? null : []);
+                  setAsking(null);
+                  setOpen(false);
+                }}
+              >
+                {ticked ? tr('Done', 'Thôi chọn') : tr('Pick several', 'Chọn nhiều con')}
+              </button>
             </div>
-            {pet && !ticked && <Detail open={open} lang={lang} onClose={() => setOpen(false)}>{details(pet)}</Detail>}
+          )}
+          {ticked && <div className="note mb-3">{partButtons(ticked)}</div>}
+          <div className="pet-grid">
+            {shown.map(card)}
+            {tab !== 'pen' && Array.from({ length: tab === 'team' ? TEAM_SIZE - team.length : workRoom - workers.length }, (_, i) => (
+              <button key={i} type="button" className="pet-empty" onClick={() => go('pen')}>{tr('Add one from the pen', 'Thêm từ chuồng')}</button>
+            ))}
           </div>
-        </>
-      )}
-
-      {tab === 'guide' && (
-        <>
-        <p className="mb-3">{tr(`Catch ${GUIDE_GOAL} of a kind for ${GUIDE_GOLD} gold and a Silver Rope.`, `Bắt đủ ${GUIDE_GOAL} con mỗi loài được thưởng ${GUIDE_GOLD} vàng và 1 Dây Bạc.`)}</p>
-        <div className="note-row">
-          {SPECIES.map((species) => {
-            const known = caught.has(species);
-            return (
-              <div key={species} className="note flex items-center gap-3">
-                <span className={known ? '' : 'brightness-0 opacity-50'}><PixelPortrait species={species} size={64} /></span>
-                <span className="min-w-0">
-                  <b className="block">{known ? localize(MONSTER_META[species].name, lang) : '???'}</b>
-                  <span className="text-soft block text-[13px]">{localize(MONSTER_HABITATS[species], lang)}</span>
-                  {<span className="block text-[13px]">{tr(`Loves ${getThingName(FAVOURITE_FOOD[species], 'en')}`, `Thích ăn ${getThingName(FAVOURITE_FOOD[species], lang)}`)}</span>}
-                  {known && <span className="block text-[13px]">{tr(...JOBS[species].name)}</span>}
-                  {isGuideReady(save, species) ? (
-                    <button
-                      type="button"
-                      className="btn btn-main mt-1"
-                      onClick={() => {
-                        change(claimGuide(save, species));
-                        flash(tr(`+${GUIDE_GOLD} gold, +1 Silver Rope`, `+${GUIDE_GOLD} vàng, +1 Dây Bạc`));
-                      }}
-                    >
-                      {tr('Take the reward', 'Nhận thưởng')}
-                    </button>
-                  ) : (
-                    <span className="block text-[13px] font-bold">
-                      {(save.guidePaid ?? []).includes(species)
-                        ? tr(`Caught ${save.caughtCount?.[species] ?? 0}, reward taken`, `Đã bắt ${save.caughtCount?.[species] ?? 0} con, đã nhận thưởng`)
-                        : tr(`Caught ${save.caughtCount?.[species] ?? 0}/${GUIDE_GOAL}`, `Đã bắt ${save.caughtCount?.[species] ?? 0}/${GUIDE_GOAL}`)}
-                    </span>
-                  )}
-                </span>
+          {tab === 'work' && (
+            <>
+              <div className="note mt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <b>{tr('In the chest', 'Trong rương')}</b>
+                  <button type="button" className="btn btn-main" disabled={!box.length} onClick={() => change(emptyChest(save))}>{tr('Take it all', 'Lấy hết')}</button>
+                </div>
+                {box.length ? (
+                  <ul className="things">
+                    {box.map(({ id, qty }) => <li key={id} title={getThingName(id, lang)}><PixelItemIcon kind={id} /> {qty}</li>)}
+                  </ul>
+                ) : <p className="text-soft text-sm">{tr('Nothing yet. What your pets gather ends up here.', 'Chưa có gì. Đồ pet kiếm được sẽ nằm ở đây.')}</p>}
               </div>
-            );
-          })}
+              <div className="note mt-3">
+                <b>{tr('Feeding trough', 'Máng ăn')}: {save.trough ?? 0}/{TROUGH_ROOM} {tr('meals', 'bữa')}</b>
+                <p className="text-soft mb-2 text-sm">
+                  {tr('Pets eat from it when hungry. An empty belly makes them slow. Fruit is 1 meal, crops and fish 2.', 'Pet đói thì tự ra ăn, để đói là làm chậm hẳn. Trái cây được 1 bữa, nông sản và cá được 2 bữa.')}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {foods.map(({ food, qty }) => (
+                    <button
+                      key={food.id}
+                      type="button"
+                      className="hud-slot"
+                      disabled={(save.trough ?? 0) + getMealsIn(food) > TROUGH_ROOM}
+                      onClick={() => change(fillTrough(save, food))}
+                      title={getThingName(food.id, lang)}
+                      aria-label={tr(`Put ${getThingName(food.id, lang)} in the trough`, `Bỏ ${getThingName(food.id, lang)} vào máng`)}
+                    >
+                      <PixelItemIcon kind={food.id} className="hud-glyph" />
+                      <span className="hud-count">{qty}</span>
+                    </button>
+                  ))}
+                  {!foods.length && <span className="text-soft text-sm">{tr('You have no food on you.', 'Bạn đang không có đồ ăn.')}</span>}
+                </div>
+              </div>
+            </>
+          )}
+          {tab === 'team' && (
+            <p className="text-soft mt-3">{fillKeys(tr('One is out at a time; {pet} switches. The others learn by watching.', 'Mỗi lúc một con ra trận, bấm {pet} để đổi. Hai con còn lại đứng xem cũng lên cấp.'))}</p>
+          )}
+          {tab === 'pen' && penned.length === 0 && (
+            <p className="text-soft">{tr('The pen is empty. Wear a monster down, tie it up and feed it.', 'Chuồng đang trống. Đánh quái mệt, trói lại rồi cho ăn.')}</p>
+          )}
         </div>
-        </>
-      )}
+        {pet && !ticked && <Detail open={open} lang={lang} onClose={() => setOpen(false)}>{details(pet)}</Detail>}
+      </div>
+
     </Panel>
   );
 }

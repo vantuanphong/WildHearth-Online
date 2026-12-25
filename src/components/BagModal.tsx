@@ -44,11 +44,10 @@ interface BagModalProps {
   onUsePotion: () => void;
   onDrink: (id: JuiceId | 'honey') => void;
   onPlace: (id: YardId) => void;
-  onOpen: (screen: 'kitchen' | 'forge' | 'shop') => void;
   onClose: () => void;
 }
 
-export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onPlace, onOpen, onClose }: BagModalProps) {
+export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onPlace, onClose }: BagModalProps) {
   const lang = save.language ?? 'en';
   const tr = (en: string, vi: string) => t(lang, en, vi);
   const loc = (text: string) => localize(text, lang);
@@ -138,6 +137,13 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onPl
 
   const rope = ROPE_KINDS.find((k) => ROPES[k].icon === item?.id);
 
+  const where = !item ? null
+    : item.cooks ? tr('Cook it on your own stove, or at Hana\'s', 'Nấu ở bếp nhà bạn hoặc chỗ Hana')
+    : rope === 'heart' ? tr('Mina sells them at the market', 'Mina ở chợ có bán')
+    : rope ? tr('Bram makes them at the forge', 'Bram ở lò rèn làm được')
+    : item.id === 'potion' ? tr('Mina and Finn sell them', 'Mina và Finn có bán')
+    : null;
+
   const sell = (i: Item, qty: number) => {
     if (!i.goods || !i.price) return;
     sfx.pickup();
@@ -200,6 +206,7 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onPl
               </div>
               <ul className="mt-3 space-y-1">
                 {item.notes.map((note) => <li key={note}>{note}</li>)}
+                {where && <li className="text-soft">{where}</li>}
                 {item.price !== undefined && <li className="flex items-center gap-1.5">{tr('Sells for', 'Giá bán')} <Price gold={item.price} /></li>}
               </ul>
               <div className="mt-4 grid gap-2">
@@ -222,9 +229,6 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onPl
                 {item.id === 'honey' && (
                   <button type="button" className="btn btn-main" onClick={() => onDrink('honey')}>{tr('Eat it', 'Ăn')}</button>
                 )}
-                {item.cooks && (
-                  <button type="button" className="btn" onClick={() => onOpen('kitchen')}>{tr('Cook with it', 'Mang đi nấu')}</button>
-                )}
                 {rope && (
                   <button
                     type="button"
@@ -237,13 +241,6 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onPl
                   >
                     {getRopeInHand(save) === rope ? tr('In hand', 'Đang dùng') : tr('Use this kind', 'Dùng loại này')}
                   </button>
-                )}
-                {rope && rope !== 'heart' && <button type="button" className="btn" onClick={() => onOpen('forge')}>{tr('Make more at the forge', 'Tới lò rèn làm thêm')}</button>}
-                {(item.group === 'cores' || item.group === 'ore') && (
-                  <button type="button" className="btn" onClick={() => onOpen('forge')}>{tr('Go to the forge', 'Tới lò rèn')}</button>
-                )}
-                {item.group === 'gear' && (!rope || rope === 'heart') && (
-                  <button type="button" className="btn" onClick={() => onOpen('shop')}>{tr('Buy more', 'Mua thêm')}</button>
                 )}
                 {item.price !== undefined && (
                   <div className="grid grid-cols-2 gap-2">

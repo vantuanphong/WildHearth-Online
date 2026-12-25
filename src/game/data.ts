@@ -962,18 +962,6 @@ export const HERO_TINTS: Array<{ id: string; label: string; color: string }> = [
   { id: '#FF8562', label: 'Hearth Ember', color: '#FF8562' },
 ];
 
-export const MONSTER_HABITATS: Record<PetSpecies, string> = {
-  slime: 'Meadow edge of Hunting Woods (common)',
-  mushroom: 'Beneath tall pines in mid-woods',
-  fox: 'Eastern ridge & dusk prowls (ranged)',
-  sheep: 'Northern hills & snowy weather',
-  golem: 'Deep woods, cavern & Boss arenas',
-  bat: 'Both caves, up near the ceiling',
-  wisp: 'Frost Cavern, around the crystals',
-  otter: 'Banks of the northern river',
-  goat: 'Slopes of Storm Mountain',
-};
-
 export interface WeatherMetaEntry {
   label: string;
   cropMul: number;

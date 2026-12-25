@@ -1,4 +1,4 @@
-import { ReactNode, useRef, useState } from 'react';
+import { useState } from 'react';
 import { sfx } from '../game/audio';
 import { localize } from '../game/content';
 import { FISH_META, HERO_TINTS, getUnlockedSlots, getWeaponDamageBonus } from '../game/data';
@@ -6,7 +6,6 @@ import { JOBS } from '../game/petWork';
 import { NO_STATS, STAT_META, StatId, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getResetCost, getStatBonus } from '../game/stats';
 import { t } from '../game/i18n';
 import { getHeld } from '../game/weapons';
-import { AudioPrefs } from '../game/storage';
 import { PlayerSave } from '../game/types';
 import { readLook } from '../game/heroLook';
 import { HeroMaker } from './HeroMaker';
@@ -14,61 +13,22 @@ import { HeroPortrait } from './HeroPortrait';
 import { GearTab } from './GearTab';
 import { hasChoiceLeft } from '../game/trades';
 import { TradesTab } from './TradesTab';
-import { DeviceSettings } from './DeviceSettings';
-import { KeysTab } from './KeysTab';
-import { Panel, Section, useNotice } from './Panel';
+import { Line, Panel, Section, useNotice } from './Panel';
 
-type ProfileTab = 'gear' | 'profile' | 'trades' | 'settings' | 'controls';
+type ProfileTab = 'gear' | 'profile' | 'trades';
 
 interface HeroProfileModalProps {
   save: PlayerSave;
-  audioPrefs: AudioPrefs;
-  initialTab?: ProfileTab;
   onUpdate: (next: PlayerSave) => void;
-  onAudioChange: (next: AudioPrefs) => void;
-  screenShake: boolean;
-  onScreenShakeChange: (enabled: boolean) => void;
-  onToggleLanguage: () => void;
-  onZoom: (delta: number) => number | undefined;
-  onReset: () => void;
-  /** Takes the text of a save file; false when it is not one. */
-  onImport: (text: string) => boolean;
   onClose: () => void;
 }
 
-const DEFAULT_ZOOM = 1.65;
-
-function Line({ label, children }: { label: ReactNode; children: ReactNode }) {
-  return (
-    <div className="panel-row min-h-12 justify-between">
-      <span>{label}</span>
-      <span className="flex items-center gap-2 text-right font-bold tabular-nums">{children}</span>
-    </div>
-  );
-}
-
-export function HeroProfileModal({
-  save, audioPrefs, initialTab = 'gear', onUpdate, onAudioChange, screenShake, onScreenShakeChange, onToggleLanguage, onZoom, onReset, onImport, onClose,
-}: HeroProfileModalProps) {
+export function HeroProfileModal({ save, onUpdate, onClose }: HeroProfileModalProps) {
   const lang = save.language ?? 'en';
   const tr = (en: string, vi: string) => t(lang, en, vi);
-  const [tab, setTab] = useState<ProfileTab>(initialTab);
-  const [zoom, setZoom] = useState(() => onZoom(0) ?? DEFAULT_ZOOM);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [tab, setTab] = useState<ProfileTab>('gear');
   const [dyeing, setDyeing] = useState(false);
-  const [found, setFound] = useState<string | null>(null);
   const [notice, flash] = useNotice();
-  const fileRef = useRef<HTMLInputElement | null>(null);
-  const exportSave = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(save)], { type: 'application/json' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `bring-back-the-wind-day${save.dayCount}-lv${save.level}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-    flash(tr('Save file downloaded', 'Đã tải bản lưu về máy'));
-  };
-
   const pet = save.pets.find((p) => p.uid === save.activePetUid);
   const weaponLevel = save.weaponLevels?.[save.weapon] ?? 1;
   const attack = Math.round(
@@ -95,22 +55,6 @@ export function HeroProfileModal({
     sfx.pickup();
     onUpdate({ ...save, gold: save.gold - resetCost, stats: { ...NO_STATS } });
   };
-  const changeZoom = (delta: number) => setZoom(onZoom(delta) ?? zoom);
-
-  const volume = (label: string, key: 'bgmVolume' | 'sfxVolume') => (
-    <Line label={label}>
-      <input
-        type="range"
-        min={0}
-        max={100}
-        aria-label={label}
-        value={Math.round(audioPrefs[key] * 100)}
-        onChange={(e) => onAudioChange({ ...audioPrefs, [key]: Number(e.target.value) / 100 })}
-        className="h-8 w-32 accent-[#C8702A] sm:w-52"
-      />
-      <span className="w-11">{Math.round(audioPrefs[key] * 100)}%</span>
-    </Line>
-  );
 
   if (dyeing) {
     return (
@@ -127,30 +71,14 @@ export function HeroProfileModal({
     );
   }
 
-  const pad: Array<[string, string]> = [
-    ['A', tr('Talk, farm, pick; jump when there is nothing to use', 'Nói chuyện, làm vườn, chọn; không có gì để dùng thì nhảy')],
-    ['X', tr('Attack, hold for a combo', 'Đánh, giữ để ra combo')],
-    ['B', tr('Dash, or go back', 'Lướt né, hoặc quay lại')],
-    ['Y', tr('Tie up and feed a worn-out monster, give a gift; otherwise Falling Bell or Still Breath', 'Trói và cho quái ăn, tặng quà; không có gì thì ra Chuông Rơi, Tĩnh Tức')],
-    ['LT', tr('Block', 'Đỡ')],
-    ['RT', tr('Drink a potion', 'Uống bình máu')],
-    ['LB', tr('Next weapon, tab to the left', 'Đổi vũ khí, sang mục bên trái')],
-    ['RB', tr('Next pet, tab to the right', 'Đổi thú cưng, sang mục bên phải')],
-    ['D-pad', tr('Cards 1 to 4', 'Thẻ 1 tới 4')],
-    ['Start', tr('Bag', 'Túi đồ')],
-    ['Back', tr('Map', 'Bản đồ')],
-    ['L3 / R3', tr('Next rope or food / Pets', 'Đổi dây, đổi món / Thú cưng')],
-  ];
   return (
     <Panel
-      title={tab === 'settings' ? tr('Settings', 'Cài đặt') : tab === 'controls' ? tr('Keys', 'Phím tắt') : tr('Hero', 'Nhân vật')}
+      title={tr('Hero', 'Nhân vật')}
       lang={lang}
       tabs={[
         { id: 'gear', label: tr('Gear', 'Trang bị') },
         { id: 'profile', label: `${tr('Stats', 'Chỉ số')}${free > 0 ? ' (!)' : ''}` },
         { id: 'trades', label: `${tr('Trades', 'Nghề')}${hasChoiceLeft(save) ? ' (!)' : ''}` },
-        { id: 'settings', label: tr('Settings', 'Cài đặt') },
-        { id: 'controls', label: tr('Keys', 'Phím tắt') },
       ]}
       tab={tab}
       onTab={setTab}
@@ -258,115 +186,8 @@ export function HeroProfileModal({
         </>
       )}
 
-      {tab === 'settings' && (
-        <>
-          <Line label={tr('Language', 'Ngôn ngữ')}>
-            <button type="button" className="btn btn-choice" aria-pressed={lang === 'vi'} onClick={() => lang !== 'vi' && onToggleLanguage()}>
-              Tiếng Việt
-            </button>
-            <button type="button" className="btn btn-choice" aria-pressed={lang === 'en'} onClick={() => lang !== 'en' && onToggleLanguage()}>
-              English
-            </button>
-          </Line>
-          <Line label={tr('Camera zoom', 'Thu phóng')}>
-            <button type="button" className="btn btn-square" onClick={() => changeZoom(-0.18)} aria-label={tr('Zoom out', 'Thu nhỏ')}>
-              −
-            </button>
-            <span className="w-12 text-center">{Math.round((zoom / DEFAULT_ZOOM) * 100)}%</span>
-            <button type="button" className="btn btn-square" onClick={() => changeZoom(0.18)} aria-label={tr('Zoom in', 'Phóng to')}>
-              +
-            </button>
-          </Line>
-          <Line label={tr('Sound', 'Âm thanh')}>
-            <input
-              type="checkbox"
-              checked={!audioPrefs.muted}
-              aria-label={tr('Sound', 'Âm thanh')}
-              onChange={(e) => onAudioChange({ ...audioPrefs, muted: !e.target.checked })}
-              className="h-6 w-6 accent-[#C8702A]"
-            />
-          </Line>
-          {volume(tr('Music', 'Nhạc'), 'bgmVolume')}
-          {volume(tr('Effects', 'Hiệu ứng'), 'sfxVolume')}
-          <DeviceSettings lang={lang} screenShake={screenShake} onScreenShakeChange={onScreenShakeChange} flash={flash} />
-          <h3 className="font-display mt-6 text-2xl leading-none">{tr('Save file', 'Bản lưu')}</h3>
-          <p className="text-soft mt-1 mb-2 text-sm">
-            {tr('The game saves itself in this browser. Keep a file too, in case the browser is cleared or you change computers.', 'Game tự lưu trong trình duyệt này. Nên giữ thêm một file, phòng khi xóa dữ liệu trình duyệt hoặc đổi máy.')}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            {found ? (
-              <>
-                <span className="w-full font-bold">{tr('Replace the game you are playing with the one in the file?', 'Thay game đang chơi bằng bản trong file?')}</span>
-                <button type="button" className="btn btn-danger" onClick={() => {
-                  if (!onImport(found)) flash(tr('That file is not a save of this game', 'File này không phải bản lưu của game'));
-                  setFound(null);
-                }}>
-                  {tr('Replace', 'Thay luôn')}
-                </button>
-                <button type="button" className="btn" onClick={() => setFound(null)}>{tr('Never mind', 'Thôi')}</button>
-              </>
-            ) : (
-              <>
-                <button type="button" className="btn" onClick={exportSave}>{tr('Download', 'Tải về máy')}</button>
-                <button type="button" className="btn" onClick={() => fileRef.current?.click()}>{tr('Open a file', 'Mở file đã lưu')}</button>
-              </>
-            )}
-            <input
-              ref={fileRef}
-              type="file"
-              accept="application/json,.json"
-              className="hidden"
-              aria-label={tr('Save file', 'Bản lưu')}
-              onChange={async (e) => {
-                const input = e.target;
-                const text = await input.files?.[0]?.text();
-                input.value = '';
-                if (text) setFound(text);
-              }}
-            />
-          </div>
-          <div className="mt-6 flex flex-wrap items-center gap-2">
-            {confirmReset ? (
-              <>
-                <span className="w-full font-bold">{tr('This erases your whole save.', 'Toàn bộ tiến trình sẽ bị xóa.')}</span>
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  onClick={() => {
-                    onReset();
-                    onClose();
-                  }}
-                >
-                  {tr('Erase and start over', 'Xóa và chơi lại')}
-                </button>
-                <button type="button" className="btn" onClick={() => setConfirmReset(false)}>
-                  {tr('Keep playing', 'Chơi tiếp')}
-                </button>
-              </>
-            ) : (
-              <button type="button" className="btn" onClick={() => setConfirmReset(true)}>
-                {tr('Start over', 'Chơi lại từ đầu')}
-              </button>
-            )}
-          </div>
-        </>
-      )}
-
       {tab === 'trades' && <TradesTab save={save} onUpdate={onUpdate} />}
 
-      {tab === 'controls' && (
-        <>
-        <KeysTab lang={lang} flash={flash} />
-        <h3 className="font-display mt-6 mb-1 text-2xl leading-none">{tr('Controller', 'Tay cầm')}</h3>
-        <div className="grid gap-x-10 sm:grid-cols-2">
-          {pad.map(([key, action]) => (
-            <Line key={key} label={action}>
-              <kbd className="hud-kbd">{key}</kbd>
-            </Line>
-          ))}
-        </div>
-        </>
-      )}
     </Panel>
   );
 }

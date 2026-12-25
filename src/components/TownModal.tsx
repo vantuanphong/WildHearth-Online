@@ -24,7 +24,7 @@ import { JUICE_IDS, PRESS_COST, countJuice, getJuicePrice } from '../game/press'
 import { YARD, YARD_IDS, addYard, countYard } from '../game/yard';
 import { HONEY_PRICE, SHELLS, SHELL_IDS, countShells } from '../game/gather';
 import { WOODS, WOOD_IDS, countWood, hasWood, payWood } from '../game/wood';
-import { WEAPONS as ARMS, WEAPON_IDS, WeaponId, getHeld, holdWeapon, ownsWeapon } from '../game/weapons';
+import { WEAPONS as ARMS, WEAPON_IDS, WeaponId, ownsWeapon } from '../game/weapons';
 import { SADDLE } from '../game/riding';
 import { TOWN_NPCS, WorldNpc } from '../game/village';
 import { PixelItemIcon, PixelItemKind, WeaponGlyph } from './CardArt';
@@ -33,7 +33,7 @@ import { Detail, Panel, Price, Section, useNotice } from './Panel';
 
 export type TownTab = 'market' | 'forge' | 'kitchen' | 'home' | 'quests';
 
-/** Which tab each way into the village screen starts on. */
+/** What each way in opens. */
 export const TOWN_TAB: Record<string, TownTab> = {
   shop: 'market', forge: 'forge', kitchen: 'kitchen', home: 'home', quests: 'quests',
 };
@@ -61,6 +61,9 @@ const FISHES = Object.keys(FISH_META) as FishId[];
 const RELICS = Object.keys(RELIC_WEAPONS) as RelicWeaponId[];
 const MATERIALS = Object.keys(BOSS_MATERIAL_META) as BossMaterialId[];
 
+const TITLES: Record<TownTab, [en: string, vi: string]> = {
+  market: ['Market', 'Chợ'], forge: ['Forge', 'Lò rèn'], kitchen: ['Kitchen', 'Bếp'], home: ['Your house', 'Nhà của bạn'], quests: ['Notice board', 'Bảng tin'],
+};
 const KEEPER: Record<TownTab, string> = { market: 'mina', forge: 'bram', kitchen: 'hana', home: 'otto', quests: 'maple' };
 
 type StockId = 'rod' | BaitId | 'rope' | 'potion' | 'card' | `seed_${CropId}`;
@@ -96,7 +99,7 @@ export function TownModal({
   const lang = save.language ?? 'en';
   const tr = (en: string, vi: string) => t(lang, en, vi);
   const loc = (text: string) => localize(text, lang);
-  const [tab, setTab] = useState<TownTab>(initialTab);
+  const tab = initialTab;
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
   const [picked, setPicked] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -146,7 +149,9 @@ export function TownModal({
     })),
   ];
 
-  const keeper = TOWN_NPCS.find((n) => n.id === (host && tab === initialTab ? host : KEEPER[tab])) ?? TOWN_NPCS[0];
+  // Nobody stands behind the stove at home, or beside the notice board
+  const visiting = TOWN_NPCS.find((n) => n.id === host) ?? null;
+  const keeper = visiting ?? TOWN_NPCS.find((n) => n.id === KEEPER[tab]) ?? TOWN_NPCS[0];
   const hour = getHour(timeOfDay);
   const isOpen = (n: WorldNpc) => !n.hours || (hour >= n.hours[0] && hour < n.hours[1]);
   // Cooking, building and quests go on at any hour; buying, selling and smithing do not
@@ -154,7 +159,6 @@ export function TownModal({
   const stillOpen = tab === 'market' ? TOWN_NPCS.find((n) => n.service === 'shop' && isOpen(n)) : undefined;
 
   const nextHome = COTTAGE_UPGRADES[save.cottageLevel] ?? null;
-  const readyQuests = save.dailyQuests.filter((q) => q.progress >= q.target && !q.claimed).length;
 
   const nextRod = getRodLevel(save) + 1;
   const allItems: Array<{ id: StockId; icon: PixelItemKind; name: string; detail: string; cost: number; buy: () => void }> = [
@@ -196,34 +200,22 @@ export function TownModal({
   ];
 
   const shopItems = (STOCK[keeper.id] ?? STOCK.mina).flatMap((id) => allItems.filter((item) => item.id === id));
-  // Talking to somebody shows only what they do. The village button shows it all.
-  const visiting = TOWN_NPCS.find((n) => n.id === host) ?? null;
   const role = visiting?.role[1] ?? '';
 
   return (
     <Panel
-      title={visiting ? tr(`${visiting.name}, ${visiting.role[0]}`, `${role.charAt(0).toUpperCase()}${role.slice(1)} ${visiting.name}`) : tr('Hearthwood Village', 'Làng Lửa Ấm')}
+      title={visiting ? tr(`${visiting.name}, ${visiting.role[0]}`, `${role.charAt(0).toUpperCase()}${role.slice(1)} ${visiting.name}`) : tr(...TITLES[tab])}
       lang={lang}
       purse={purse}
-      tabs={visiting ? undefined : [
-        { id: 'market', label: tr('Market', 'Chợ') },
-        { id: 'forge', label: tr('Forge', 'Lò rèn') },
-        { id: 'kitchen', label: tr('Kitchen', 'Bếp') },
-        { id: 'home', label: tr('Home', 'Nhà') },
-        { id: 'quests', label: tr('Quests', 'Nhiệm vụ'), count: readyQuests },
-      ]}
-      tab={tab}
-      onTab={(next) => {
-        setTab(next);
-        setOpen(false);
-      }}
       notice={notice}
       counter
       onClose={onClose}
     >
-      <Keeper key={tab} npc={keeper} lang={lang}>
-        {closed && tr('We are closed for today.', 'Hôm nay nghỉ bán rồi.')}
-      </Keeper>
+      {visiting && (
+        <Keeper npc={visiting} lang={lang}>
+          {closed && tr('We are closed for today.', 'Hôm nay nghỉ bán rồi.')}
+        </Keeper>
+      )}
 
       {closed && keeper.hours && (
         <div className="note closed-sign">
@@ -314,6 +306,7 @@ export function TownModal({
       {tab === 'forge' && !closed && (
         <>
           <Section title={tr('Weapons', 'Vũ khí')}>
+            <p className="text-soft mb-2 text-sm">{tr('To change weapons, tap your portrait.', 'Muốn đổi vũ khí thì bấm vào mặt nhân vật.')}</p>
             <div className="note-row">
               {WEAPONS.map((w) => {
                 const level = save.weaponLevels?.[w] ?? 1;
@@ -346,17 +339,6 @@ export function TownModal({
                           {tr('Upgrade', 'Nâng')} <Price gold={cost.gold} dust={cost.dust} have={purse} />
                         </button>
                       )}
-                      <button
-                        type="button"
-                        className="btn"
-                        disabled={getHeld(save).id === w}
-                        onClick={() => {
-                          sfx.pickup();
-                          onUpdate({ ...save, ...holdWeapon(save, w) });
-                        }}
-                      >
-                        {getHeld(save).id === w ? tr('In hand', 'Đang cầm') : tr('Use', 'Dùng')}
-                      </button>
                     </div>
                   </div>
                 );
@@ -379,19 +361,7 @@ export function TownModal({
                     </span>
                     {!owned && <Needs lang={lang} items={[{ id: forge.ore, icon: forge.ore, name: tr(...ORES[forge.ore].name), have, need: forge.qty }]} />}
                     <div className="mt-auto grid w-full gap-1.5">
-                      {owned ? (
-                        <button
-                          type="button"
-                          className="btn"
-                          disabled={getHeld(save).id === id}
-                          onClick={() => {
-                            sfx.pickup();
-                            onUpdate({ ...save, ...holdWeapon(save, id) });
-                          }}
-                        >
-                          {getHeld(save).id === id ? tr('In hand', 'Đang cầm') : tr('Use', 'Dùng')}
-                        </button>
-                      ) : (
+                      {owned ? <b>{tr('Yours', 'Bạn có rồi')}</b> : (
                         <button type="button" className="btn btn-main" disabled={save.gold < forge.gold || have < forge.qty} onClick={() => onForgeWeapon(id)}>
                           {tr('Order it', 'Đặt rèn')} <Price gold={forge.gold} have={purse} />
                         </button>

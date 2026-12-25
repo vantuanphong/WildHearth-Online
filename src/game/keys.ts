@@ -21,7 +21,6 @@ export const ACTIONS = {
   bag: { key: 'KeyI', name: ['Bag', 'Túi đồ'] },
   deck: { key: 'KeyC', name: ['Skill cards', 'Thẻ kỹ năng'] },
   pets: { key: 'KeyP', name: ['Pets', 'Thú cưng'] },
-  village: { key: 'KeyB', name: ['Village', 'Làng'] },
   map: { key: 'KeyM', name: ['Map', 'Bản đồ'] },
   book: { key: 'KeyN', name: ['Notebook', 'Sổ tay'] },
   card1: { key: 'Digit1', name: ['Card 1', 'Thẻ 1'] },
