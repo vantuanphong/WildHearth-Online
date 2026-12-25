@@ -353,7 +353,7 @@ export default function App() {
         <HeroProfileModal
           save={save}
           audioPrefs={audioPrefs}
-          initialTab={activeModal === 'settings' ? 'settings' : 'profile'}
+          initialTab={activeModal === 'settings' ? 'settings' : 'gear'}
           onUpdate={handleSaveUpdate}
           onAudioChange={handleAudioChange}
           screenShake={screenShake}

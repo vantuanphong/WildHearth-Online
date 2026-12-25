@@ -327,6 +327,9 @@ export interface PlayerSave {
   /** Places in the lists of colours in heroLook.ts. */
   look?: HeroLook;
   worn?: Worn;
+  /** Clothes owned so far, see wardrobe.ts. */
+  clothes?: ClothesId[];
+  gearSets?: [GearSet | null, GearSet | null];
   presetNames?: [string, string];
   caughtSpecies?: PetSpecies[];
   caughtFishSpecies?: FishId[];
@@ -463,6 +466,14 @@ export type HatId = 'straw';
 export interface Worn {
   outfit?: OutfitId;
   hat?: HatId;
+  hatHidden?: boolean;
+}
+export type ClothesId = OutfitId | HatId;
+
+/** Everything the hero has on, to be put on again with one press. */
+export interface GearSet {
+  weapon: WeaponId;
+  worn?: Worn;
 }
 
 export interface HeroLook {

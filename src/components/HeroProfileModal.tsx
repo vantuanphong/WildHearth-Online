@@ -11,13 +11,14 @@ import { PlayerSave } from '../game/types';
 import { readLook } from '../game/heroLook';
 import { HeroMaker } from './HeroMaker';
 import { HeroPortrait } from './HeroPortrait';
+import { GearTab } from './GearTab';
 import { hasChoiceLeft } from '../game/trades';
 import { TradesTab } from './TradesTab';
 import { DeviceSettings } from './DeviceSettings';
 import { KeysTab } from './KeysTab';
 import { Panel, Section, useNotice } from './Panel';
 
-type ProfileTab = 'profile' | 'trades' | 'settings' | 'controls';
+type ProfileTab = 'gear' | 'profile' | 'trades' | 'settings' | 'controls';
 
 interface HeroProfileModalProps {
   save: PlayerSave;
@@ -47,7 +48,7 @@ function Line({ label, children }: { label: ReactNode; children: ReactNode }) {
 }
 
 export function HeroProfileModal({
-  save, audioPrefs, initialTab = 'profile', onUpdate, onAudioChange, screenShake, onScreenShakeChange, onToggleLanguage, onZoom, onReset, onImport, onClose,
+  save, audioPrefs, initialTab = 'gear', onUpdate, onAudioChange, screenShake, onScreenShakeChange, onToggleLanguage, onZoom, onReset, onImport, onClose,
 }: HeroProfileModalProps) {
   const lang = save.language ?? 'en';
   const tr = (en: string, vi: string) => t(lang, en, vi);
@@ -116,6 +117,7 @@ export function HeroProfileModal({
       <HeroMaker
         lang={lang}
         look={readLook(save.look)}
+        clothes={save.worn}
         onDone={(look) => {
           onUpdate({ ...save, look });
           setDyeing(false);
@@ -144,17 +146,20 @@ export function HeroProfileModal({
       title={tab === 'settings' ? tr('Settings', 'Cài đặt') : tab === 'controls' ? tr('Keys', 'Phím tắt') : tr('Hero', 'Nhân vật')}
       lang={lang}
       tabs={[
-        { id: 'profile', label: tr('Hero', 'Nhân vật') },
+        { id: 'gear', label: tr('Gear', 'Trang bị') },
+        { id: 'profile', label: `${tr('Stats', 'Chỉ số')}${free > 0 ? ' (!)' : ''}` },
         { id: 'trades', label: `${tr('Trades', 'Nghề')}${hasChoiceLeft(save) ? ' (!)' : ''}` },
         { id: 'settings', label: tr('Settings', 'Cài đặt') },
         { id: 'controls', label: tr('Keys', 'Phím tắt') },
       ]}
       tab={tab}
       onTab={setTab}
-      narrow
+      middling
       notice={notice}
       onClose={onClose}
     >
+      {tab === 'gear' && <GearTab save={save} onUpdate={onUpdate} onDye={() => setDyeing(true)} flash={flash} />}
+
       {tab === 'profile' && (
         <>
           <div className="mb-6 flex items-end gap-4">
@@ -174,9 +179,6 @@ export function HeroProfileModal({
                 }}
                 className="panel-input font-display w-full text-2xl"
               />
-              <button type="button" className="btn mt-2" onClick={() => setDyeing(true)}>
-                {tr('Hair, skin and clothes', 'Đổi màu tóc, da, áo')}
-              </button>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <span className="text-soft mr-1 text-sm">{tr('Aura', 'Vòng sáng')}</span>
                 {HERO_TINTS.map((tint) => (

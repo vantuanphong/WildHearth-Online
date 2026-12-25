@@ -860,6 +860,12 @@ export function getFarmPlotPosition(index: number): { x: number; y: number } {
   return { x: 280 + col * 62, y: 620 + row * 60 };
 }
 
+/** The beds that touch this one, out of the first `open`. */
+export function getBedsBeside(index: number, open: number): number[] {
+  const col = index % 4;
+  return [col > 0 ? index - 1 : -1, col < 3 ? index + 1 : -1, index - 4, index + 4].filter((i) => i >= 0 && i < open);
+}
+
 export function createInitialSave(): PlayerSave {
   const starter1 = generateCard('sweep', 'common');
   const starter2 = generateCard('launch', 'rare');

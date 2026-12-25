@@ -14,6 +14,8 @@ interface PanelProps<T extends string> {
   onTab?: (tab: T) => void;
   notice?: string | null;
   narrow?: boolean;
+  /** Between narrow and full width. */
+  middling?: boolean;
   /** Lays the contents on a wooden counter instead of paper. */
   counter?: boolean;
   /** As tall as what is in it, up to the usual height. */
@@ -24,7 +26,7 @@ interface PanelProps<T extends string> {
 
 /** The wooden frame with a sheet of paper that every in-game screen is laid out on. */
 export function Panel<T extends string>({
-  title, lang, purse, tabs, tab, onTab, notice, narrow, counter, fit, onClose, children,
+  title, lang, purse, tabs, tab, onTab, notice, narrow, middling, counter, fit, onClose, children,
 }: PanelProps<T>) {
   const label = typeof title === 'string' ? title : undefined;
   const sheet = useRef<HTMLDivElement | null>(null);
@@ -40,7 +42,7 @@ export function Panel<T extends string>({
       className="fixed inset-0 z-40 flex items-center justify-center bg-[#140E0A]/70 sm:p-4"
       onClick={onClose}
     >
-      <div className={`panel ${fit ? 'panel-fit' : ''} ${narrow ? 'sm:max-w-2xl' : 'sm:max-w-4xl'}`} onClick={(e) => e.stopPropagation()}>
+      <div className={`panel ${fit ? 'panel-fit' : ''} ${narrow ? 'sm:max-w-2xl' : middling ? 'sm:max-w-3xl' : 'sm:max-w-4xl'}`} onClick={(e) => e.stopPropagation()}>
         <header className="flex items-center gap-4 pr-1 pl-3">
           <h2 className="font-display flex-1 truncate py-2 text-3xl leading-none">{title}</h2>
           {purse && (

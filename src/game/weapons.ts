@@ -11,6 +11,7 @@ export interface Weapon {
   id: WeaponId;
   family: WeaponType;
   name: [en: string, vi: string];
+  does: [en: string, vi: string];
   dmg: number;
   /** How often it strikes, against the plain sword. */
   speed: number;
@@ -29,17 +30,19 @@ export interface Weapon {
    */
   heavy?: { power: number; cards: number; reach: number; radius: number };
   /** What Bram asks for one. Without this everybody has it from the start. */
-  forge?: { ore: OreId; qty: number; gold: number; note: [en: string, vi: string] };
+  forge?: { ore: OreId; qty: number; gold: number };
 }
 
 export const WEAPONS: Record<WeaponId, Weapon> = {
-  sword: { id: 'sword', family: 'sword', name: ['Iron Sword', 'Kiếm Sắt'], dmg: 17, speed: 1, walk: 210, sprite: 'weaponSword', tall: 28, grip: [0.22, 0.78], turn: Math.PI / 4 },
-  bow: { id: 'bow', family: 'bow', name: ['Wind Bow', 'Cung Gió'], dmg: 14, speed: 1.15, walk: 231, sprite: 'weaponBow', tall: 34, grip: [-0.3, 0.5], turn: 0 },
-  staff: { id: 'staff', family: 'staff', name: ['Leaf Staff', 'Gậy Lá'], dmg: 15, speed: 0.96, walk: 210, sprite: 'weaponStaff', tall: 30, grip: [0.22, 0.78], turn: Math.PI / 4 },
+  sword: { id: 'sword', family: 'sword', name: ['Iron Sword', 'Kiếm Sắt'], does: ['Cuts everyone in front of you. Good for blocking.', 'Chém trúng cả đám trước mặt. Đỡ đòn tốt.'], dmg: 17, speed: 1, walk: 210, sprite: 'weaponSword', tall: 28, grip: [0.22, 0.78], turn: Math.PI / 4 },
+  bow: { id: 'bow', family: 'bow', name: ['Wind Bow', 'Cung Gió'], does: ['Three arrows from far off. Light on your feet.', 'Bắn ba mũi từ xa. Cầm chạy nhanh hơn.'], dmg: 14, speed: 1.15, walk: 231, sprite: 'weaponBow', tall: 34, grip: [-0.3, 0.5], turn: 0 },
+  staff: { id: 'staff', family: 'staff', name: ['Leaf Staff', 'Gậy Lá'], does: ['Sends out a wave that goes through every monster.', 'Phóng luồng phép xuyên qua cả hàng quái.'], dmg: 15, speed: 0.96, walk: 210, sprite: 'weaponStaff', tall: 30, grip: [0.22, 0.78], turn: Math.PI / 4 },
   greatsword: {
-    id: 'greatsword', family: 'sword', name: ['Boulder Greatsword', 'Đại Kiếm Đá Tảng'], dmg: 17, speed: 0.85, walk: 196, sprite: 'weaponGreatsword', tall: 66, grip: [0.5, 0.84], turn: Math.PI / 2,
+    id: 'greatsword', family: 'sword', name: ['Boulder Greatsword', 'Đại Kiếm Đá Tảng'],
+    does: ['Slow to lift. Small monsters go flying when it lands.', 'Nhấc lên chậm. Bổ xuống là quái nhỏ văng xa.'],
+    dmg: 17, speed: 0.85, walk: 196, sprite: 'weaponGreatsword', tall: 66, grip: [0.5, 0.84], turn: Math.PI / 2,
     heavy: { power: 2.4, cards: 1.85, reach: 50, radius: 58 },
-    forge: { ore: 'iron', qty: 8, gold: 450, note: ['Slow to lift. Small monsters go flying when it lands.', 'Nhấc lên chậm. Bổ xuống là quái nhỏ văng xa.'] },
+    forge: { ore: 'iron', qty: 8, gold: 450 },
   },
 };
 
