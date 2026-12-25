@@ -56,7 +56,7 @@ Thợ mộc Otto kể gần cầu tàu từng có Tháp Đèn do ông nội mìn
 | Nora | gác cổng, dạy Chuông Rơi | Đếm từng người ra vào, sổ luôn thiếu một. |
 | Hana | đầu bếp | Đoán món hầm của bà mình, vì bà không ghi lại. |
 | Mina | tạp hóa | Khởi nghiệp với đúng một thùng táo. |
-| Rowan | nông dân | Chia rau cho slime, giờ tụi nó tưới ruộng giúp. |
+| Rowan | nông dân | Chia quả cho slime, giờ tụi nó tưới ruộng giúp. |
 | Lila | mua thú cưng | Quý bạn vì bạn biết chờ. |
 | Wren | nuôi ong | Ở cách biển một buổi đi bộ mà chưa ra biển lần nào. |
 | Jun | lữ khách | Định ở lại một đêm, mà là từ hồi mùa xuân. |
@@ -65,6 +65,7 @@ Thợ mộc Otto kể gần cầu tàu từng có Tháp Đèn do ông nội mìn
 ## 5. Chưa làm
 
 **Bạn đã chốt hướng:**
+- Chim ưng giữ gió là để chặn một thứ ở ngoài biển. Thả gió ra thì thứ đó thức dậy.
 - Biển sâu, với rùa khổng lồ và Kraken là hai con mạnh nhất.
 - Qua hết biển là vùng đất phép thuật kiểu khoa học kỹ nghệ, có học viện và khinh khí cầu.
 - Qua Rừng Sương Mù, đi thật xa, là một tông môn.
@@ -77,7 +78,7 @@ Thợ mộc Otto kể gần cầu tàu từng có Tháp Đèn do ông nội mìn
 - Bức vẽ giống bạn, và câu Iris nói thẻ của bạn có người vẽ từ trước khi bạn sinh ra: có thể là chìa khóa để gộp hai thế giới.
 
 **Cần bạn quyết:**
-1. Vì sao chim ưng giữ gió lại? Game chưa nói. Mình gợi ý: nó giữ gió để chặn một thứ ở ngoài biển. Thả gió ra thì thứ đó thức dậy, vậy là nối thẳng từ núi ra biển.
+1. Hạ chim ưng xong thì mở đường về phía nào? Mình đề xuất phía tây, ra biển sâu.
 2. Nhân vật chính từ đâu tới? Game cũng chưa nói.
 3. Rùa khổng lồ là quái để đánh, hay là bạn để dỗ dành?
 4. "Trung đông" ở hướng đông là Ả Rập sa mạc, hay là phương Đông kiểu tu tiên?
