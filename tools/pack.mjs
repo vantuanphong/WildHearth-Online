@@ -1,5 +1,5 @@
 /*
- * Makes the web version to hand out: release/wildhearth-web.zip, with index.html at its top the way
+ * Makes the web version to hand out: release/bring-back-the-wind.zip, with index.html at its top the way
  * itch.io wants it.
  *
  *     npm run pack
@@ -12,7 +12,7 @@ import { join, relative, sep } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 
 const OUT = 'release/web';
-const ZIP = 'release/wildhearth-web.zip';
+const ZIP = 'release/bring-back-the-wind.zip';
 // What itch.io takes for a game played in the page
 const MOST_FILES = 1000;
 const MOST_BYTES = 500 * 1024 * 1024;

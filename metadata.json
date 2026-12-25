@@ -1,6 +1,6 @@
 {
-  "name": "WildHearth Online",
-  "description": "Cozy 2D pixel RPG about hunting monsters, building combo card decks, taming pets, farming, cooking, and fishing.",
+  "name": "Bring Back the Wind",
+  "description": "A cozy pixel RPG. Tie monsters up and feed them until they like you, learn to run on water and fly on a sword, and bring the wind back to the village.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

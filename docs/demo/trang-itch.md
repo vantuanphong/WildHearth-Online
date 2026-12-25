@@ -1,6 +1,8 @@
 # Trang itch.io cho bản demo
 
-Đóng gói: `npm run pack`, rồi tải lên file `release/wildhearth-web.zip`.
+Tên: **Bring Back the Wind**, tiếng Việt là **Mang Gió Về**. Tên cũ WildHearth đã có game khác trên Steam dùng.
+
+Đóng gói: `npm run pack`, rồi tải lên file `release/bring-back-the-wind.zip`.
 
 ## Chọn trong form của itch.io
 

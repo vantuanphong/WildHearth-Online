@@ -21,6 +21,7 @@ import { readOres, readTrades } from './trades';
 import { readArms, readFamily, readHeld } from './weapons';
 import { TEAM_SIZE, TRAITS, pickActive, sizeFromUid, traitsFromUid } from './pets';
 
+// These keep the game's first name, or saves made under it would be lost
 const STORAGE_KEY = 'wildhearth_online_save_v1';
 
 const LANGUAGE_KEY = 'wildhearth_language_v1';

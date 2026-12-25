@@ -62,7 +62,7 @@ export function HeroProfileModal({
     const url = URL.createObjectURL(new Blob([JSON.stringify(save)], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `wildhearth-day${save.dayCount}-lv${save.level}.json`;
+    link.download = `bring-back-the-wind-day${save.dayCount}-lv${save.level}.json`;
     link.click();
     URL.revokeObjectURL(url);
     flash(tr('Save file downloaded', 'Đã tải bản lưu về máy'));
@@ -296,7 +296,7 @@ export function HeroProfileModal({
               <>
                 <span className="w-full font-bold">{tr('Replace the game you are playing with the one in the file?', 'Thay game đang chơi bằng bản trong file?')}</span>
                 <button type="button" className="btn btn-danger" onClick={() => {
-                  if (!onImport(found)) flash(tr('That file is not a WildHearth save', 'File này không phải bản lưu của game'));
+                  if (!onImport(found)) flash(tr('That file is not a save of this game', 'File này không phải bản lưu của game'));
                   setFound(null);
                 }}>
                   {tr('Replace', 'Thay luôn')}
