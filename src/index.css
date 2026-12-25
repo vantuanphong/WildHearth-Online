@@ -154,6 +154,10 @@ h2, h3, h4 { font-weight: 400; }
 .hud-tasks li + li { margin-top: 2px; }
 .hud-touch .hud-tasks { max-width: 160px; margin-top: 4px; padding: 3px 7px; font-size: 13px; line-height: 1.25; }
 
+/* Which screens the triggers lead to, for whoever holds a controller */
+.pad-turn { display: none; }
+[data-pad] .pad-turn { display: flex; align-items: center; gap: 8px; position: fixed; bottom: 6px; z-index: 50; color: #FFF1D0; font-weight: 700; text-shadow: 1px 1px 0 #1A0E07; }
+
 /* A boss shows itself */
 .boss-bars { position: absolute; inset: 0; z-index: -1; visibility: visible; }
 .boss-bars::before, .boss-bars::after { content: ''; position: absolute; left: 0; right: 0; height: 0; background: #140C07; transition: height 320ms ease-out; }

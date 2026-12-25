@@ -1,4 +1,4 @@
-import { RefObject, useEffect } from 'react';
+import { RefObject, useEffect, useRef } from 'react';
 import { WildHearthEngine } from '../game/engine';
 import { Action } from '../game/keys';
 import { getSettings } from '../game/settings';
@@ -61,7 +61,9 @@ function nextTab(menu: Element, by: number) {
 }
 
 /** Plays the game and its menus with a controller. Costs nothing until one is plugged in. */
-export function useGamepad(engine: RefObject<WildHearthEngine | null>, inMenu: boolean) {
+export function useGamepad(engine: RefObject<WildHearthEngine | null>, inMenu: boolean, onTurn: (by: number) => void) {
+  const turn = useRef(onTurn);
+  turn.current = onTurn;
   useEffect(() => {
     let frame = 0;
     let held = new Set<number>();
@@ -117,6 +119,8 @@ export function useGamepad(engine: RefObject<WildHearthEngine | null>, inMenu: b
         }
         if (pressed.includes(4)) nextTab(menu, -1);
         if (pressed.includes(5)) nextTab(menu, 1);
+        if (pressed.includes(6)) turn.current(-1);
+        if (pressed.includes(7)) turn.current(1);
         return;
       }
       const [x = 0, y = 0] = pad.axes;

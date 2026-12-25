@@ -40,6 +40,20 @@ import { HeroLook, LanguageCode, LiveHudSnapshot, PlayerSave } from './game/type
 
 type ActiveModal = null | 'bag' | 'deck' | 'pets' | 'shop' | 'forge' | 'kitchen' | 'home' | 'profile' | 'settings' | 'quests' | 'map' | 'tv' | 'gift' | 'lesson' | 'story' | 'favor' | 'press' | 'tower' | 'book';
 
+const SCREENS: Array<{ id: ActiveModal; name: [en: string, vi: string] }> = [
+  { id: 'bag', name: ['Bag', 'Túi đồ'] },
+  { id: 'deck', name: ['Cards', 'Thẻ'] },
+  { id: 'pets', name: ['Pets', 'Thú cưng'] },
+  { id: 'profile', name: ['Hero', 'Nhân vật'] },
+  { id: 'book', name: ['Notebook', 'Sổ tay'] },
+  { id: 'map', name: ['Map', 'Bản đồ'] },
+  { id: 'settings', name: ['Settings', 'Cài đặt'] },
+];
+function getScreenBeside(now: ActiveModal, by: number): ActiveModal {
+  const at = SCREENS.findIndex((s) => s.id === now);
+  return at < 0 ? null : SCREENS[(at + by + SCREENS.length) % SCREENS.length].id;
+}
+
 export default function App() {
   const [screen, setScreen] = useState<'title' | 'making' | 'playing'>('title');
   const [hasSave, setHasSave] = useState<boolean>(() => hasSavedGame());
@@ -67,7 +81,9 @@ export default function App() {
     document.documentElement.lang = save.language ?? 'en';
   }, [save.language]);
   useEffect(prepareWorld, []);
-  useGamepad(engineRef, screen !== 'playing' || activeModal !== null);
+  /** The triggers of a controller leaf through the player's own screens, never into a shop. */
+  const turnScreen = (by: number) => setActiveModal((now) => getScreenBeside(now, by) ?? now);
+  useGamepad(engineRef, screen !== 'playing' || activeModal !== null, turnScreen);
 
   useEffect(() => {
     if (screen !== 'playing' || !canvasRef.current) return;
@@ -318,6 +334,15 @@ export default function App() {
           onClose={() => setActiveModal(null)}
         />
       )}
+
+      {[-1, 1].map((by) => {
+        const beside = SCREENS.find((s) => s.id === getScreenBeside(activeModal, by));
+        return beside && (
+          <p key={by} className={`pad-turn ${by < 0 ? 'left-3' : 'right-3'}`}>
+            <kbd className="hud-kbd">{by < 0 ? 'LT' : 'RT'}</kbd> {beside.name[save.language === 'vi' ? 1 : 0]}
+          </p>
+        );
+      })}
 
       {activeModal === 'book' && <HandbookModal save={save} onUpdate={handleSaveUpdate} onClose={() => setActiveModal(null)} />}
 
