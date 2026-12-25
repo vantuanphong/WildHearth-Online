@@ -12,7 +12,9 @@ import { HeroMaker } from './HeroMaker';
 import { HeroPortrait } from './HeroPortrait';
 import { hasChoiceLeft } from '../game/trades';
 import { TradesTab } from './TradesTab';
+import { DeviceSettings } from './DeviceSettings';
 import { FishBook } from './FishBook';
+import { KeysTab } from './KeysTab';
 import { Panel, Section, useNotice } from './Panel';
 
 type ProfileTab = 'profile' | 'trades' | 'fish' | 'settings' | 'controls';
@@ -137,28 +139,6 @@ export function HeroProfileModal({
     ['Back', tr('Map', 'Bản đồ')],
     ['L3 / R3', tr('Next rope or food / Pets', 'Đổi dây, đổi món / Thú cưng')],
   ];
-  const keys: Array<[string, string]> = [
-    ['W A S D', tr('Move', 'Di chuyển')],
-    [tr('Left mouse', 'Chuột trái'), tr('Attack, hold for a combo', 'Đánh, giữ để ra combo')],
-    [tr('Right mouse', 'Chuột phải'), tr('Block, time it to parry', 'Đỡ, đúng lúc sẽ phản đòn')],
-    ['Space', tr('Dash', 'Lướt né')],
-    ['V', tr('Jump; again in the air to go higher, up onto roofs', 'Nhảy; bấm lần nữa trên không để lên cao hơn, lên được mái nhà')],
-    ['X', tr('In the air: Falling Bell. On the ground: Still Breath', 'Trên không: Chuông Rơi. Dưới đất: Tĩnh Tức')],
-    ['1 - 0', tr('Use a card', 'Dùng thẻ')],
-    ['Q', tr('Next weapon', 'Đổi vũ khí')],
-    ['E', tr('Talk, farm, fish', 'Nói chuyện, làm vườn, câu cá')],
-    ['F', tr('Tie up and feed a worn-out monster, give a gift', 'Trói và cho quái ăn, tặng quà')],
-    ['G', tr('Next rope, food or bait', 'Đổi dây, món ăn, mồi câu')],
-    ['R', tr('Drink a potion', 'Uống bình máu')],
-    ['Tab', tr('Next pet', 'Đổi thú cưng')],
-    ['H', tr('Ride your pet, get off', 'Cưỡi thú, xuống')],
-    ['M', tr('Map', 'Bản đồ')],
-    ['I', tr('Bag', 'Túi đồ')],
-    ['C', tr('Skill cards', 'Thẻ kỹ năng')],
-    ['P', tr('Pets', 'Thú cưng')],
-    ['B', tr('Village', 'Làng')],
-  ];
-
   return (
     <Panel
       title={tab === 'settings' ? tr('Settings', 'Cài đặt') : tab === 'controls' ? tr('Keys', 'Phím tắt') : tr('Hero', 'Nhân vật')}
@@ -296,15 +276,6 @@ export function HeroProfileModal({
               +
             </button>
           </Line>
-          <Line label={tr('Screen shake', 'Rung màn hình')}>
-            <input
-              type="checkbox"
-              checked={screenShake}
-              aria-label={tr('Screen shake', 'Rung màn hình')}
-              onChange={(e) => onScreenShakeChange(e.target.checked)}
-              className="h-6 w-6 accent-[#C8702A]"
-            />
-          </Line>
           <Line label={tr('Sound', 'Âm thanh')}>
             <input
               type="checkbox"
@@ -316,6 +287,7 @@ export function HeroProfileModal({
           </Line>
           {volume(tr('Music', 'Nhạc'), 'bgmVolume')}
           {volume(tr('Effects', 'Hiệu ứng'), 'sfxVolume')}
+          <DeviceSettings lang={lang} screenShake={screenShake} onScreenShakeChange={onScreenShakeChange} flash={flash} />
           <h3 className="font-display mt-6 text-2xl leading-none">{tr('Save file', 'Bản lưu')}</h3>
           <p className="text-soft mt-1 mb-2 text-sm">
             {tr('The game saves itself in this browser. Keep a file too, in case the browser is cleared or you change computers.', 'Game tự lưu trong trình duyệt này. Nên giữ thêm một file, phòng khi xóa dữ liệu trình duyệt hoặc đổi máy.')}
@@ -385,13 +357,7 @@ export function HeroProfileModal({
 
       {tab === 'controls' && (
         <>
-        <div className="grid gap-x-10 sm:grid-cols-2">
-          {keys.map(([key, action]) => (
-            <Line key={key} label={action}>
-              <kbd className="hud-kbd">{key}</kbd>
-            </Line>
-          ))}
-        </div>
+        <KeysTab lang={lang} flash={flash} />
         <h3 className="font-display mt-6 mb-1 text-2xl leading-none">{tr('Controller', 'Tay cầm')}</h3>
         <div className="grid gap-x-10 sm:grid-cols-2">
           {pad.map(([key, action]) => (

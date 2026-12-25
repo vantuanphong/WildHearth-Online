@@ -6,6 +6,8 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // Works from any folder, as on itch.io
+    base: './',
     plugins: [
       react(),
       tailwindcss(),

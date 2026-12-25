@@ -113,6 +113,9 @@ import { BUSH_PLANT, FRUIT_META, FRUIT_PLANTS, FruitPlant, TREE_PLANT, getFruitL
 import { TUTORIAL, TutorialStep, getTutorialStep } from './tutorial';
 import { GIRTH, HOVER, ROPE_AT, MONSTER_HEIGHT, getMonsterImage, getStep, hasPoses, whiten } from './monsterArt';
 import { CHEST, FARM_SOLIDS, FarmScene, PRESS, PRESS_SOLID, TROUGH } from './farmScene';
+import { CARD_KEYS, findAction, plainCode } from './keys';
+import { Pace } from './pace';
+import { fillKeys, getSettings, onSettings } from './settings';
 import { JUICES, JUICE_REGEN, JUICE_SECONDS, countJuice, emptyPress, runPress } from './press';
 import { TROUGH_ROOM, emptyChest, getGrowthHelp, getPressHand, listBox, runFarm } from './petWork';
 import { ROPES, ROPE_KINDS, addRopes, countRopes, getRopeInHand, nextRope } from './ropes';
@@ -199,6 +202,8 @@ export interface EngineCallbacks {
   onHudUpdate: (snapshot: LiveHudSnapshot) => void;
   onSaveChange: (save: PlayerSave) => void;
   onOpenModal: (modal: NpcService | 'bag' | 'press', host?: string) => void;
+  /** Frames have been coming slowly for a while, and nobody has been told yet. */
+  onSlow: () => void;
 }
 
 const HAZARD_COLOR: Record<HazardKind, string> = { rock: '#F2A33C', fire: '#FF5A2E', ice: '#7CD8FF', spore: '#C070E0', moon: '#B07CFF', bolt: '#E08A14' };
@@ -317,6 +322,11 @@ export class WildHearthEngine {
   private indoors: { room: Room; door: Door; people: Villager[] } | null = null;
   /** Fades in from black after going through a door. */
   private doorFade = 0;
+  /** Size of the view as the page sees it. */
+  private wide = 1280;
+  private tall = 760;
+  /** Picture dots per page dot. With low graphics the world is painted one to one and the browser enlarges it. */
+  private sharp = 1;
   private camZoom = 1.65;
   private targetZoom = 1.65;
 
@@ -405,6 +415,7 @@ export class WildHearthEngine {
 
   // Impact UX & living environment feedback state (bounded caps for rock-solid 60 FPS)
   private zoomPunch = 0;
+  private pace = new Pace();
   private slowMoTimer = 0;
   private hitCombo = 0;
   private hitComboTimer = 0;
@@ -565,6 +576,7 @@ export class WildHearthEngine {
       const rawDt = (now - this.lastTime) / 1000;
       this.lastTime = now;
       const dt = Math.min(0.05, Math.max(0.001, rawDt));
+      if (this.pace.isSlow(rawDt, this.paused)) this.callbacks.onSlow();
       if (!this.paused) {
         this.update(dt);
       }
@@ -989,7 +1001,7 @@ export class WildHearthEngine {
     }
     if (this.indoors || this.drill || this.swimming || this.washed || this.sunk || this.plunge > 0) return;
     if (this.riding) {
-      this.showToast(this.tr('Get off your pet to jump (H)', 'Xuống thú rồi mới nhảy được (H)'), 'info');
+      this.showToast(this.tr('Get off your pet to jump ({ride})', 'Xuống thú rồi mới nhảy được ({ride})'), 'info');
       return;
     }
     if (this.jump?.phase === 'air' && !this.jump.twice && this.dashTimer <= 0 && this.stamina >= JUMP_COST) {
@@ -1576,7 +1588,7 @@ export class WildHearthEngine {
       this.showToast(
         team.length > 1
           ? this.tr('The others are resting until morning', 'Mấy con kia đang nghỉ, sáng mai mới khỏe')
-          : this.tr('No one else in your team. Press P to add more.', 'Đội chưa có con nào khác. Bấm P để thêm.'),
+          : this.tr('No one else in your team. Press {pets} to add more.', 'Đội chưa có con nào khác. Bấm {pets} để thêm.'),
         'info'
       );
       return;
@@ -1952,8 +1964,8 @@ export class WildHearthEngine {
 
   private renderIndoors({ room, people }: { room: Room; people: Villager[] }) {
     const { ctx } = this;
-    const vw = this.canvas.width;
-    const vh = this.canvas.height;
+    const vw = this.wide;
+    const vh = this.tall;
     const sky = getSkyColor(this.save.timeOfDay, this.save.weather, this.prevWeather, this.weatherBlend);
     const night = getDarkness(sky);
     this.snapCamera();
@@ -2016,10 +2028,10 @@ export class WildHearthEngine {
   }
 
   private paintView() {
-    const scale = this.canvas.width < this.canvas.height ? this.canvas.height / 330 : this.canvas.height / 230;
+    const scale = this.wide < this.tall ? this.tall / 330 : this.tall / 230;
     const { weather } = this.save;
     const look = {
-      w: Math.ceil(this.canvas.width / scale), h: Math.ceil(this.canvas.height / scale), hour: getHour(this.save.timeOfDay) % 24,
+      w: Math.ceil(this.wide / scale), h: Math.ceil(this.tall / scale), hour: getHour(this.save.timeOfDay) % 24,
       gloom: weather === 'sunny' || weather === 'autumn' ? 0 : weather === 'snow' ? 0.6 : 1, snow: weather === 'snow',
     };
     const view = paintVista(look);
@@ -2059,9 +2071,9 @@ export class WildHearthEngine {
   private renderVista({ view, ledge }: { view: Vista; ledge: HTMLCanvasElement }) {
     const ctx = this.ctx;
     const { w, h } = view.look;
-    const scale = this.canvas.height / h;
+    const scale = this.tall / h;
     ctx.imageSmoothingEnabled = false;
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.setTransform(scale * this.sharp, 0, 0, scale * this.sharp, 0, 0);
     ctx.drawImage(view.image, 0, 0);
     drawVistaLife(ctx, view, this.elapsed);
     ctx.drawImage(ledge, 0, 0);
@@ -2081,10 +2093,10 @@ export class WildHearthEngine {
     if (hero) stand(hero, w * seat, 28, 0.2);
     const petImage = pet && this.getPetPose(pet).standing;
     if (pet && petImage) stand(petImage, w * seat - 24 - this.getPetHeight(pet) * 0.1, Math.min(38, this.getPetHeight(pet) * 0.55), 0);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.setTransform(this.sharp, 0, 0, this.sharp, 0, 0);
     if (this.doorFade > 0) {
       ctx.fillStyle = `rgba(16, 12, 20, ${Math.min(1, this.doorFade)})`;
-      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      ctx.fillRect(0, 0, this.wide, this.tall);
     }
   }
 
@@ -2284,7 +2296,7 @@ export class WildHearthEngine {
       sfx.levelUp();
       this.pushLight(camp.x, camp.y - 10, 220, '#FFB059', 0.9, 1);
       for (let i = 0; i < 18; i += 1) this.spawnParticle(camp.x, camp.y - 8, (Math.random() - 0.5) * 70, -50 - Math.random() * 80, i % 2 ? '#FFD873' : '#F58A2E', 4, 0.9, 'circle', { glow: true });
-      this.showToast(this.tr(`${camp.name[0]} is lit. You can come back here from the map (M).`, `Đã nhóm lửa ${camp.name[1]}. Từ giờ mở bản đồ (M) là về đây được.`), 'gold');
+      this.showToast(this.tr(`${camp.name[0]} is lit. You can come back here from the map ({map}).`, `Đã nhóm lửa ${camp.name[1]}. Từ giờ mở bản đồ ({map}) là về đây được.`), 'gold');
       const told = this.getStoryNow();
       if (told?.kind === 'camp' && told.camp === camp.id) this.moveStory();
     } else {
@@ -4118,10 +4130,11 @@ export class WildHearthEngine {
   private getMoveVector(): { x: number; y: number } {
     let mx = this.joyX;
     let my = this.joyY;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) my -= 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) my += 1;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) mx -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) mx += 1;
+    const { keys } = getSettings();
+    if (this.keys.has(keys.up) || this.keys.has('ArrowUp')) my -= 1;
+    if (this.keys.has(keys.down) || this.keys.has('ArrowDown')) my += 1;
+    if (this.keys.has(keys.left) || this.keys.has('ArrowLeft')) mx -= 1;
+    if (this.keys.has(keys.right) || this.keys.has('ArrowRight')) mx += 1;
     const len = Math.hypot(mx, my);
     if (len > 1) {
       mx /= len;
@@ -4133,44 +4146,42 @@ export class WildHearthEngine {
   private onKeyDown = (e: KeyboardEvent) => {
     if (this.paused) return;
     sfx.startAmbience();
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) {
-      e.preventDefault();
-    }
-    this.keys.add(e.code);
+    // Copying, reloading and the like are the browser's business
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const code = plainCode(e.code);
+    const action = findAction(getSettings().keys, code);
+    // Or the page would scroll, search or jump to its next button
+    if (action || code.startsWith('Arrow') || code === 'Tab') e.preventDefault();
+    this.keys.add(code);
 
-    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.setBlockingState(true);
-    if (e.code === 'KeyJ') this.performAttack();
+    if (action === 'block') this.setBlockingState(true);
+    if (action === 'attack') this.performAttack();
 
     // Prevent key-repeat from spamming consumables, ropes, modals, or weapon swaps
     if (e.repeat) return;
-    if (e.code === 'Space') this.triggerDash();
-    if (e.code === 'KeyV' && !e.repeat) this.triggerJump();
-    if (e.code === 'KeyX') this.triggerArt();
-    if (e.code === 'Tab') this.cyclePet();
-    if (e.code === 'KeyF') this.triggerTame();
-    if (e.code === 'KeyG') this.cycleHeld();
-    if (e.code === 'KeyH') this.toggleRide();
-    if (e.code === 'KeyE') this.triggerInteract();
-    if (e.code === 'Escape' && this.placing) this.stopPlacing();
-    if (e.code === 'KeyQ') this.cycleWeapon();
-    if (e.code === 'KeyR') this.triggerPotion();
-    if (e.code === 'KeyI') this.callbacks.onOpenModal('bag');
-    if (e.code === 'KeyC') this.callbacks.onOpenModal('deck');
-    if (e.code === 'KeyP') this.callbacks.onOpenModal('pets');
-    if (e.code === 'KeyB') this.callbacks.onOpenModal('shop');
-    if (e.code === 'KeyM') this.callbacks.onOpenModal('map');
-
-    // Direct 1..9, 0 manual card slots
-    if (e.code.startsWith('Digit')) {
-      const num = parseInt(e.code.replace('Digit', ''), 10);
-      const slotIdx = num === 0 ? 9 : num - 1;
-      if (!Number.isNaN(slotIdx)) this.triggerManualCard(slotIdx);
-    }
+    if (code === 'Escape' && this.placing) this.stopPlacing();
+    if (action === 'dash') this.triggerDash();
+    if (action === 'jump') this.triggerJump();
+    if (action === 'art') this.triggerArt();
+    if (action === 'pet') this.cyclePet();
+    if (action === 'tie') this.triggerTame();
+    if (action === 'other') this.cycleHeld();
+    if (action === 'ride') this.toggleRide();
+    if (action === 'use') this.triggerInteract();
+    if (action === 'weapon') this.cycleWeapon();
+    if (action === 'potion') this.triggerPotion();
+    if (action === 'bag') this.callbacks.onOpenModal('bag');
+    if (action === 'deck') this.callbacks.onOpenModal('deck');
+    if (action === 'pets') this.callbacks.onOpenModal('pets');
+    if (action === 'village') this.callbacks.onOpenModal('shop');
+    if (action === 'map') this.callbacks.onOpenModal('map');
+    if (action?.startsWith('card')) this.triggerManualCard(CARD_KEYS.indexOf(action));
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
-    this.keys.delete(e.code);
-    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+    const code = plainCode(e.code);
+    this.keys.delete(code);
+    if (code === getSettings().keys.block) {
       if (!this.mouseDownRight) this.setBlockingState(false);
     }
   };
@@ -4295,7 +4306,7 @@ export class WildHearthEngine {
     if (e.button === 0) this.mouseDownLeft = false;
     if (e.button === 2) {
       this.mouseDownRight = false;
-      if (!this.keys.has('ShiftLeft') && !this.keys.has('ShiftRight')) {
+      if (!this.keys.has(getSettings().keys.block)) {
         this.setBlockingState(false);
       }
     }
@@ -4317,6 +4328,7 @@ export class WildHearthEngine {
   /** Returns the zoom level it settled on. */
   public adjustZoom(delta: number): number {
     this.targetZoom = Math.max(1.2, Math.min(2.2, this.targetZoom + delta));
+    if (this.sharp < 1 && delta) this.resize();
     return this.targetZoom;
   }
 
@@ -4336,14 +4348,14 @@ export class WildHearthEngine {
 
   private snapCamera() {
     if (this.indoors) {
-      const view = getRoomView(this.indoors.room, this.canvas.width, this.canvas.height, { x: this.px, y: this.py });
+      const view = getRoomView(this.indoors.room, this.wide, this.tall, { x: this.px, y: this.py });
       this.camZoom = view.zoom;
       this.camX = view.camX;
       this.camY = view.camY;
       return;
     }
-    const viewW = this.canvas.width / this.camZoom;
-    const viewH = this.canvas.height / this.camZoom;
+    const viewW = this.wide / this.camZoom;
+    const viewH = this.tall / this.camZoom;
     const totalW = WORLD_WIDTH - WORLD_MIN_X;
     const maxCamX = Math.max(WORLD_MIN_X, WORLD_WIDTH - viewW);
     const maxCamY = Math.max(0, WORLD_HEIGHT - viewH);
@@ -4354,9 +4366,14 @@ export class WildHearthEngine {
     this.camY = maxCamY > 0 ? Math.max(NORTH_TOP, Math.min(maxCamY, this.py - viewH / 2)) : (WORLD_HEIGHT - viewH) / 2;
   }
 
+  private stopSettings = () => {};
   private onLeave = () => writeSave(this.save);
 
   private bindEvents() {
+    this.stopSettings = onSettings(() => {
+      this.keys.clear();
+      this.resize();
+    });
     window.addEventListener('pagehide', this.onLeave);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
@@ -4371,6 +4388,7 @@ export class WildHearthEngine {
   }
 
   private unbindEvents() {
+    this.stopSettings();
     window.removeEventListener('pagehide', this.onLeave);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
@@ -4388,8 +4406,11 @@ export class WildHearthEngine {
     const rect = this.canvas.parentElement?.getBoundingClientRect();
     const w = Math.max(320, Math.floor(rect?.width ?? window.innerWidth));
     const h = Math.max(240, Math.floor(rect?.height ?? window.innerHeight));
-    this.canvas.width = w;
-    this.canvas.height = h;
+    this.wide = w;
+    this.tall = h;
+    this.sharp = getSettings().lowGraphics ? Math.max(0.45, Math.min(1, 1 / this.targetZoom)) : 1;
+    this.canvas.width = Math.round(w * this.sharp);
+    this.canvas.height = Math.round(h * this.sharp);
     this.touchLayout = isTouchLayout();
     this.ctx.imageSmoothingEnabled = false;
     this.bakeVignette(w, h);
@@ -5657,7 +5678,7 @@ export class WildHearthEngine {
       return;
     }
     if (isPenFull(this.save)) {
-      this.showToast(this.tr('Your pen is full. Sell or let some pets go first (P).', 'Chuồng đầy rồi. Bán hoặc thả bớt thú đi đã (P).'), 'warn');
+      this.showToast(this.tr('Your pen is full. Sell or let some pets go first ({pets}).', 'Chuồng đầy rồi. Bán hoặc thả bớt thú đi đã ({pets}).'), 'warn');
       return;
     }
     Object.assign(this.save, addRopes(this.save, rope, -1));
@@ -6601,7 +6622,7 @@ export class WildHearthEngine {
     if (this.dynamicLights.length >= 14) {
       this.dynamicLights.shift();
     }
-    this.dynamicLights.push({ x, y, radius, color, intensity, life, maxLife: life });
+    this.dynamicLights.push({ x, y, radius, color, intensity: getSettings().flashes ? intensity : intensity * 0.35, life, maxLife: life });
   }
 
   private spawnParticle(
@@ -7061,7 +7082,7 @@ export class WildHearthEngine {
     const dmg = full - soaked;
     this.save.hp -= dmg;
     this.dismount();
-    this.hitFlash = 0.18;
+    this.hitFlash = getSettings().flashes ? 0.18 : 0;
     this.hurtFlash = 1.0;
     this.invulnTimer = 0.55;
     this.triggerShake(4.5, 0.14);
@@ -7162,7 +7183,7 @@ export class WildHearthEngine {
       const { x, y } = this.getMoveVector();
       const { look } = this.vista.view;
       // A turned phone or a resized window needs a new picture
-      if (Math.abs(look.w / look.h - this.canvas.width / this.canvas.height) > 0.03) Object.assign(this.vista, this.paintView());
+      if (Math.abs(look.w / look.h - this.wide / this.tall) > 0.03) Object.assign(this.vista, this.paintView());
       if (Math.hypot(x, y) > 0.3) this.standUp();
       return;
     }
@@ -7720,10 +7741,10 @@ export class WildHearthEngine {
 
     // Smooth Stardew / Dimraeth-style follow camera with gentle zoom & subtle cursor look-ahead
     this.camZoom += (this.targetZoom - this.camZoom) * Math.min(1, dt * 10);
-    const viewW = this.canvas.width / this.camZoom;
-    const viewH = this.canvas.height / this.camZoom;
-    const lookX = this.pointerAim ? ((this.mouseX / Math.max(1, this.canvas.width)) - 0.5) * 44 : 0;
-    const lookY = this.pointerAim ? ((this.mouseY / Math.max(1, this.canvas.height)) - 0.5) * 28 : 0;
+    const viewW = this.wide / this.camZoom;
+    const viewH = this.tall / this.camZoom;
+    const lookX = this.pointerAim ? ((this.mouseX / Math.max(1, this.wide)) - 0.5) * 44 : 0;
+    const lookY = this.pointerAim ? ((this.mouseY / Math.max(1, this.tall)) - 0.5) * 28 : 0;
     const desiredX = this.px + lookX - viewW / 2;
     const desiredY = this.py + lookY - viewH / 2;
     const totalW = WORLD_WIDTH - WORLD_MIN_X;
@@ -8702,6 +8723,7 @@ export class WildHearthEngine {
   }
 
   private render() {
+    this.ctx.setTransform(this.sharp, 0, 0, this.sharp, 0, 0);
     if (this.vista) {
       this.renderVista(this.vista);
       return;
@@ -8711,8 +8733,8 @@ export class WildHearthEngine {
       return;
     }
     const ctx = this.ctx;
-    const vw = this.canvas.width;
-    const vh = this.canvas.height;
+    const vw = this.wide;
+    const vh = this.tall;
     ctx.imageSmoothingEnabled = false;
 
     const shake = this.shakeTime > 0 ? this.shakePower * (this.shakeTime / this.shakeDuration) * 2 : 0;
@@ -8725,13 +8747,14 @@ export class WildHearthEngine {
     const cullRight = this.camX + viewW + 180;
     const cullTop = this.camY - 180;
     const cullBottom = this.camY + viewH + 180;
+    const plain = getSettings().lowGraphics;
     const isVisible = (x: number, y: number) =>
       x >= cullLeft && x <= cullRight && y >= cullTop && y <= cullBottom;
 
     ctx.save();
     ctx.fillStyle = this.camX < -40 ? '#0E5CA4' : '#4B7D44';
     ctx.fillRect(0, 0, vw, vh);
-    const activeZoom = this.camZoom + this.zoomPunch;
+    const activeZoom = this.camZoom + (this.shakeEnabled ? this.zoomPunch : 0);
     // Punch in around the middle of the screen, not its top-left corner
     ctx.translate((vw / 2) * (1 - activeZoom / this.camZoom), (vh / 2) * (1 - activeZoom / this.camZoom));
     ctx.scale(activeZoom, activeZoom);
@@ -9083,7 +9106,7 @@ export class WildHearthEngine {
     // 4. Depth-sorted draw list with frustum culling (trees, cottage, NPCs, monsters, player, pet, lanterns)
     const evening = eveningGlow;
     const snow = Math.max(this.snowCover, getLyingSnow(this.py));
-    drawSunShadows(ctx, this.getShadowCasters(isVisible), getSun(this.save.timeOfDay, this.save.weather), view);
+    drawSunShadows(ctx, this.getShadowCasters(isVisible), getSun(this.save.timeOfDay, this.save.weather), view, plain);
     const renderList: Array<{ y: number; draw: () => void }> = getStructures(ctx, view, this.save.language ?? 'en', snow);
     for (const prop of SCENERY) {
       if (!isVisible(prop.x, prop.y)) continue;
@@ -9890,11 +9913,11 @@ export class WildHearthEngine {
       shelter: getShelter(this.px, this.py),
       daylight: 1 - evening,
     };
-    if (this.save.weather === 'sunny' || this.save.weather === 'autumn') drawCloudShadows(ctx, air, this.weatherBlend);
-    if (this.prevWeather !== this.save.weather) drawWeather(ctx, this.prevWeather, 1 - this.weatherBlend, air);
-    drawWeather(ctx, this.save.weather, this.weatherBlend, air);
+    if (!plain && (this.save.weather === 'sunny' || this.save.weather === 'autumn')) drawCloudShadows(ctx, air, this.weatherBlend);
+    if (this.prevWeather !== this.save.weather) drawWeather(ctx, this.prevWeather, 1 - this.weatherBlend, air, plain);
+    drawWeather(ctx, this.save.weather, this.weatherBlend, air, plain);
     // It snows a little up there on any day
-    if (this.save.weather !== 'snow' && this.py < -6900) drawWeather(ctx, 'snow', getSnowline(this.py) * 0.7, air);
+    if (this.save.weather !== 'snow' && this.py < -6900) drawWeather(ctx, 'snow', getSnowline(this.py) * 0.7, air, plain);
 
     ctx.restore();
 
@@ -9903,7 +9926,8 @@ export class WildHearthEngine {
       const { x: bobX, y: baseBobY } = this.getFishingSpot();
       const bobY = baseBobY + Math.sin(this.elapsed * (this.fishingState === 'bite' ? 18 : 3.5)) * (this.fishingState === 'bite' ? 4.5 : 1.5);
       ctx.save();
-      ctx.setTransform(this.camZoom, 0, 0, this.camZoom, Math.round(-this.camX * this.camZoom), Math.round(-this.camY * this.camZoom));
+      ctx.scale(this.camZoom, this.camZoom);
+      ctx.translate(Math.round(-this.camX), Math.round(-this.camY));
       ctx.strokeStyle = 'rgba(255,255,255,0.8)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
@@ -9935,7 +9959,7 @@ export class WildHearthEngine {
       ctx.restore();
     }
 
-    drawLighting(ctx, { vw, vh, camX: this.camX, camY: this.camY, zoom: this.camZoom, sky, lights: this.getLights() });
+    drawLighting(ctx, { vw, vh, camX: this.camX, camY: this.camY, zoom: this.camZoom, sky, lights: this.getLights(), plain });
 
     // Magic, sparks and numbers give off their own light, so they go on top of the shading
     ctx.save();
@@ -9995,7 +10019,7 @@ export class WildHearthEngine {
   }
 
   private drawFades(ctx: CanvasRenderingContext2D, vw: number, vh: number) {
-    if (this.vignetteCanvas) ctx.drawImage(this.vignetteCanvas, 0, 0);
+    if (this.vignetteCanvas && this.sharp === 1) ctx.drawImage(this.vignetteCanvas, 0, 0);
     if (this.doorFade > 0) {
       ctx.fillStyle = `rgba(23, 16, 12, ${this.doorFade})`;
       ctx.fillRect(0, 0, vw, vh);
@@ -10059,7 +10083,8 @@ export class WildHearthEngine {
   }
 
   private tr(en: string, vi: string): string {
-    return t(this.save.language, en, vi);
+    const text = t(this.save.language, en, vi);
+    return text.includes('{') ? fillKeys(text) : text;
   }
 
   private updateLivingWorld(dt: number) {
@@ -10290,7 +10315,7 @@ export class WildHearthEngine {
     lights.push({ x: this.px, y: this.py - 8, radius: 200, color: '#FFD09A', power: this.indoors || this.swimming ? 0.3 : 0.56 });
     if (inCave > 0) lights.push({ x: this.px, y: this.py - 8, radius: 170, color: '#C9B09A', power: 0.42 * inCave, constant: true });
 
-    if (this.camX + this.canvas.width / this.camZoom > CAVE_X - 200) {
+    if (this.camX + this.wide / this.camZoom > CAVE_X - 200) {
       for (const prop of SCENERY) {
         if (prop.kind === 'brazier') lights.push({ x: prop.x, y: prop.y - 36, radius: 170, color: '#FF9440', power: 0.8 * flicker(prop.x), constant: true });
       }
@@ -10360,7 +10385,7 @@ export class WildHearthEngine {
       const amount = (evening - 0.45) / 0.55;
       for (let i = 0; i < 90; i += 1) {
         const x = 90 + hash2(i, 1) * 1400 + Math.sin(this.elapsed * 0.6 + i) * 26;
-        const y = 90 + hash2(i, 2) * 1740 + Math.cos(this.elapsed * 0.5 + i * 2) * 20 + this.getPage(this.canvas.height / this.camZoom);
+        const y = 90 + hash2(i, 2) * 1740 + Math.cos(this.elapsed * 0.5 + i * 2) * 20 + this.getPage(this.tall / this.camZoom);
         if (!isVisible(x, y) || getCave(x, y)) continue;
         const pulse = Math.max(0, Math.sin(this.elapsed * 1.5 + i * 2.4)) * amount;
         if (pulse < 0.05) continue;
@@ -10372,7 +10397,7 @@ export class WildHearthEngine {
         ctx.fillRect(Math.round(x), Math.round(y), 2, 2);
       }
     }
-    if (this.camX + this.canvas.width / this.camZoom > CAVE_X) {
+    if (this.camX + this.wide / this.camZoom > CAVE_X) {
       for (let i = 0; i < 110; i += 1) {
         const x = CAVE_X + hash2(i, 5) * 1090 + Math.sin(this.elapsed * 0.9 + i) * 16;
         const y = WORLD_HEIGHT - ((hash2(i, 6) * WORLD_HEIGHT + this.elapsed * (14 + (i % 4) * 6)) % WORLD_HEIGHT);
@@ -10510,7 +10535,7 @@ export class WildHearthEngine {
     // 4. Sunset on the water: rows of short gold dashes, thinning out towards the shore
     if (sunsetPeak > 0.05) {
       const top = Math.floor(this.camY / 12) * 12;
-      const bottom = Math.min(WORLD_HEIGHT, this.camY + this.canvas.height / this.camZoom);
+      const bottom = Math.min(WORLD_HEIGHT, this.camY + this.tall / this.camZoom);
       for (let y = Math.max(0, top); y < bottom; y += 12) {
         const reach = getShorelineX(y) - WORLD_MIN_X - 30;
         for (let i = 0; i < 9; i += 1) {
@@ -11371,7 +11396,8 @@ export class WildHearthEngine {
       ctx.rotate((hover || drawn ? 0 : Math.sin(m.bobPhase) * 0.055) + lean - Math.sin(air * Math.PI) * 0.42);
       ctx.scale(2 - sqY, sqY);
       ctx.drawImage(image, Math.round(-dw / 2), -dh, dw, dh);
-      const flash = m.hitFlash > 0 ? 0.65 : m.state === 'windup' && m.stateTimer < 0.14 ? 0.45 : 0;
+      const bright = getSettings().flashes ? 1 : 0.3;
+      const flash = (m.hitFlash > 0 ? 0.65 : m.state === 'windup' && m.stateTimer < 0.14 ? 0.45 : 0) * bright;
       if (flash > 0) {
         ctx.globalAlpha = flash;
         ctx.drawImage(whiten(image), Math.round(-dw / 2), -dh, dw, dh);
@@ -11781,8 +11807,8 @@ export class WildHearthEngine {
   }
 
   private drawParticles(ctx: CanvasRenderingContext2D) {
-    const viewW = this.canvas.width / this.camZoom;
-    const viewH = this.canvas.height / this.camZoom;
+    const viewW = this.wide / this.camZoom;
+    const viewH = this.tall / this.camZoom;
     const minX = this.camX - 48;
     const maxX = this.camX + viewW + 48;
     const minY = this.camY - 48;

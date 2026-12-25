@@ -18,6 +18,7 @@ import {
 } from '../game/petWork';
 import { getThingName } from '../game/things';
 import { CaughtPet, CropId, FishId, PetSpecies, PlayerSave } from '../game/types';
+import { fillKeys } from '../game/settings';
 import { TOWN_NPCS } from '../game/village';
 import { PixelItemIcon } from './CardArt';
 import { Keeper } from './Counter';
@@ -433,7 +434,7 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onRide, onClose }
                 </>
               )}
               {tab === 'team' && (
-                <p className="text-soft mt-3">{tr('One is out at a time; Tab switches. The others learn by watching.', 'Mỗi lúc một con ra trận, bấm Tab để đổi. Hai con còn lại đứng xem cũng lên cấp.')}</p>
+                <p className="text-soft mt-3">{fillKeys(tr('One is out at a time; {pet} switches. The others learn by watching.', 'Mỗi lúc một con ra trận, bấm {pet} để đổi. Hai con còn lại đứng xem cũng lên cấp.'))}</p>
               )}
               {tab === 'pen' && penned.length === 0 && (
                 <p className="text-soft">{tr('The pen is empty. Wear a monster down, tie it up and feed it.', 'Chuồng đang trống. Đánh quái mệt, trói lại rồi cho ăn.')}</p>

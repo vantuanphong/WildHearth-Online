@@ -10,6 +10,7 @@ import {
 import { MAX_WATER_LEVEL, SKILL_NAMES, WATER_SKILLS, WHERE_TAUGHT, getPracticePart, getSkillEffect, getWaterLevel } from '../game/lessons';
 import { t } from '../game/i18n';
 import { CardActionId, CardTier, ComboCard, ControlMode, PassiveSkillId, PlayerSave, WaterSkill } from '../game/types';
+import { fillKeys } from '../game/settings';
 import { CardSkillGlyph, WaterGlyph } from './CardArt';
 import { Chips, Detail, Panel, Price, Section, useNotice } from './Panel';
 
@@ -481,7 +482,7 @@ export function ComboDeckModal({ save, onUpdate, onClose }: ComboDeckModalProps)
           <span className="skill-frame"><WaterGlyph skill={id} /></span>
           <div>
             <h3 className="font-display text-2xl leading-none">{tr(...SKILL_NAMES[id])}</h3>
-            <p className="text-soft mt-1 text-sm">{id === 'fly' ? tr('A card, used from its slot', 'Là thẻ, bấm từ ô thẻ để dùng') : id === 'bell' ? tr('Press X in the air (Y on a controller). Takes no slot', 'Đang ở trên không thì bấm X (tay cầm: Y). Không chiếm ô thẻ') : id === 'breath' ? tr('Press X on the ground (Y on a controller). Takes no slot', 'Đứng dưới đất thì bấm X (tay cầm: Y). Không chiếm ô thẻ') : tr('Always on, takes no slot', 'Luôn có tác dụng, không chiếm ô thẻ')}</p>
+            <p className="text-soft mt-1 text-sm">{id === 'fly' ? tr('A card, used from its slot', 'Là thẻ, bấm từ ô thẻ để dùng') : id === 'bell' ? fillKeys(tr('Press {art} in the air (Y on a controller). Takes no slot', 'Đang ở trên không thì bấm {art} (tay cầm: Y). Không chiếm ô thẻ')) : id === 'breath' ? fillKeys(tr('Press {art} on the ground (Y on a controller). Takes no slot', 'Đứng dưới đất thì bấm {art} (tay cầm: Y). Không chiếm ô thẻ')) : tr('Always on, takes no slot', 'Luôn có tác dụng, không chiếm ô thẻ')}</p>
           </div>
         </div>
         <p className="mt-3">{tr(...getSkillEffect(id, Math.max(1, level)))}</p>

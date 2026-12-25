@@ -94,12 +94,17 @@ interface LightingView {
   zoom: number;
   sky: Rgb;
   lights: Light[];
+  /** Leaves out what the eye hardly misses. */
+  plain?: boolean;
 }
 
 /** Multiplies the finished scene by a small map of the light falling on it. */
 export function drawLighting(ctx: CanvasRenderingContext2D, view: LightingView) {
-  const { vw, vh, camX, camY, zoom, sky, lights } = view;
+  const { vw, vh, camX, camY, zoom, sky, lights, plain } = view;
   const darkness = getDarkness(sky);
+  const inCave = camX + vw / zoom > CAVE_X;
+  // Around noon there is next to nothing to shade
+  if (plain && !inCave && Math.min(...sky) > 240) return;
   map ??= document.createElement('canvas');
   const w = Math.ceil(vw / DOWNSCALE);
   const h = Math.ceil(vh / DOWNSCALE);
@@ -114,7 +119,7 @@ export function drawLighting(ctx: CanvasRenderingContext2D, view: LightingView) 
   m.imageSmoothingEnabled = true;
   m.fillStyle = `rgb(${sky.map(Math.round).join(',')})`;
   m.fillRect(0, 0, w, h);
-  if (camX + vw / zoom > CAVE_X) {
+  if (inCave) {
     const air = getCaveAir();
     const half = CAVE_AIR_SCALE / 2;
     m.drawImage(
@@ -146,6 +151,10 @@ export function drawLighting(ctx: CanvasRenderingContext2D, view: LightingView) 
   ctx.imageSmoothingEnabled = true;
   ctx.globalCompositeOperation = 'multiply';
   ctx.drawImage(map, 0, 0, w * DOWNSCALE, h * DOWNSCALE);
+  if (plain) {
+    ctx.restore();
+    return;
+  }
   // A little of each flame spills into the air around it
   ctx.globalCompositeOperation = 'lighter';
   for (const l of visible) {

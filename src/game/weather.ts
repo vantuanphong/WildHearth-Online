@@ -42,7 +42,7 @@ export function drawCloudShadows(ctx: CanvasRenderingContext2D, v: WeatherView, 
 }
 
 /** Rain, snow, leaves and mist. Drawn in world units, over the scene and under its lighting. */
-export function drawWeather(ctx: CanvasRenderingContext2D, type: WeatherType, amount: number, v: WeatherView) {
+export function drawWeather(ctx: CanvasRenderingContext2D, type: WeatherType, amount: number, v: WeatherView, plain = false) {
   if (amount <= 0.01) return;
   const { camX, camY, viewW, viewH, elapsed } = v;
   // Wrapping around the view keeps the count fixed while each drop still belongs to a place in the world
@@ -50,7 +50,7 @@ export function drawWeather(ctx: CanvasRenderingContext2D, type: WeatherType, am
     camX - pad + mod(seed(i) * 4000 + elapsed * vx - camX, viewW + pad * 2),
     camY - pad + mod(seed(i + 500) * 4000 + elapsed * vy - camY, viewH + pad * 2),
   ];
-  const area = (viewW * viewH) / 400000;
+  const area = ((viewW * viewH) / 400000) * (plain ? 0.6 : 1);
 
   ctx.save();
   if (type === 'rain') {
@@ -109,7 +109,7 @@ export function drawWeather(ctx: CanvasRenderingContext2D, type: WeatherType, am
     ctx.fillStyle = `rgba(212, 222, 230, ${a * 0.2})`;
     ctx.fillRect(camX - 20, camY - 20, viewW + 40, viewH + 40);
     drawDrift(ctx, v, mist, 900, 20, 3, a * 0.62);
-    drawDrift(ctx, v, mist, 560, -13, 5, a * 0.36);
+    if (!plain) drawDrift(ctx, v, mist, 560, -13, 5, a * 0.36);
   }
   ctx.restore();
 }

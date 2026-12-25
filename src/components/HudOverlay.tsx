@@ -3,6 +3,8 @@ import { localize } from '../game/content';
 import { CARD_ACTIONS, PASSIVE_SKILLS, TIER_META, isPassiveCardAction, isStrikeCard } from '../game/data';
 import { formatHour, getHour } from '../game/clock';
 import { getQuestTitle, getWeaponLabel, getWeatherLabel, getZoneLabel, t } from '../game/i18n';
+import { Action, CARD_KEYS, getCodeLabel } from '../game/keys';
+import { useSettings } from '../game/settings';
 import { TOUCH_LAYOUT_QUERY, getMinimapRect, isTouchLayout } from '../game/layout';
 import { BELL_REST } from '../game/bell';
 import { BAITS } from '../game/fish';
@@ -95,7 +97,7 @@ function Slot({
       className={`hud-slot ${hotkey ? 'hud-slot-keyed' : ''} ${className}`}
     >
       {children}
-      {hotkey && <span className="hud-key">{hotkey}</span>}
+      {hotkey && <span className={`hud-key ${hotkey.length > 2 ? 'hud-key-long' : ''}`}>{hotkey}</span>}
       {count !== undefined && <span className="hud-count">{count}</span>}
       {waiting && (
         <>
@@ -173,8 +175,9 @@ export function HudOverlay({
   onJoystick,
 }: HudOverlayProps) {
   const lang = hud.language;
+  const { keys } = useSettings();
   const touch = useSyncExternalStore(subscribeLayout, isTouchLayout);
-  const key = (k: string) => (touch ? undefined : k);
+  const key = (id: Action) => (touch ? undefined : getCodeLabel(keys[id]));
   const minimap = getMinimapRect(0, touch);
 
   const hpPct = percent(hud.hp, hud.maxHp);
@@ -206,7 +209,7 @@ export function HudOverlay({
   const inWilds = hud.zone === 'forest' || hud.zone === 'cavern' || hud.zone === 'frost_cavern';
 
   const skillSlots = slots.map(({ slot, card }) => {
-    const hotkey = key(slot === 9 ? '0' : String(slot + 1));
+    const hotkey = key(CARD_KEYS[slot]);
     if (!card) {
       return (
         <Slot
@@ -244,7 +247,7 @@ export function HudOverlay({
   const weaponSlot = (
     <Slot
       label={getWeaponLabel(hud.weapon, lang)}
-      hotkey={key('Q')}
+      hotkey={key('weapon')}
       onClick={() => onSetWeapon(WEAPONS[(WEAPONS.indexOf(hud.weapon) + 1) % WEAPONS.length])}
     >
       <WeaponGlyph weapon={hud.weapon} className="hud-glyph" />
@@ -253,7 +256,7 @@ export function HudOverlay({
   const blockSlot = (
     <Slot
       label={t(lang, 'Block', 'Đỡ')}
-      hotkey={key('Shift')}
+      hotkey={key('block')}
       className={hud.blocking ? 'hud-slot-next' : ''}
       onHoldStart={onBlockStart}
       onHoldEnd={onBlockEnd}
@@ -264,7 +267,7 @@ export function HudOverlay({
   const dashSlot = (
     <Slot
       label={t(lang, 'Dash', 'Lướt')}
-      hotkey={key('Space')}
+      hotkey={key('dash')}
       cooldown={hud.dashCooldownSec}
       cooldownMax={0.85}
       onClick={onDash}
@@ -273,14 +276,14 @@ export function HudOverlay({
     </Slot>
   );
   const jumpSlot = (
-    <Slot label={t(lang, 'Jump', 'Nhảy')} hotkey={key('V')} onClick={onJump}>
+    <Slot label={t(lang, 'Jump', 'Nhảy')} hotkey={key('jump')} onClick={onJump}>
       <HudIcon name="jump" className="hud-glyph" />
     </Slot>
   );
   const artSlot = hud.art && (
     <Slot
       label={hud.art.sitting ? t(lang, 'Stand up', 'Đứng dậy') : hud.art.skill === 'bell' && !hud.art.ready ? t(lang, 'Falling Bell, jump first', 'Chuông Rơi, nhảy lên đã') : t(lang, ...SKILL_NAMES[hud.art.skill])}
-      hotkey={key('X')}
+      hotkey={key('art')}
       cooldown={hud.art.rest}
       cooldownMax={BELL_REST}
       className={`hud-slot-art ${hud.art.sitting ? 'hud-slot-next' : ''} ${hud.art.ready ? '' : 'hud-slot-off'}`}
@@ -292,7 +295,7 @@ export function HudOverlay({
   const potionSlot = (
     <Slot
       label={t(lang, 'Drink potion', 'Uống bình máu')}
-      hotkey={key('R')}
+      hotkey={key('potion')}
       count={hud.potions}
       className={lowHp && hud.potions > 0 ? 'hud-slot-next' : ''}
       onClick={onUsePotion}
@@ -305,7 +308,7 @@ export function HudOverlay({
     hud.fishingState === 'bite' ? (
       <button type="button" onClick={onInteract} className="hud-frame pointer-events-auto block w-64 px-3 py-2 text-left">
         <span className="mb-1.5 flex items-center gap-2 text-sm font-bold">
-          {!touch && <kbd className="hud-kbd">E</kbd>}
+          {!touch && <kbd className="hud-kbd">{key('use')}</kbd>}
           {hud.fishingPulls > 1
             ? t(lang, `Pull in the green, ${hud.fishingPulls} more times`, `Kéo ở vùng xanh, còn ${hud.fishingPulls} lần`)
             : t(lang, 'Pull when the line is in the green', 'Kéo khi vạch vào vùng xanh')}
@@ -331,13 +334,13 @@ export function HudOverlay({
         {!hud.tame.tied ? (
           <>
           <button type="button" onClick={onTame} className="hud-frame pointer-events-auto flex min-h-9 items-center gap-2 px-3 text-sm font-bold pointer-coarse:min-h-11">
-            {!touch && <kbd className="hud-kbd">F</kbd>}
+            {!touch && <kbd className="hud-kbd">{key('tie')}</kbd>}
             {t(lang, `Tie up ${hud.tame.name}`, `Trói ${hud.tame.name}`)}
             <PixelItemIcon kind={ROPES[hud.orbKind].icon} className="h-6 w-6" />({hud.heartOrbs})
           </button>
           {hud.tame.ropes > 1 && (
             <button type="button" onClick={onSwitchHeld} className="hud-frame pointer-events-auto flex min-h-9 items-center gap-2 px-3 text-sm font-bold pointer-coarse:min-h-11">
-              {!touch && <kbd className="hud-kbd">G</kbd>}
+              {!touch && <kbd className="hud-kbd">{key('other')}</kbd>}
               {t(lang, 'Other rope', 'Đổi dây')}
             </button>
           )}
@@ -347,7 +350,7 @@ export function HudOverlay({
         ) : (
           <>
             <button type="button" onClick={onTame} className="hud-frame pointer-events-auto flex min-h-9 items-center gap-2 px-3 text-sm font-bold pointer-coarse:min-h-11">
-              {!touch && <kbd className="hud-kbd">F</kbd>}
+              {!touch && <kbd className="hud-kbd">{key('tie')}</kbd>}
               {hud.tame.food ? (
                 <>
                   <PixelItemIcon kind={hud.tame.food.id} className="h-6 w-6" />
@@ -357,7 +360,7 @@ export function HudOverlay({
             </button>
             {hud.tame.choices > 1 && (
               <button type="button" onClick={onSwitchHeld} className="hud-frame pointer-events-auto flex min-h-9 items-center gap-2 px-3 text-sm font-bold pointer-coarse:min-h-11">
-                {!touch && <kbd className="hud-kbd">G</kbd>}
+                {!touch && <kbd className="hud-kbd">{key('other')}</kbd>}
                 {t(lang, 'Other food', 'Đổi món')}
               </button>
             )}
@@ -371,7 +374,7 @@ export function HudOverlay({
         onClick={onInteract}
         className="hud-prompt hud-frame pointer-events-auto flex min-h-9 items-center gap-2 px-3 text-sm font-bold pointer-coarse:min-h-11"
       >
-        {!touch && <kbd className="hud-kbd">E</kbd>}
+        {!touch && <kbd className="hud-kbd">{key('use')}</kbd>}
         {hud.interactHint}
       </button>
       {hud.placing && (
@@ -386,7 +389,7 @@ export function HudOverlay({
           onClick={onSwitchHeld}
           className="hud-frame pointer-events-auto flex min-h-9 items-center gap-2 px-3 text-sm font-bold pointer-coarse:min-h-11"
         >
-          {!touch && <kbd className="hud-kbd">G</kbd>}
+          {!touch && <kbd className="hud-kbd">{key('other')}</kbd>}
           {hud.fishingBait.id
             ? `${t(lang, 'Bait', 'Mồi')}: ${t(lang, ...BAITS[hud.fishingBait.id].name)} (${hud.fishingBait.count})`
             : t(lang, 'No bait', 'Không mồi')}
@@ -398,7 +401,7 @@ export function HudOverlay({
           onClick={onTame}
           className="hud-frame pointer-events-auto flex min-h-9 items-center gap-2 px-3 text-sm font-bold pointer-coarse:min-h-11"
         >
-          {!touch && <kbd className="hud-kbd">F</kbd>}
+          {!touch && <kbd className="hud-kbd">{key('tie')}</kbd>}
           {t(lang, 'Give a gift', 'Tặng quà')}
         </button>
       )}
@@ -528,7 +531,7 @@ export function HudOverlay({
         type="button"
         onClick={() => onOpenModal('map')}
         aria-label={t(lang, 'Open map', 'Mở bản đồ')}
-        title={`${t(lang, 'Map', 'Bản đồ')}${touch ? '' : ' (M)'}`}
+        title={`${t(lang, 'Map', 'Bản đồ')}${touch ? '' : ` (${key('map')})`}`}
         className={`map-frame pointer-events-auto absolute cursor-pointer ${hud.indoors ? 'hidden' : ''}`}
         style={{ top: minimap.y - 10, right: minimap.y - 10, width: minimap.w + 20, height: minimap.h + 20 }}
       />
@@ -537,21 +540,21 @@ export function HudOverlay({
           {t(lang, 'Day', 'Ngày')} {hud.dayCount}, <span className="tabular-nums">{formatHour(getHour(hud.timeOfDay))}</span>, {getWeatherLabel(hud.weather, lang).toLowerCase()}
         </p>
         <div className={`pointer-events-auto mt-1.5 flex flex-wrap justify-end gap-1 ${touch ? 'w-[156px]' : ''}`}>
-          <Slot label={t(lang, 'Bag', 'Túi đồ')} hotkey={key('I')} onClick={() => onOpenModal('bag')}>
+          <Slot label={t(lang, 'Bag', 'Túi đồ')} hotkey={key('bag')} onClick={() => onOpenModal('bag')}>
             <HudIcon name="bag" className="hud-glyph" />
           </Slot>
-          <Slot label={t(lang, 'Combo cards', 'Thẻ combo')} hotkey={key('C')} onClick={() => onOpenModal('deck')}>
+          <Slot label={t(lang, 'Combo cards', 'Thẻ combo')} hotkey={key('deck')} onClick={() => onOpenModal('deck')}>
             <PixelItemIcon kind="card_pack" className="hud-glyph" />
           </Slot>
-          <Slot label={t(lang, 'Pets', 'Thú cưng')} hotkey={key('P')} onClick={() => onOpenModal('pets')}>
+          <Slot label={t(lang, 'Pets', 'Thú cưng')} hotkey={key('pets')} onClick={() => onOpenModal('pets')}>
             <PixelPortrait species={hud.activePet?.species ?? 'slime'} variant={hud.activePet?.variant} stage={hud.activePet?.evolutionStage} rarity={hud.activePet?.rarity} size={30} />
           </Slot>
           {hud.ride && (
-            <Slot label={hud.ride === 'up' ? t(lang, 'Ride', 'Cưỡi') : t(lang, 'Get off', 'Xuống')} hotkey={key('H')} onClick={onRide}>
+            <Slot label={hud.ride === 'up' ? t(lang, 'Ride', 'Cưỡi') : t(lang, 'Get off', 'Xuống')} hotkey={key('ride')} onClick={onRide}>
               <PixelItemIcon kind="saddle" className="hud-glyph" />
             </Slot>
           )}
-          <Slot label={t(lang, 'Village', 'Làng')} hotkey={key('B')} onClick={() => onOpenModal('shop')}>
+          <Slot label={t(lang, 'Village', 'Làng')} hotkey={key('village')} onClick={() => onOpenModal('shop')}>
             <HudIcon name="house" className="hud-glyph" />
           </Slot>
           <Slot label={t(lang, 'Settings', 'Cài đặt')} onClick={() => onOpenModal('settings')}>
