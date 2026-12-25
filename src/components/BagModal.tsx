@@ -160,7 +160,7 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onPl
       purse={{ gold: save.gold, dust: save.dust }}
       tabs={[
         { id: 'all', label: tr('All', 'Tất cả') },
-        { id: 'use', label: tr('Gear', 'Đồ dùng') },
+        { id: 'use', label: tr('Supplies', 'Đồ dùng') },
         { id: 'food', label: tr('Food', 'Đồ ăn') },
         { id: 'farm', label: tr('Farm', 'Nông trại') },
       ]}

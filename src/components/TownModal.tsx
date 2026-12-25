@@ -366,7 +366,7 @@ export function TownModal({
           <Section title={tr('Made to order', 'Đặt Bram rèn')}>
             <div className="note-row">
               {WEAPON_IDS.map((id) => {
-                const { forge, name, family } = ARMS[id];
+                const { forge, name, does, family } = ARMS[id];
                 if (!forge) return null;
                 const owned = ownsWeapon(save, id);
                 const have = save.ores?.[forge.ore] ?? 0;
@@ -375,7 +375,7 @@ export function TownModal({
                     <span className="good-art"><WeaponGlyph weapon={id} /></span>
                     <b>{tr(...name)}</b>
                     <span className="text-soft mb-2 text-[13px]">
-                      {tr(...forge.note)} {tr(`Shares its level with the ${getWeaponLabel(family, 'en').toLowerCase()}.`, `Chung cấp với ${getWeaponLabel(family, 'vi').toLowerCase()}.`)}
+                      {tr(...does)} {tr(`Shares its level with the ${getWeaponLabel(family, 'en').toLowerCase()}.`, `Chung cấp với ${getWeaponLabel(family, 'vi').toLowerCase()}.`)}
                     </span>
                     {!owned && <Needs lang={lang} items={[{ id: forge.ore, icon: forge.ore, name: tr(...ORES[forge.ore].name), have, need: forge.qty }]} />}
                     <div className="mt-auto grid w-full gap-1.5">

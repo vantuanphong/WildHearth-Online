@@ -83,7 +83,9 @@ function buildRamp(ramp: Ramp, [low, mid, high]: Shades): Uint8ClampedArray {
   return table;
 }
 
-const dressed = new Map<LoadedSpriteKey, { look: string; image: HTMLCanvasElement }>();
+/** The last few of each pose: a window may show him dressed differently from the world behind it. */
+const dressed = new Map<LoadedSpriteKey, Array<{ look: string; image: HTMLCanvasElement }>>();
+const KEPT = 4;
 
 /** A drawing of the hero in the chosen colours and clothes. */
 export function getDressedHero(key: LoadedSpriteKey, look: HeroLook | undefined, worn?: Worn): HTMLCanvasElement | null {
@@ -92,13 +94,14 @@ export function getDressedHero(key: LoadedSpriteKey, look: HeroLook | undefined,
   const dyed = look && LOOK_PARTS.some((part) => look[part]);
   if (!plain || (!dyed && !outfit)) return plain;
   const id = `${dyed ? LOOK_PARTS.map((part) => look[part]).join() : ''}/${outfit ? getWornId(worn) : ''}`;
-  const known = dressed.get(key);
-  if (known?.look === id) return known.image;
+  const known = dressed.get(key) ?? [];
+  const same = known.find((k) => k.look === id);
+  if (same) return same.image;
   const coloured = dyed ? dyeHero(plain, outfit?.mask ?? getLoadedMask(key), look, { ...DRAWN, ...outfit?.drawn }) : plain;
   // Hats go on bare heads only, and the traveller has his hood up
   const image = outfit ? putOnHat(key, worn, coloured) : coloured;
   // While pictures are still on their way it may lack its hat
-  if (image !== plain && !getSpritesLeft()) dressed.set(key, { look: id, image });
+  if (image !== plain && !getSpritesLeft()) dressed.set(key, [{ look: id, image }, ...known].slice(0, KEPT));
   return image;
 }
 

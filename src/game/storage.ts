@@ -1,6 +1,7 @@
 import { getRodLevel } from './fish';
 import { readLook } from './heroLook';
-import { readWorn } from './wardrobe';
+import { readClothes, readWorn } from './wardrobe';
+import { readGearSets } from './gear';
 import { readFruits, readPicked } from './fruit';
 import { readStats } from './stats';
 import { createInitialSave, MAX_COMBO_SLOTS } from './data';
@@ -141,6 +142,7 @@ export function parseSave(raw: string): PlayerSave | null {
       staff: clampWeaponLvl(parsed.weaponLevels?.staff),
     };
     const arms = readArms(parsed.arms);
+    const clothes = readClothes(parsed.clothes);
     const rawBuff = parsed.activeMealBuff;
     const activeMealBuff =
       rawBuff &&
@@ -269,7 +271,9 @@ export function parseSave(raw: string): PlayerSave | null {
       heroName: typeof parsed.heroName === 'string' && parsed.heroName.trim() ? parsed.heroName.trim().slice(0, 18) : base.heroName,
       heroTint: typeof parsed.heroTint === 'string' ? parsed.heroTint : base.heroTint,
       look: readLook(parsed.look),
-      worn: readWorn(parsed.worn),
+      worn: readWorn(parsed.worn, clothes),
+      clothes,
+      gearSets: readGearSets(parsed.gearSets, arms, clothes),
       presetNames:
         Array.isArray(parsed.presetNames) && parsed.presetNames.length === 2
           ? [String(parsed.presetNames[0] || 'Deck 1'), String(parsed.presetNames[1] || 'Deck 2')]

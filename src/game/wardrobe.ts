@@ -1,17 +1,22 @@
 import { getClothing } from './assetLoader';
-import type { HeroLook, HatId, OutfitId, Worn } from './types';
+import { getTradeLevel } from './trades';
+import type { ClothesId, HeroLook, HatId, OutfitId, PlayerSave, TradeId, Worn } from './types';
 
 type LookPart = keyof HeroLook;
 /** How bright the shadow, body and light of a part were drawn, 0 to 255, for the dyes to go by. */
 export type Shades = [shadow: number, body: number, light: number];
 
-interface Outfit {
+interface Clothes {
   name: [en: string, vi: string];
+  does: [en: string, vi: string];
+  /** Comes with this level of a trade. */
+  from: { trade: TradeId; level: number };
+}
+interface Outfit extends Clothes {
   drawn: Partial<Record<LookPart, Shades>>;
 }
 type Box = [left: number, top: number, right: number, bottom: number];
-interface Hat {
-  name: [en: string, vi: string];
+interface Hat extends Clothes {
   /** Where its corner goes in each pose, counted from the corner of the hero's drawing. Boxes are hands held in front of it. */
   on: Partial<Record<string, [x: number, y: number, ...hands: Box[]]>>;
 }
@@ -21,13 +26,20 @@ interface Hat {
  * and footing of the traveller's; one that is not drawn yet shows the traveller's instead.
  */
 export const OUTFITS: Record<OutfitId, Outfit> = {
-  farmer: { name: ['Farmer', 'Nông Dân'], drawn: { cloak: [48, 65, 92], tunic: [150, 203, 241] } },
+  farmer: {
+    name: ['Farmer clothes', 'Áo Nông Dân'],
+    does: ['Water one bed and the beds next to it are watered too.', 'Tưới một luống, các luống sát bên cũng ướt theo.'],
+    from: { trade: 'farm', level: 3 },
+    drawn: { cloak: [48, 65, 92], tunic: [150, 203, 241] },
+  },
 };
 
 /** Cut by tools/cut_hat.py: one drawing, src/assets/hats/<id>.png, for he is seen from the same side in every pose. */
 export const HATS: Record<HatId, Hat> = {
   straw: {
     name: ['Straw hat', 'Nón rơm'],
+    does: ['Just for looks.', 'Đội cho đẹp.'],
+    from: { trade: 'farm', level: 3 },
     on: {
       hero: [0, -4],
       heroWalk: [13, -4],
@@ -44,14 +56,29 @@ export const HATS: Record<HatId, Hat> = {
   },
 };
 
-export function readWorn(raw: unknown): Worn | undefined {
+/** Outfits and hats together. No outfit shares its id with a hat. */
+export const CLOTHES: Record<ClothesId, Clothes> = { ...OUTFITS, ...HATS };
+const CLOTHES_IDS = Object.keys(CLOTHES) as ClothesId[];
+
+export const ownsClothes = (save: PlayerSave, id: ClothesId): boolean => Boolean(save.clothes?.includes(id));
+
+/** What the hero has earned and was not given yet. */
+export const getClothesDue = (save: PlayerSave): ClothesId[] =>
+  CLOTHES_IDS.filter((id) => !ownsClothes(save, id) && getTradeLevel(save, CLOTHES[id].from.trade) >= CLOTHES[id].from.level);
+
+export const readClothes = (raw: unknown): ClothesId[] => (Array.isArray(raw) ? CLOTHES_IDS.filter((id) => raw.includes(id)) : []);
+
+export function readWorn(raw: unknown, owned: ClothesId[]): Worn | undefined {
   const from = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const outfit = typeof from.outfit === 'string' && Object.hasOwn(OUTFITS, from.outfit) ? (from.outfit as OutfitId) : undefined;
-  const hat = typeof from.hat === 'string' && Object.hasOwn(HATS, from.hat) ? (from.hat as HatId) : undefined;
-  return outfit || hat ? { ...(outfit && { outfit }), ...(hat && { hat }) } : undefined;
+  const outfit = typeof from.outfit === 'string' && Object.hasOwn(OUTFITS, from.outfit) && owned.includes(from.outfit as OutfitId) ? (from.outfit as OutfitId) : undefined;
+  const hat = typeof from.hat === 'string' && Object.hasOwn(HATS, from.hat) && owned.includes(from.hat as HatId) ? (from.hat as HatId) : undefined;
+  return outfit || hat ? { ...(outfit && { outfit }), ...(hat && { hat, ...(from.hatHidden === true && { hatHidden: true }) }) } : undefined;
 }
 
-export const getWornId = (worn: Worn | undefined): string => (worn ? `${worn.outfit ?? ''}+${worn.hat ?? ''}` : '');
+export function getWornId(worn: Worn | undefined): string {
+  const hat = worn?.hatHidden ? undefined : worn?.hat;
+  return worn?.outfit || hat ? `${worn?.outfit ?? ''}+${hat ?? ''}` : '';
+}
 
 /** The clothes in one pose, or null when he keeps the traveller's. */
 export function getOutfit(pose: string, worn: Worn | undefined) {
@@ -71,7 +98,7 @@ export const getBody = (image: HTMLCanvasElement): { width: number; height: numb
 
 /** Puts the hat on a bare head. The hair that would stand out above it goes underneath. */
 export function putOnHat(pose: string, worn: Worn | undefined, hero: HTMLCanvasElement): HTMLCanvasElement {
-  const place = worn?.hat && HATS[worn.hat].on[pose];
+  const place = worn?.hat && !worn.hatHidden && HATS[worn.hat].on[pose];
   const hat = place && getClothing(`hats/${worn!.hat}`);
   if (!place || !hat) return hero;
   const [x, y, ...hands] = place;

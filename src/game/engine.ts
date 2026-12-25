@@ -29,6 +29,7 @@ import {
   getCardSlotCooldown,
   getDayPhase,
   getEveningGlowValue,
+  getBedsBeside,
   getFarmPlotPosition,
   getUnlockedSlots,
   getWeaponDamageBonus,
@@ -130,7 +131,7 @@ import {
 } from './north';
 import { drawNorthCover, drawNorthGround, getNorthOverview } from './northGround';
 import { countSlain, getBeastId, note, noteBag } from './handbook';
-import { getBody, getWornId } from './wardrobe';
+import { CLOTHES, getBody, getClothesDue, getWornId } from './wardrobe';
 import { getZoneAt } from './zones';
 import { drawDragonflies, getNorthLife, updateNorthLife } from './northLife';
 import { CLIFFS, RUBBLE, getSnowline, isOnCliff, setRubbleCleared } from './mountain';
@@ -580,6 +581,7 @@ export class WildHearthEngine {
     this.resize();
     this.checkTrees(true);
     this.snapCamera();
+    this.giveClothes();
     this.pushHud();
   }
 
@@ -629,6 +631,7 @@ export class WildHearthEngine {
       next.activePreset !== this.save.activePreset ||
       next.controlMode !== this.save.controlMode ||
       next.presets[next.activePreset].join('|') !== this.save.presets[this.save.activePreset].join('|');
+    if (getHeld(next).id !== getHeld(this.save).id) this.dropBlow();
     this.save = next;
     const mount = this.riding && this.getActivePet();
     if (this.riding && (!mount || whyNotRide(next, mount))) this.dismount();
@@ -752,6 +755,7 @@ export class WildHearthEngine {
     this.rhythmActive = false;
     this.snapCamera();
     this.showToast(this.tr('Started a new adventure!', 'Bắt đầu chuyến phiêu lưu mới!'), 'good');
+    this.giveClothes();
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
   }
@@ -3136,6 +3140,16 @@ export class WildHearthEngine {
       `${en} level ${level}${pick ? '. Pick a knack in the Hero window.' : ''}`,
       `${vi} lên cấp ${level}${pick ? '. Vào bảng Nhân vật chọn tài lẻ nhé.' : ''}`
     ));
+    this.giveClothes();
+  }
+
+  /** Clothes that come with a trade. Saves from before there were any get theirs when they are opened. */
+  private giveClothes() {
+    const due = getClothesDue(this.save);
+    if (!due.length) return;
+    this.save.clothes = [...(this.save.clothes ?? []), ...due];
+    const list = (i: 0 | 1) => due.map((id) => CLOTHES[id].name[i].toLowerCase()).join(', ');
+    this.tell(this.tr(`New to wear: ${list(0)}. Open the Hero window.`, `Có đồ mới: ${list(1)}. Mở bảng Nhân vật để mặc.`));
   }
 
   private dig: Dig | null = null;
@@ -4747,10 +4761,21 @@ export class WildHearthEngine {
     }
 
     if (!plot.watered) {
-      plot.watered = true;
-      this.learn('farm', 2);
+      const beds = [index];
+      if (this.save.worn?.outfit === 'farmer') {
+        const open = COTTAGE_UPGRADES[this.save.cottageLevel - 1]?.plots ?? 6;
+        beds.push(...getBedsBeside(index, open).filter((i) => {
+          const near = this.save.plots[i];
+          return near.cropId && !near.watered && near.progress < 1;
+        }));
+      }
+      for (const i of beds) {
+        this.save.plots[i].watered = true;
+        const at = getFarmPlotPosition(i);
+        this.spawnText(at.x, at.y - 18, this.tr('Watered', 'Đã tưới'), '#7EC4FF');
+      }
+      this.learn('farm', 2 * beds.length);
       sfx.farmPop();
-      this.spawnText(pos.x, pos.y - 18, this.tr('Watered', 'Đã tưới'), '#7EC4FF');
       this.callbacks.onSaveChange({ ...this.save });
     } else if (plot.tendedDay !== this.save.dayCount) {
       plot.tendedDay = this.save.dayCount;
