@@ -5969,7 +5969,7 @@ export class WildHearthEngine {
       return;
     }
     if (isPenFull(this.save)) {
-      this.showToast(this.tr('Your pen is full. Sell or let some pets go first ({pets}).', 'Chuồng đầy rồi. Bán hoặc thả bớt thú đi đã ({pets}).'), 'warn');
+      this.showToast(this.tr('Your pen is full. Let some pets go ({pets}) or sell them to Lila.', 'Chuồng đầy rồi. Thả bớt ({pets}) hoặc đem bán cho Lila đã.'), 'warn');
       return;
     }
     Object.assign(this.save, addRopes(this.save, rope, -1));

@@ -147,7 +147,7 @@ export const TOWN_NPCS: WorldNpc[] = [
     ],
   },
   {
-    id: 'lila', home: 'lila', name: 'Lila', role: ['pet keeper', 'nuôi thú'], service: 'pets', x: 218, y: 1690, sprite: 'merchant',
+    id: 'lila', home: 'lila', name: 'Lila', role: ['buys pets', 'mua thú cưng'], service: 'pets', x: 218, y: 1690, sprite: 'merchant',
     tint: [hair('#E0BC62'), dress('#6E9A4C')],
     lines: [
       ['They all have names.', 'Đứa nào cũng có tên hết đó.'],

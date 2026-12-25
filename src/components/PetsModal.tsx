@@ -61,7 +61,8 @@ function Stars({ count }: { count: number }) {
 export function PetsModal({ save, host, onUpdate, onEvolvePet, onRide, onClose }: PetsModalProps) {
   const lang = save.language ?? 'en';
   const tr = (en: string, vi: string) => t(lang, en, vi);
-  const lila = host ? TOWN_NPCS.find((n) => n.id === host) : undefined;
+  /** Whoever buys pets, when standing in front of them. Nowhere else can one be sold. */
+  const lila = TOWN_NPCS.find((n) => n.id === host && n.service === 'pets');
   const [tab, setTab] = useState<Tab>(lila ? 'pen' : host === 'farm' ? 'work' : 'team');
   const [notice, flash] = useNotice();
   const [pickedUid, setPickedUid] = useState<string | null>(null);
@@ -133,7 +134,7 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onRide, onClose }
     ...FISHES.map((id) => ({ food: { kind: 'fish' as const, id }, qty: save.fishCaught[id] ?? 0 })),
   ].filter((f) => f.qty > 0);
 
-  /** Sell and let-go buttons, which ask first. */
+  /** Selling, to Lila only, and letting go anywhere. Both ask first. */
   const partButtons = (uids: string[]): ReactNode => {
     const list = save.pets.filter((p) => uids.includes(p.uid));
     const gold = list.reduce((sum, p) => sum + getPetPrice(p), 0);
@@ -155,11 +156,20 @@ export function PetsModal({ save, host, onUpdate, onEvolvePet, onRide, onClose }
       );
     }
     return (
-      <div className="grid grid-cols-2 gap-2">
-        <button type="button" className="btn" disabled={!list.length} onClick={() => setAsking({ how: 'sell', uids })}>
-          {tr('Sell', 'Bán')} <Price gold={gold} />
-        </button>
-        <button type="button" className="btn" disabled={!list.length} onClick={() => setAsking({ how: 'release', uids })}>{tr('Let go', 'Thả')}</button>
+      <div className="grid gap-2">
+        <div className={lila ? 'grid grid-cols-2 gap-2' : 'grid'}>
+          {lila && (
+            <button type="button" className="btn" disabled={!list.length} onClick={() => setAsking({ how: 'sell', uids })}>
+              {tr('Sell', 'Bán')} <Price gold={gold} />
+            </button>
+          )}
+          <button type="button" className="btn" disabled={!list.length} onClick={() => setAsking({ how: 'release', uids })}>{tr('Let go', 'Thả')}</button>
+        </div>
+        {!lila && (
+          <p className="text-soft text-[13px]">
+            {tr('Lila buys pets, down in Lakeside.', 'Muốn bán thì gặp Lila ở Xóm Hồ.')} {list.length > 0 && <>{tr('She pays', 'Lila trả')} <Price gold={gold} /></>}
+          </p>
+        )}
       </div>
     );
   };
