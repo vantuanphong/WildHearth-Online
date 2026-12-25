@@ -88,6 +88,9 @@ export function getOutfit(pose: string, worn: Worn | undefined) {
   return sprite && mask ? { sprite, mask, drawn: OUTFITS[worn.outfit].drawn } : null;
 }
 
+/** Whether the run is drawn in these clothes; without it he takes the old two steps. */
+export const canRun = (worn: Worn | undefined): boolean => !worn?.outfit || Boolean(getClothing(`outfits/${worn.outfit}/heroRun1`));
+
 /** Room above the head, a multiple of three so that he is not drawn a hair larger for wearing a hat. */
 const ABOVE = 9;
 /** How far down the hat no hair may stick out beside it. */

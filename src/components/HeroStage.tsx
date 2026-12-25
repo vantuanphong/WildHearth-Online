@@ -2,7 +2,8 @@ import { useEffect, useRef } from 'react';
 import { ensureSpritesLoaded, getLoadedSprite, getLoadedTile, LoadedSpriteKey } from '../game/assetLoader';
 import { getDressedHero } from '../game/heroLook';
 import { HeroLook, Worn } from '../game/types';
-import { getBody } from '../game/wardrobe';
+import { getRunFrame } from '../game/run';
+import { canRun, getBody } from '../game/wardrobe';
 import { WEAPONS, WeaponId } from '../game/weapons';
 
 const WIDE = 116;
@@ -17,7 +18,7 @@ const SHOW = STAND + WALK * 2 + JUMP + STRIKE;
 const BREATH = 2.6;
 const LEGS = 26;
 
-interface Shot { key: LoadedSpriteKey; x: number; up: number; left: boolean; turn?: number }
+interface Shot { key: LoadedSpriteKey; x: number; up: number; left: boolean; turn?: number; stride?: number }
 
 function getShot(time: number): Shot {
   let s = time % SHOW;
@@ -25,7 +26,7 @@ function getShot(time: number): Shot {
   s -= STAND;
   if (s < WALK * 2) {
     const p = s / WALK;
-    return { key: Math.floor(s * 7) % 2 ? 'heroWalk' : 'hero', x: p < 1 ? -Math.sin(p * Math.PI) * 26 : Math.sin((p - 1) * Math.PI) * 26, up: Math.floor(s * 7) % 2, left: p < 0.5 || p > 1.5 };
+    return { key: Math.floor(s * 7) % 2 ? 'heroWalk' : 'hero', x: p < 1 ? -Math.sin(p * Math.PI) * 26 : Math.sin((p - 1) * Math.PI) * 26, up: Math.floor(s * 7) % 2, left: p < 0.5 || p > 1.5, stride: s * 12 };
   }
   s -= WALK * 2;
   if (s < JUMP) {
@@ -72,6 +73,7 @@ export function HeroStage({ look, worn, weapon, className }: { look?: HeroLook; 
       const time = still ? 0 : (now - began) / 1000;
       const { look: colours, worn: clothes, weapon: held } = shown.current;
       const shot = getShot(held ? 0 : time);
+      if (shot.stride !== undefined && canRun(clothes)) Object.assign(shot, { key: getRunFrame(shot.stride).key, up: 0 });
       const sprite = getDressedHero(shot.key, colours, clothes);
       if (!sprite) return;
       const [x, y] = [Math.round(WIDE / 2 + shot.x), TALL - 22];

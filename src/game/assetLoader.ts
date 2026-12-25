@@ -1,3 +1,4 @@
+import type { RunKey } from './run';
 import { rememberOriginal } from './tileAverage';
 import type { ShellId, WoodId } from './types';
 
@@ -48,6 +49,8 @@ export type LoadedSpriteKey =
   | 'hero'
   | 'heroWalk'
   | 'heroAttack'
+  /** Built by tools/cut_run.py. */
+  | RunKey
   /** Cut by tools/cut_jump.py. */
   | 'heroUp'
   | 'heroTuck'

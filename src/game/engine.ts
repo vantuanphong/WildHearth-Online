@@ -128,12 +128,13 @@ import {
 } from './pets';
 import { takeItem } from './petFood';
 import { MOUNTS, whyNotRide } from './riding';
+import { RunFrame, getCarry, getRunFrame } from './run';
 import {
   BEE_TENT, BRIDGE, CAMPS, CLIFF_Y, FALLS, HOP_END, HOP_START, HOP_STONES, NORTH_CHESTS, NORTH_TOP, UNDER_FALLS, VALLEY_TOP, WALL_TREES, getFlow, getRiverDepth, getWhirl, isOnBridge, isOnLedge, getLyingSnow, keepInValley,
 } from './north';
 import { drawNorthCover, drawNorthGround, getNorthOverview } from './northGround';
 import { countSlain, getBeastId, note, noteBag } from './handbook';
-import { CLOTHES, getBody, getClothesDue, getWornId } from './wardrobe';
+import { CLOTHES, canRun, getBody, getClothesDue, getWornId } from './wardrobe';
 import { getZoneAt } from './zones';
 import { drawDragonflies, getNorthLife, updateNorthLife } from './northLife';
 import { CLIFFS, RUBBLE, getSnowline, isOnCliff, setRubbleCleared } from './mountain';
@@ -270,6 +271,8 @@ export class WildHearthEngine {
   private pFacing = 0;
   private pBob = 0;
   private pMoveAmp = 0;
+  /** Runs one way while aiming the other. */
+  private backwards = false;
   private stamina = 100;
   /** A heavy weapon on its way up, down or out. See heavy.ts. */
   private blow: Blow | null = null;
@@ -7901,6 +7904,7 @@ export class WildHearthEngine {
       this.py += move.y * speed * dt;
       if (move.x !== 0 || move.y !== 0) {
         this.heroIdleTime = 0;
+        this.backwards = Math.cos(this.pFacing) < -0.15 ? move.x > 0.2 : move.x < -0.2;
         const prevBobSign = this.lastBobSign;
         this.pBob += dt * 12;
         const curBobSign = Math.sin(this.pBob) >= 0 ? 1 : -1;
@@ -11134,9 +11138,11 @@ export class WildHearthEngine {
 
   /** After dark it hangs at the hero's back hip and swings with every step. */
   private drawHandLantern(ctx: CanvasRenderingContext2D) {
-    const side = Math.cos(this.pFacing) < 0 ? 1 : -1;
+    // On the run the hand with the weapon is there
+    const run = this.getRun();
+    const side = (Math.cos(this.pFacing) < 0 ? 1 : -1) * (run ? -0.3 : 1);
     const x = Math.round(this.px + side * 13 + Math.sin(this.pBob) * 2 * this.pMoveAmp);
-    const y = Math.round(this.py - 19 - (this.getLift() - this.getFloor()));
+    const y = Math.round(this.py - (run ? 6 + run.lift * HERO_SCALE : 19) - (this.getLift() - this.getFloor()));
     const box = (dx: number, dy: number, w: number, h: number, color: string) => {
       ctx.fillStyle = color;
       ctx.fillRect(x + dx, y + dy, w, h);
@@ -11196,6 +11202,14 @@ export class WildHearthEngine {
     ctx.restore();
   }
 
+  /** The picture of the run to show, if he is running and his hands are free. */
+  private getRun(): RunFrame | null {
+    if (this.pMoveAmp <= 0.25 || this.swimming || this.jump || this.sit || this.blow || this.blocking || this.dig || this.chop || this.gather || this.planting) return null;
+    if (this.swingTimer > 0 || this.dashTimer > 0 || (this.heroPose !== 'none' && this.heroPoseTimer > 0) || !canRun(this.save.worn)) return null;
+    const run = getRunFrame(this.pBob, this.backwards);
+    return getLoadedSprite(run.key) && run;
+  }
+
   /** Held back and out of the way, behind the body, while jumping. */
   private drawTrailingWeapon(ctx: CanvasRenderingContext2D, [x, y, angle]: [number, number, number]) {
     if (getHeld(this.save).heavy) {
@@ -11209,8 +11223,9 @@ export class WildHearthEngine {
   }
 
   /** The weapon in hand, with the hand at the origin. */
-  private drawHeldWeapon(ctx: CanvasRenderingContext2D, angle: number) {
-    const { sprite: key, tall, grip, turn } = getHeld(this.save);
+  private drawHeldWeapon(ctx: CanvasRenderingContext2D, angle: number, hold?: [x: number, y: number]) {
+    const { sprite: key, tall, grip: usual, turn } = getHeld(this.save);
+    const grip = hold ?? usual;
     const sprite = getLoadedSprite(key);
     if (!sprite) return;
     const wide = (sprite.width / sprite.height) * tall;
@@ -11281,7 +11296,9 @@ export class WildHearthEngine {
     }
 
     const z = this.getLift() - this.getFloor();
-    const bob = this.jump ? 0 : Math.abs(Math.sin(this.pBob)) * 4.0 * this.pMoveAmp;
+    const run = this.getRun();
+    // The run has its own ups and downs
+    const bob = run ? run.lift * HERO_SCALE : this.jump ? 0 : Math.abs(Math.sin(this.pBob)) * 4.0 * this.pMoveAmp;
     const shadowScale = Math.max(0.3, 1 - bob * 0.04 - z * 0.009);
     // Grounded dynamic shadow that shrinks subtly when hopping
     ctx.fillStyle = 'rgba(20, 26, 20, 0.24)';
@@ -11396,7 +11413,7 @@ export class WildHearthEngine {
       ? { sprite: 'heroLand' as const, turn: 0, wide: 1 + kneel * 0.04, tall: 1 - kneel * 0.08, lift: 0, hand: [-13, -18, 3.5] as [number, number, number] }
       : this.sit ? getSitPose(this.sit) : this.jump && !isAttacking && !this.blocking ? getJumpPose(this.jump) : null;
     const isWalkingFrame = this.pMoveAmp > 0.25 && Math.sin(this.pBob) > 0;
-    const activeHeroKey = blowPose ? blowPose.sprite === 'hero' && isWalkingFrame ? 'heroWalk' : blowPose.sprite : leap ? leap.sprite : isAttacking ? 'heroAttack' : isWalkingFrame ? 'heroWalk' : 'hero';
+    const activeHeroKey = blowPose ? blowPose.sprite === 'hero' && isWalkingFrame ? 'heroWalk' : blowPose.sprite : leap ? leap.sprite : isAttacking ? 'heroAttack' : run ? run.key : isWalkingFrame ? 'heroWalk' : 'hero';
     const heroSprite = this.getHero(activeHeroKey) ?? this.getHero('hero');
     const heroFlashKey = getLoadedSprite(activeHeroKey) ? activeHeroKey : 'hero';
     const facingLeft = Math.cos(this.pFacing) < -0.15;
@@ -11411,7 +11428,7 @@ export class WildHearthEngine {
     const blockBrace = this.blocking ? 1 + Math.sin(blockSpring * Math.PI) * 0.08 : 1;
 
     // A heavy blade rests on the shoulder, and blocks standing upright in front
-    const blade: BladePose | null = !heavy || dig || leap || this.swimming ? null : blowPose ?? (this.heroPose === 'spin' ? FLAT : this.swingTimer > 0 ? null : this.blocking ? WALL : this.dashTimer > 0 ? TRAILING : SHOULDER);
+    const blade: BladePose | null = !heavy || dig || leap || run || this.swimming ? null : blowPose ?? (this.heroPose === 'spin' ? FLAT : this.swingTimer > 0 ? null : this.blocking ? WALL : this.dashTimer > 0 ? TRAILING : SHOULDER);
     const bladeAngle = this.blow ? this.blow.angle : this.heroPose === 'spin' ? this.pFacing + poseSpinRot : facingLeft ? Math.PI : 0;
     const bladeBehind = Boolean(blade) && !this.blocking && (blade!.tilt > 1.6 || Math.sin(bladeAngle) < (blade === FLAT ? 0 : -0.4));
     const jolt = blowPose ? Math.round(Math.sin(this.elapsed * 75) * blowPose.jolt) : 0;
@@ -11428,21 +11445,21 @@ export class WildHearthEngine {
 
     ctx.save();
     if (invulnBlink) ctx.globalAlpha = 0.55;
-    ctx.translate(Math.round(this.px) + jolt, Math.round(this.py + 13 - bob - poseJumpY));
+    ctx.translate(Math.round(this.px) + jolt, Math.round(this.py + 13 - (run ? 0 : bob) - poseJumpY));
     if (facingLeft) {
       ctx.scale(-1, 1);
     }
     if (heroSprite) {
-      const targetH = leap || blowPose ? Math.round(heroSprite.height * HERO_SCALE) : Math.round(((isAttacking ? 58 : 56) * heroSprite.height) / getBody(heroSprite).height);
+      const targetH = leap || blowPose || run ? Math.round(heroSprite.height * HERO_SCALE) : Math.round(((isAttacking ? 58 : 56) * heroSprite.height) / getBody(heroSprite).height);
       const dw = Math.round((heroSprite.width / heroSprite.height) * targetH);
       const breath = 1 + Math.sin(this.elapsed * 3.8) * 0.022;
-      const waddle = isAttacking || this.blocking ? 0 : Math.sin(this.pBob) * 0.072 * this.pMoveAmp;
+      const waddle = isAttacking || this.blocking || run ? 0 : Math.sin(this.pBob) * 0.072 * this.pMoveAmp;
       const swingLean = blowPose ? blowPose.lean : this.swingTimer > 0 ? 0.16 * swingEase : 0;
       const slamSquash = this.heroPose === 'slam' && poseP > slamLand ? Math.sin(((poseP - slamLand) / (1 - slamLand)) * Math.PI) : 0;
       const blockSquashX = this.blocking ? 1.07 * blockBrace : 1;
       const blockSquashY = this.blocking ? 0.93 / Math.max(0.95, blockBrace * 0.98) : 1;
-      const stretchX = ((this.dashTimer > 0 || this.heroPose === 'lunge' ? 1.18 : (2 - breath) - bob * 0.015) + slamSquash * 0.2) * blockSquashX;
-      const stretchY = ((this.dashTimer > 0 || this.heroPose === 'lunge' ? 0.86 : breath + bob * 0.015) - slamSquash * 0.16 - (dig?.squash ?? 0) - (blowPose?.squash ?? 0)) * blockSquashY;
+      const stretchX = ((this.dashTimer > 0 || this.heroPose === 'lunge' ? 1.18 : run ? 1 : (2 - breath) - bob * 0.015) + slamSquash * 0.2) * blockSquashX;
+      const stretchY = ((this.dashTimer > 0 || this.heroPose === 'lunge' ? 0.86 : run ? 1 : breath + bob * 0.015) - slamSquash * 0.16 - (dig?.squash ?? 0) - (blowPose?.squash ?? 0)) * blockSquashY;
       if (leap) {
         const mid = (targetH * getBody(heroSprite).height) / heroSprite.height / 2;
         const planted = leap.sprite === 'heroLand' || leap.sprite === 'heroSit';
@@ -11519,7 +11536,11 @@ export class WildHearthEngine {
     }
 
     ctx.save();
-    ctx.translate(Math.round(this.px + handOffsetX), Math.round(this.py - bob - handOffsetY - poseJumpY));
+    if (run) {
+      ctx.translate(Math.round(this.px), Math.round(this.py + 13 - poseJumpY));
+      if (facingLeft) ctx.scale(-1, 1);
+      ctx.translate(run.hand[0] * HERO_SCALE, run.hand[1] * HERO_SCALE);
+    } else ctx.translate(Math.round(this.px + handOffsetX), Math.round(this.py - bob - handOffsetY - poseJumpY));
     if (this.weaponGlowTimer > 0 && this.heroPoseTierRank >= 1) {
       const gAlpha = Math.min(1, this.weaponGlowTimer * 2.2) * (0.28 + this.heroPoseTierRank * 0.14);
       const gR = 16 + this.heroPoseTierRank * 5;
@@ -11537,6 +11558,19 @@ export class WildHearthEngine {
     }
     if (blade) {
       // Already drawn
+    } else if (wSprite && run) {
+      const { angle, grip } = getCarry(getHeld(this.save));
+      ctx.save();
+      this.drawHeldWeapon(ctx, angle + Math.sin(this.pBob) * 0.1, grip);
+      ctx.restore();
+      if (heroSprite && this.hitFlash <= 0 && !invulnBlink) {
+        // The fingers close over it
+        const r = 6;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * HERO_SCALE, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(heroSprite, heroSprite.width / 2 + run.hand[0] - r, heroSprite.height + run.hand[1] - r, r * 2, r * 2, -r * HERO_SCALE, -r * HERO_SCALE, r * 2 * HERO_SCALE, r * 2 * HERO_SCALE);
+      }
     } else if (wSprite) {
       this.drawHeldWeapon(ctx, weaponAngle);
     } else {
