@@ -9,10 +9,11 @@ interface Outfit {
   name: [en: string, vi: string];
   drawn: Partial<Record<LookPart, Shades>>;
 }
+type Box = [left: number, top: number, right: number, bottom: number];
 interface Hat {
   name: [en: string, vi: string];
-  /** For each pose the drawing of the hat, and where its corner goes, counted from the corner of the hero's. */
-  on: Partial<Record<string, { drawing: string; x: number; y: number }>>;
+  /** Where its corner goes in each pose, counted from the corner of the hero's drawing. Boxes are hands held in front of it. */
+  on: Partial<Record<string, [x: number, y: number, ...hands: Box[]]>>;
 }
 
 /**
@@ -23,14 +24,22 @@ export const OUTFITS: Record<OutfitId, Outfit> = {
   farmer: { name: ['Farmer', 'Nông Dân'], drawn: { cloak: [48, 65, 92], tunic: [150, 203, 241] } },
 };
 
-/** Cut by tools/cut_hat.py, which also prints the places. */
+/** Cut by tools/cut_hat.py: one drawing, src/assets/hats/<id>.png, for he is seen from the same side in every pose. */
 export const HATS: Record<HatId, Hat> = {
   straw: {
     name: ['Straw hat', 'Nón rơm'],
     on: {
-      hero: { drawing: 'hero', x: -10, y: -7 },
-      heroWalk: { drawing: 'hero', x: 3, y: -7 },
-      heroAttack: { drawing: 'heroAttack', x: 14, y: -8 },
+      hero: [0, -4],
+      heroWalk: [13, -4],
+      heroAttack: [31, -2],
+      heroFall: [37, -1],
+      heroFly: [31, -2],
+      heroLand: [38, -2],
+      heroRide: [6, -3],
+      heroSit: [27, -3],
+      heroStomp: [33, 10, [18, 14, 36, 38], [74, 16, 92, 38]],
+      heroTuck: [33, -2],
+      heroUp: [44, -2],
     },
   },
 };
@@ -54,29 +63,35 @@ export function getOutfit(pose: string, worn: Worn | undefined) {
 
 /** Room above the head, a multiple of three so that he is not drawn a hair larger for wearing a hat. */
 const ABOVE = 9;
-const bodies = new WeakMap<HTMLCanvasElement, number>();
-/** How tall the hero is in a drawing, without what sticks out above him. His feet are always at the bottom, in the middle. */
-export const getBodyHeight = (image: HTMLCanvasElement): number => bodies.get(image) ?? image.height;
+/** How far down the hat no hair may stick out beside it. */
+const BRIM = 20;
+const bodies = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+/** The hero's drawing without the room added for a hat. His feet are always at the bottom, and he stays in the middle. */
+export const getBody = (image: HTMLCanvasElement): { width: number; height: number } => bodies.get(image) ?? image;
 
 /** Puts the hat on a bare head. The hair that would stand out above it goes underneath. */
 export function putOnHat(pose: string, worn: Worn | undefined, hero: HTMLCanvasElement): HTMLCanvasElement {
   const place = worn?.hat && HATS[worn.hat].on[pose];
-  const hat = place && getClothing(`hats/${worn!.hat}/${place.drawing}`);
+  const hat = place && getClothing(`hats/${worn!.hat}`);
   if (!place || !hat) return hero;
-  const side = Math.max(0, -place.x, place.x + hat.width - hero.width);
+  const [x, y, ...hands] = place;
+  const side = Math.max(0, -x, x + hat.width - hero.width);
   const canvas = document.createElement('canvas');
   canvas.width = hero.width + side * 2;
   canvas.height = hero.height + ABOVE;
   const ctx = canvas.getContext('2d')!;
   ctx.drawImage(hero, side, ABOVE);
-  const [left, top] = [side + place.x, ABOVE + place.y];
+  const [left, top] = [side + x, ABOVE + y];
   const { data } = hat.getContext('2d')!.getImageData(0, 0, hat.width, hat.height);
-  for (let x = 0; x < hat.width; x += 1) {
-    let y = 0;
-    while (y < hat.height && !data[(y * hat.width + x) * 4 + 3]) y += 1;
-    if (y < hat.height) ctx.clearRect(left + x, 0, 1, top + y);
+  ctx.clearRect(0, 0, left, top + BRIM);
+  ctx.clearRect(left + hat.width, 0, canvas.width, top + BRIM);
+  for (let i = 0; i < hat.width; i += 1) {
+    let j = 0;
+    while (j < hat.height && !data[(j * hat.width + i) * 4 + 3]) j += 1;
+    ctx.clearRect(left + i, 0, 1, top + Math.min(j, BRIM));
   }
   ctx.drawImage(hat, left, top);
-  bodies.set(canvas, hero.height);
+  for (const [l, t, r, b] of hands) ctx.drawImage(hero, l, t, r - l, b - t, side + l, ABOVE + t, r - l, b - t);
+  bodies.set(canvas, hero);
   return canvas;
 }

@@ -130,7 +130,7 @@ import {
 } from './north';
 import { drawNorthCover, drawNorthGround, getNorthOverview } from './northGround';
 import { countSlain, getBeastId, note, noteBag } from './handbook';
-import { getBodyHeight, getWornId } from './wardrobe';
+import { getBody, getWornId } from './wardrobe';
 import { getZoneAt } from './zones';
 import { drawDragonflies, getNorthLife, updateNorthLife } from './northLife';
 import { CLIFFS, RUBBLE, getSnowline, isOnCliff, setRubbleCleared } from './mountain';
@@ -2153,7 +2153,7 @@ export class WildHearthEngine {
       ctx.drawImage(image, 0, 0, image.width, image.height * (1 - sink), Math.round(x - iw / 2), Math.round(y - tall * (1 - sink)), iw, Math.round(tall * (1 - sink)));
       ctx.filter = 'none';
     };
-    if (hero) stand(hero, w * seat, (28 * hero.height) / getBodyHeight(hero), 0.2);
+    if (hero) stand(hero, w * seat, (28 * hero.height) / getBody(hero).height, 0.2);
     const petImage = pet && this.getPetPose(pet).standing;
     if (pet && petImage) stand(petImage, w * seat - 24 - this.getPetHeight(pet) * 0.1, Math.min(38, this.getPetHeight(pet) * 0.55), 0);
     ctx.setTransform(this.sharp, 0, 0, this.sharp, 0, 0);
@@ -10672,7 +10672,7 @@ export class WildHearthEngine {
     const sprite = this.getHero(pose?.sprite ?? 'hero');
     if (!sprite) return;
     const z = this.getLift();
-    const h = pose ? sprite.height * HERO_SCALE : (56 * sprite.height) / getBodyHeight(sprite);
+    const h = pose ? sprite.height * HERO_SCALE : (56 * sprite.height) / getBody(sprite).height;
     const { lean } = getSun(this.save.timeOfDay, this.save.weather);
     casters.push({ sprite, x: this.px + lean * z, y: this.py + 13 - z * 0.42, w: (h * sprite.width) / sprite.height, h });
   }
@@ -11173,7 +11173,7 @@ export class WildHearthEngine {
       if (!sp) continue;
       const gRatio = g.life / g.maxLife;
       const alpha = gRatio * 0.38;
-      const th = Math.round((56 * sp.height) / getBodyHeight(sp));
+      const th = Math.round((56 * sp.height) / getBody(sp).height);
       const dw = Math.round((sp.width / sp.height) * th);
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -11337,7 +11337,7 @@ export class WildHearthEngine {
       ctx.scale(-1, 1);
     }
     if (heroSprite) {
-      const targetH = leap || blowPose ? Math.round(heroSprite.height * HERO_SCALE) : Math.round(((isAttacking ? 58 : 56) * heroSprite.height) / getBodyHeight(heroSprite));
+      const targetH = leap || blowPose ? Math.round(heroSprite.height * HERO_SCALE) : Math.round(((isAttacking ? 58 : 56) * heroSprite.height) / getBody(heroSprite).height);
       const dw = Math.round((heroSprite.width / heroSprite.height) * targetH);
       const breath = 1 + Math.sin(this.elapsed * 3.8) * 0.022;
       const waddle = isAttacking || this.blocking ? 0 : Math.sin(this.pBob) * 0.072 * this.pMoveAmp;
@@ -11348,7 +11348,7 @@ export class WildHearthEngine {
       const stretchX = ((this.dashTimer > 0 || this.heroPose === 'lunge' ? 1.18 : (2 - breath) - bob * 0.015) + slamSquash * 0.2) * blockSquashX;
       const stretchY = ((this.dashTimer > 0 || this.heroPose === 'lunge' ? 0.86 : breath + bob * 0.015) - slamSquash * 0.16 - (dig?.squash ?? 0) - (blowPose?.squash ?? 0)) * blockSquashY;
       if (leap) {
-        const mid = targetH / 2;
+        const mid = (targetH * getBody(heroSprite).height) / heroSprite.height / 2;
         const planted = leap.sprite === 'heroLand' || leap.sprite === 'heroSit';
         ctx.translate(0, -leap.lift - (planted ? 0 : mid));
         ctx.rotate(leap.turn);
@@ -11631,7 +11631,8 @@ export class WildHearthEngine {
       ctx.scale(side, 1);
       ctx.rotate(this.dashTimer > 0 ? 0.16 : Math.sin(this.petBob) * 0.03 * this.pMoveAmp);
       // The seat of the trousers in the drawing
-      ctx.drawImage(sprite, Math.round(-23 * k), Math.round(-63 * k), Math.round(sprite.width * k), Math.round(sprite.height * k));
+      const body = getBody(sprite);
+      ctx.drawImage(sprite, Math.round((-23 - (sprite.width - body.width) / 2) * k), Math.round((-63 - sprite.height + body.height) * k), Math.round(sprite.width * k), Math.round(sprite.height * k));
       ctx.restore();
     }
     ctx.restore();

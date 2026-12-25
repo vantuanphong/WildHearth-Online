@@ -112,7 +112,7 @@ const spriteUrls = import.meta.glob<string>('../assets/sprites/*.png', { eager: 
 /** Which part of the hero each pixel is, see tools/hero_masks.py. */
 const maskUrls = import.meta.glob<string>('../assets/masks/*.png', { eager: true, query: '?url', import: 'default' });
 /** Outfits, their masks and hats, see wardrobe.ts. */
-const clothUrls = import.meta.glob<string>('../assets/{outfits,hats}/*/*.png', { eager: true, query: '?url', import: 'default' });
+const clothUrls = import.meta.glob<string>(['../assets/outfits/*/*.png', '../assets/hats/*.png'], { eager: true, query: '?url', import: 'default' });
 const tileUrls = import.meta.glob<string>('../assets/tiles/*.png', { eager: true, query: '?url', import: 'default' });
 
 const cache = new Map<LoadedSpriteKey | LoadedPoseKey, HTMLCanvasElement>();
