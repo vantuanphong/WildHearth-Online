@@ -12,10 +12,9 @@ import { HeroMaker } from './HeroMaker';
 import { HeroPortrait } from './HeroPortrait';
 import { hasChoiceLeft } from '../game/trades';
 import { TradesTab } from './TradesTab';
-import { FishBook } from './FishBook';
 import { Panel, Section, useNotice } from './Panel';
 
-type ProfileTab = 'profile' | 'trades' | 'fish' | 'settings' | 'controls';
+type ProfileTab = 'profile' | 'trades' | 'settings' | 'controls';
 
 interface HeroProfileModalProps {
   save: PlayerSave;
@@ -154,6 +153,7 @@ export function HeroProfileModal({
     ['H', tr('Ride your pet, get off', 'Cưỡi thú, xuống')],
     ['M', tr('Map', 'Bản đồ')],
     ['I', tr('Bag', 'Túi đồ')],
+    ['N', tr('Notebook', 'Sổ tay')],
     ['C', tr('Skill cards', 'Thẻ kỹ năng')],
     ['P', tr('Pets', 'Thú cưng')],
     ['B', tr('Village', 'Làng')],
@@ -166,7 +166,6 @@ export function HeroProfileModal({
       tabs={[
         { id: 'profile', label: tr('Hero', 'Nhân vật') },
         { id: 'trades', label: `${tr('Trades', 'Nghề')}${hasChoiceLeft(save) ? ' (!)' : ''}` },
-        { id: 'fish', label: tr('Fish', 'Sổ cá') },
         { id: 'settings', label: tr('Settings', 'Cài đặt') },
         { id: 'controls', label: tr('Keys', 'Phím tắt') },
       ]}
@@ -380,8 +379,6 @@ export function HeroProfileModal({
       )}
 
       {tab === 'trades' && <TradesTab save={save} onUpdate={onUpdate} />}
-
-      {tab === 'fish' && <FishBook save={save} />}
 
       {tab === 'controls' && (
         <>

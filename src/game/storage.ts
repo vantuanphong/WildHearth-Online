@@ -12,6 +12,7 @@ import { TROUGH_ROOM, readBox } from './petWork';
 import { readJuice, readPress } from './press';
 import { readYard, readYardStock } from './yard';
 import { readFelled, readWoods } from './wood';
+import { readBook, readSlain, writeBookFor } from './handbook';
 import { readTower } from './tower';
 import { readHives, readShells, readShore } from './gather';
 import { readStory } from './story';
@@ -148,9 +149,11 @@ export function parseSave(raw: string): PlayerSave | null {
           }
         : null;
 
-    return {
+    return writeBookFor({
       ...base,
       ...parsed,
+      book: parsed.book === undefined ? undefined : readBook(parsed.book),
+      slain: parsed.slain === undefined ? undefined : readSlain(parsed.slain),
       level,
       stats: readStats(parsed.stats, level),
       cottageLevel,
@@ -269,7 +272,7 @@ export function parseSave(raw: string): PlayerSave | null {
       caughtFishSpecies: Array.isArray(parsed.caughtFishSpecies) ? parsed.caughtFishSpecies : [],
       cards,
       pets,
-    };
+    });
   } catch {
     return null;
   }

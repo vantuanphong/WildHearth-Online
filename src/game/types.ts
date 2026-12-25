@@ -284,6 +284,10 @@ export interface PlayerSave {
   /** Carrying Finn's bait box. */
   baitBox?: boolean;
   chests?: string[];
+  /** What is written in the notebook: people met, things found, animals tamed. */
+  book?: string[];
+  /** How often each kind of monster was beaten. */
+  slain?: Record<string, number>;
   shells?: Record<ShellId, number>;
   /** The village's lantern tower, from the day Otto spoke of it. */
   tower?: TowerState;

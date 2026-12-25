@@ -16,7 +16,7 @@ import { HeroPortrait } from './HeroPortrait';
 import { HudIcon } from './HudIcons';
 import { PixelPortrait } from './PixelPortrait';
 
-export type HudModal = 'bag' | 'deck' | 'pets' | 'shop' | 'profile' | 'settings' | 'quests' | 'map';
+export type HudModal = 'bag' | 'deck' | 'pets' | 'shop' | 'profile' | 'settings' | 'book' | 'quests' | 'map';
 
 interface HudOverlayProps {
   hud: LiveHudSnapshot;
@@ -553,6 +553,9 @@ export function HudOverlay({
           )}
           <Slot label={t(lang, 'Village', 'Làng')} hotkey={key('B')} onClick={() => onOpenModal('shop')}>
             <HudIcon name="house" className="hud-glyph" />
+          </Slot>
+          <Slot label={t(lang, 'Notebook', 'Sổ tay')} hotkey={key('N')} onClick={() => onOpenModal('book')}>
+            <HudIcon name="book" className="hud-glyph" />
           </Slot>
           <Slot label={t(lang, 'Settings', 'Cài đặt')} onClick={() => onOpenModal('settings')}>
             <HudIcon name="gear" className="hud-glyph" />

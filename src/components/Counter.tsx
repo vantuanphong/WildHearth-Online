@@ -41,7 +41,7 @@ export function Shelf({ items, picked, least, label, onPick }: {
 }
 
 /** Head and shoulders of a villager. */
-function Face({ npc }: { npc: WorldNpc }) {
+export function Face({ npc }: { npc: WorldNpc }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {

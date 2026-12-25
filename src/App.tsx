@@ -6,6 +6,7 @@ import { FavorModal } from './components/FavorModal';
 import { StoryModal } from './components/StoryModal';
 import { GiftModal } from './components/GiftModal';
 import { HeroMaker } from './components/HeroMaker';
+import { HandbookModal } from './components/HandbookModal';
 import { HeroProfileModal } from './components/HeroProfileModal';
 import { HudOverlay } from './components/HudOverlay';
 import { PetsModal } from './components/PetsModal';
@@ -35,7 +36,7 @@ import {
 } from './game/storage';
 import { HeroLook, LanguageCode, LiveHudSnapshot, PlayerSave } from './game/types';
 
-type ActiveModal = null | 'bag' | 'deck' | 'pets' | 'shop' | 'forge' | 'kitchen' | 'home' | 'profile' | 'settings' | 'quests' | 'map' | 'tv' | 'gift' | 'lesson' | 'story' | 'favor' | 'press' | 'tower';
+type ActiveModal = null | 'bag' | 'deck' | 'pets' | 'shop' | 'forge' | 'kitchen' | 'home' | 'profile' | 'settings' | 'quests' | 'map' | 'tv' | 'gift' | 'lesson' | 'story' | 'favor' | 'press' | 'tower' | 'book';
 
 export default function App() {
   const [screen, setScreen] = useState<'title' | 'making' | 'playing'>('title');
@@ -311,6 +312,8 @@ export default function App() {
           onClose={() => setActiveModal(null)}
         />
       )}
+
+      {activeModal === 'book' && <HandbookModal save={save} todo={hud?.lessons ?? []} onClose={() => setActiveModal(null)} />}
 
       {activeModal === 'tower' && <TowerModal save={save} onUpdate={handleSaveUpdate} onService={() => setActiveModal('home')} onClose={() => setActiveModal(null)} />}
 

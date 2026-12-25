@@ -126,6 +126,8 @@ import {
   BEE_TENT, BRIDGE, CAMPS, CLIFF_Y, FALLS, HOP_END, HOP_START, HOP_STONES, NORTH_CHESTS, NORTH_TOP, UNDER_FALLS, VALLEY_TOP, WALL_TREES, getFlow, getRiverDepth, getWhirl, isOnBridge, isOnLedge, getLyingSnow, keepInValley,
 } from './north';
 import { drawNorthCover, drawNorthGround, getNorthOverview } from './northGround';
+import { countSlain, getBeastId, note, noteBag } from './handbook';
+import { getZoneAt } from './zones';
 import { drawDragonflies, getNorthLife, updateNorthLife } from './northLife';
 import { CLIFFS, RUBBLE, getSnowline, isOnCliff, setRubbleCleared } from './mountain';
 import { drawNorthWater, getNorthItems, getTent } from './northScene';
@@ -206,7 +208,7 @@ const treeHeight = (kind: (typeof TREES)[number]['kind']) =>
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: LiveHudSnapshot) => void;
   onSaveChange: (save: PlayerSave) => void;
-  onOpenModal: (modal: NpcService | 'bag' | 'press', host?: string) => void;
+  onOpenModal: (modal: NpcService | 'bag' | 'press' | 'book', host?: string) => void;
 }
 
 const HAZARD_COLOR: Record<HazardKind, string> = { rock: '#F2A33C', fire: '#FF5A2E', ice: '#7CD8FF', spore: '#C070E0', moon: '#B07CFF', bolt: '#E08A14' };
@@ -2851,6 +2853,7 @@ export class WildHearthEngine {
   }
 
   private talkTo(npc: Villager) {
+    if (note(this.save, `met_${npc.id}`)) this.callbacks.onSaveChange({ ...this.save });
     if (npc.id === 'mina') this.finishStep('sell');
     if (npc.id === 'maple') this.finishStep('elder');
     if (this.isStoryWith(npc.id)) {
@@ -4269,18 +4272,7 @@ export class WildHearthEngine {
   }
 
   private getZone({ x, y } = this.getHeroPosition()): ZoneId {
-    if (y < CLIFFS[3].foot) return 'peak';
-    if (y < CLIFFS[0].foot) return 'foothill';
-    if (y < -4180) return 'falls';
-    if (y < -1470) return 'pinewood';
-    if (y < 0) return 'meadow';
-    if (x < 85) return 'beach';
-    if (x >= 1120 && y >= 865) return 'frost_cavern';
-    if (x >= 1560) return 'cavern';
-    if (x >= 660) return 'forest';
-    if (y >= 825) return 'lakeside';
-    if (y >= 520) return 'farm';
-    return 'town';
+    return getZoneAt(x, y);
   }
 
   private getMoveVector(): { x: number; y: number } {
@@ -4327,6 +4319,7 @@ export class WildHearthEngine {
     if (e.code === 'KeyP') this.callbacks.onOpenModal('pets');
     if (e.code === 'KeyB') this.callbacks.onOpenModal('shop');
     if (e.code === 'KeyM') this.callbacks.onOpenModal('map');
+    if (e.code === 'KeyN') this.callbacks.onOpenModal('book');
 
     // Direct 1..9, 0 manual card slots
     if (e.code.startsWith('Digit')) {
@@ -5511,6 +5504,7 @@ export class WildHearthEngine {
     const lang = this.save.language ?? 'en';
     const eveningBoost = this.getEveningGlow() > 0.4 ? 1.5 : 1.0;
     this.save.monstersDefeated += 1;
+    countSlain(this.save, m.bossId ? `boss_${m.bossId}` : getBeastId(m.species, m.variant));
     this.finishStep('hunt');
     sfx.monster(m.species, 'die', m.x - this.px, Boolean(m.boss));
     this.addFallen(m);
@@ -5961,6 +5955,7 @@ export class WildHearthEngine {
     this.learn('care', 25);
     this.advanceQuest('catch_pet');
     this.noteForFriends({ caught: species });
+    note(this.save, `beast_${getBeastId(species, m.variant)}`);
     const speciesSet = new Set(this.save.caughtSpecies ?? []);
     speciesSet.add(species);
     this.save.caughtSpecies = Array.from(speciesSet);
@@ -10241,7 +10236,12 @@ export class WildHearthEngine {
     return t(this.save.language, en, vi);
   }
 
+  private bookIn = 0;
   private updateLivingWorld(dt: number) {
+    if ((this.bookIn -= dt) <= 0) {
+      this.bookIn = 1;
+      if (noteBag(this.save)) this.callbacks.onSaveChange({ ...this.save });
+    }
     // Reactive bush rustle spring decay when Hero or Pet brushes past
     for (let i = 0; i < BUSHES.length; i += 1) {
       const [bx, by] = BUSHES[i];
