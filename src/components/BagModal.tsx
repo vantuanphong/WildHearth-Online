@@ -4,7 +4,7 @@ import { localize } from '../game/content';
 import { BOSS_MATERIAL_META, COOKING_RECIPES, CROP_META, FISH_META, RELIC_WEAPONS } from '../game/data';
 import { FRUITS, FRUIT_META } from '../game/fruit';
 import { t } from '../game/i18n';
-import { Goods, isPetFood, takeItem } from '../game/petFood';
+import { Goods, isPetFood } from '../game/petFood';
 import { ROPES, ROPE_NOTES, ROPE_KINDS, countRopes, getRopeInHand } from '../game/ropes';
 import { ORES, ORE_IDS } from '../game/trades';
 import { WOOL_PRICE } from '../game/petWork';
@@ -144,12 +144,6 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onPl
     : item.id === 'potion' ? tr('Mina and Finn sell them', 'Mina và Finn có bán')
     : null;
 
-  const sell = (i: Item, qty: number) => {
-    if (!i.goods || !i.price) return;
-    sfx.pickup();
-    onUpdate({ ...save, ...takeItem(save, i.goods, qty), gold: save.gold + i.price * qty });
-    flash(tr(`+${i.price * qty} gold`, `+${i.price * qty} vàng`));
-  };
   const feed = (i: Item) => {
     if (!i.goods || !isPetFood(i.goods) || !pet) return;
     const fed = feedPet(save, pet, i.goods);
@@ -207,7 +201,7 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onPl
               <ul className="mt-3 space-y-1">
                 {item.notes.map((note) => <li key={note}>{note}</li>)}
                 {where && <li className="text-soft">{where}</li>}
-                {item.price !== undefined && <li className="flex items-center gap-1.5">{tr('Sells for', 'Giá bán')} <Price gold={item.price} /></li>}
+                {item.price !== undefined && <li className="flex items-center gap-1.5">{tr('Any stall pays', 'Bán ở quầy được')} <Price gold={item.price} /></li>}
               </ul>
               <div className="mt-4 grid gap-2">
                 {item.id === 'potion' && (
@@ -241,16 +235,6 @@ export function BagModal({ save, hp, maxHp, onUpdate, onUsePotion, onDrink, onPl
                   >
                     {getRopeInHand(save) === rope ? tr('In hand', 'Đang dùng') : tr('Use this kind', 'Dùng loại này')}
                   </button>
-                )}
-                {item.price !== undefined && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <button type="button" className="btn" onClick={() => sell(item, 1)}>
-                      {tr('Sell 1', 'Bán 1')}
-                    </button>
-                    <button type="button" className="btn" disabled={item.qty < 2} onClick={() => sell(item, item.qty)}>
-                      {tr(`Sell all ${item.qty}`, `Bán cả ${item.qty}`)}
-                    </button>
-                  </div>
                 )}
               </div>
             </Detail>
