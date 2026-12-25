@@ -150,7 +150,7 @@ import { LOOKOUT, Vista, drawVistaLife, getLedgeTop, isByLookout, paintLedge, pa
 import { drawBaitBox, drawBuoy, drawShower } from './lessonScene';
 import { hash2 } from './noise';
 import { POINTS_PER_LEVEL, getFreePoints, getHeroMaxHp, getHeroMaxStamina, getStatBonus } from './stats';
-import { FENCES_H, FENCES_V, getStructureCasters, getStructures } from './structures';
+import { FENCES_H, FENCES_V, SIGNS, getStructureCasters, getStructures } from './structures';
 import {
   FEAST, FEAST_LINE, HEARTH, CHAPTERS, advanceStory, getHearthLevel, getReward, getStory, getStoryStep,
 } from './story';
@@ -176,6 +176,7 @@ import { drawBeam, drawCrewTool, drawFarLights, getCrewLean, getTowerImage, getT
 import { BLOW_CARDS, BLOW_END, BladePose, Blow, DROP, FREE, FLAT, HOLD, ON_BACK, READY, SHOULDER, TOUCH, TRAILING, WALL, getBladeLine, getBlowPose, getBlowWalk, getFling, isCommitted } from './heavy';
 import { STROKES, getSeated, getSwimmer } from './posture';
 import { BENCHES, Seat, getBenchNear } from './seats';
+import { Blocked, findRoom, findWay, rememberBlocked } from './walk';
 import { Gust, drawGust, isGustOver, makeGust } from './gust';
 import { getNoticeBoard, getWildPlot } from './signpost';
 import { PEARLS, SEA_CHESTS, SEA_MIN_X, SEA_TOP, SEA_BOTTOM, SWELL_X, getSeaDepth } from './sea';
@@ -219,7 +220,41 @@ interface Villager extends WorldNpc {
   /** Helping at the tower: how many corners of the way there are behind them. */
   job: number;
   atWork: boolean;
+  /** The way round things to where they are going, and where the last step left them. */
+  path?: { to: [number, number]; corners: Array<[number, number]>; x: number; y: number; around: Blocked };
 }
+
+/** Crates, barrels and pots about the square and the farm. */
+const SQUARE_PROPS: Array<{ kind: 'apples' | 'greens' | 'barrel' | 'pot'; x: number; y: number; color?: string }> = [
+  { kind: 'apples', x: 196, y: 226 },
+  { kind: 'greens', x: 298, y: 226 },
+  { kind: 'barrel', x: 438, y: 222 },
+  { kind: 'barrel', x: 544, y: 224 },
+  { kind: 'apples', x: 196, y: 756 },
+  { kind: 'barrel', x: 84, y: 728 },
+  { kind: 'pot', x: 108, y: 736, color: '#FF9EC6' },
+  { kind: 'pot', x: 176, y: 738, color: '#FFD966' },
+  { kind: 'pot', x: 526, y: 682, color: '#88C8FF' },
+  { kind: 'pot', x: 218, y: 274, color: '#FF9EC6' },
+  { kind: 'pot', x: 528, y: 272, color: '#FFE07D' },
+  { kind: 'pot', x: 318, y: 500, color: '#FF9EC6' },
+  { kind: 'pot', x: 426, y: 500, color: '#FFE07D' },
+];
+/** What people walk round though the hero may brush past it: x, y, half the width, half the depth. */
+const VILLAGE_CLUTTER: Array<[x: number, y: number, w: number, h: number]> = [
+  ...BENCHES.map(([x, y]): [number, number, number, number] => [x, y - 10, 30, 8]),
+  ...VILLAGE_PROPS.map(({ kind, x, y }): [number, number, number, number] => (kind === 'bench' ? [x, y - 10, 30, 8] : [x, y - 9, 12, 7])),
+  ...SQUARE_PROPS.map(({ x, y }): [number, number, number, number] => [x, y - 9, 12, 7]),
+  [204, 304, 24, 7],
+  ...BUSHES.map(([x, y]): [number, number, number, number] => [x, y - 8, 17, 8]),
+  ...LANTERNS.map(({ x, y }): [number, number, number, number] => [x, y - 6, 4, 5]),
+  ...PALM_TREES.map(({ x, y }): [number, number, number, number] => [x, y - 6, 8, 6]),
+  ...SIGNS.map(({ x, y }): [number, number, number, number] => [x, y + 10, 6, 6]),
+  [BEACH_BONFIRE.x, BEACH_BONFIRE.y - 6, 20, 12],
+];
+interface NpcGround { yard: PlayerSave['yard']; press: PlayerSave['press']; cottage: number; blocked: Blocked; row: number }
+/** Half the room somebody takes up. */
+const NPC_GIRTH = 9;
 
 const NPC_REACH = 76;
 
@@ -3337,6 +3372,9 @@ export class WildHearthEngine {
     this.news = [];
     this.npcSpeech = {};
     const guests = this.npcs.filter((n) => !n.islander);
+    const taken: Array<[number, number]> = [];
+    const ground = this.getNpcGround();
+    const full: Blocked = (cx, cy) => ground(cx, cy) || taken.some(([x, y]) => Math.abs(cx * 10 - x) < 24 && Math.abs(cy * 10 - y) < 16);
     guests.forEach((npc, i) => {
       // An open place at the front, where you stand
       const a = Math.PI * (0.72 + (i / (guests.length - 1)) * 1.56);
@@ -3345,6 +3383,8 @@ export class WildHearthEngine {
       npc.facingLeft = Math.cos(a) > 0;
       npc.x = HEARTH.x + Math.cos(a) * (i % 2 ? 128 : 104);
       npc.y = HEARTH.y + 10 + Math.sin(a) * (i % 2 ? 82 : 62);
+      [npc.x, npc.y] = findRoom(full, npc.x, npc.y);
+      taken.push([npc.x, npc.y]);
     });
     this.px = HEARTH.x + 6;
     this.py = HEARTH.y + 84;
@@ -3453,6 +3493,77 @@ export class WildHearthEngine {
     return door ? [[npc.post.x, npc.post.y], ...(npc.homeVia ?? []), [door.x, door.y + 6]] : null;
   }
 
+  private npcGround: NpcGround | null = null;
+  /** The new one, while it is still being worked out. */
+  private nextGround: NpcGround | null = null;
+
+  /** Ways looked for this frame. When the whole village sets out at once, they take turns. */
+  private searches = 0;
+
+  private surveyGround(): NpcGround {
+    const { yard, press, cottageLevel: cottage } = this.save;
+    const blocked = rememberBlocked((x, y) => {
+      if (VILLAGE_CLUTTER.some(([cx, cy, w, h]) => Math.abs(x - cx) < w + NPC_GIRTH && Math.abs(y - cy) < h + NPC_GIRTH)) return true;
+      if (y >= 0 && x < getShorelineX(y) + NPC_GIRTH && getSeaDepth(x, y) > 0 && !isOnJetty(x, y)) return true;
+      const free = this.resolveWorldCollisions(x, y, NPC_GIRTH, true, false, false, true);
+      return Math.hypot(free.x - x, free.y - y) > 0.5;
+    });
+    return { yard, press, cottage, blocked, row: 0 };
+  }
+
+  /** Where the villagers cannot go. */
+  private getNpcGround(): Blocked {
+    return (this.npcGround ??= this.surveyGround()).blocked;
+  }
+
+  /** Looks the village over a little every frame, and again when the yard was changed, so nobody's first step costs a stutter. */
+  private updateNpcGround() {
+    this.searches = 0;
+    this.getNpcGround();
+    const fits = (g: NpcGround | null) => g && g.yard === this.save.yard && g.press === this.save.press && g.cottage === this.save.cottageLevel;
+    if (fits(this.npcGround)) this.nextGround = null;
+    else if (!fits(this.nextGround)) this.nextGround = this.surveyGround();
+    const ground = this.nextGround ?? this.npcGround!;
+    if (ground.row <= 185) {
+      for (let x = -14; x <= 66; x += 1) ground.blocked(x, ground.row);
+      ground.row += 1;
+    } else if (this.nextGround) {
+      this.npcGround = this.nextGround;
+      this.nextGround = null;
+    }
+  }
+
+  /** One step towards a spot, round whatever stands in between. Says whether they are there. */
+  private walkNpc(npc: Villager, x: number, y: number, step: number, exact = false): boolean {
+    const around = this.getNpcGround();
+    let { path } = npc;
+    if (!path || path.to[0] !== x || path.to[1] !== y || path.x !== npc.x || path.y !== npc.y || path.around !== around) {
+      if (this.searches >= 2) {
+        npc.walking = false;
+        return false;
+      }
+      this.searches += 1;
+      const goal = exact ? ([x, y] as [number, number]) : findRoom(around, x, y);
+      path = { to: [x, y], corners: findWay(around, [npc.x, npc.y], goal) ?? [goal], x: npc.x, y: npc.y, around };
+      npc.path = path;
+    }
+    npc.walking = true;
+    while (path.corners.length) {
+      const [dx, dy] = [path.corners[0][0] - npc.x, path.corners[0][1] - npc.y];
+      const left = Math.hypot(dx, dy);
+      if (Math.abs(dx) > 2) npc.facingLeft = dx < 0;
+      if (left > step) {
+        npc.x += (dx / left) * step;
+        npc.y += (dy / left) * step;
+        break;
+      }
+      step -= left;
+      [npc.x, npc.y] = path.corners.shift()!;
+    }
+    [path.x, path.y] = [npc.x, npc.y];
+    return !path.corners.length;
+  }
+
   /** To the tower in the morning and back at midday. Says whether that is what they are doing. */
   private help(npc: Villager, dt: number): boolean {
     const crew = CREW[npc.id];
@@ -3487,18 +3598,7 @@ export class WildHearthEngine {
       return on;
     }
     const [tx, ty] = way[next];
-    const [dx, dy] = [tx - npc.x, ty - npc.y];
-    const left = Math.hypot(dx, dy);
-    const step = 58 * dt;
-    npc.walking = true;
-    if (Math.abs(dx) > 2) npc.facingLeft = dx < 0;
-    if (left > step) {
-      npc.x += (dx / left) * step;
-      npc.y += (dy / left) * step;
-    } else {
-      [npc.x, npc.y] = [tx, ty];
-      npc.job = on ? next + 1 : next;
-    }
+    if (this.walkNpc(npc, tx, ty, 58 * dt, next === 0 || next === way.length - 1)) npc.job = on ? next + 1 : next;
     return true;
   }
 
@@ -3535,19 +3635,7 @@ export class WildHearthEngine {
     npc.asleep = false;
     const next = bedtime ? Math.min(way.length - 1, npc.wayHome + 1) : Math.max(0, npc.wayHome - 1);
     const [tx, ty] = way[next];
-    const dx = tx - npc.x;
-    const dy = ty - npc.y;
-    const left = Math.hypot(dx, dy);
-    const step = 46 * dt;
-    npc.walking = true;
-    if (Math.abs(dx) > 2) npc.facingLeft = dx < 0;
-    if (left > step) {
-      npc.x += (dx / left) * step;
-      npc.y += (dy / left) * step;
-      return true;
-    }
-    npc.x = tx;
-    npc.y = ty;
+    if (!this.walkNpc(npc, tx, ty, 46 * dt, next === 0 || next === way.length - 1)) return true;
     npc.wayHome = next;
     if (bedtime && next === way.length - 1) npc.asleep = true;
     if (!bedtime && next === 0) {
@@ -3626,6 +3714,7 @@ export class WildHearthEngine {
 
   private updateNpcs(dt: number) {
     this.updateStrays(dt);
+    this.updateNpcGround();
     for (const npc of this.npcs) {
       if (npc.guard) {
         this.updateGuard(npc, GUARDS[npc.id], dt);
@@ -3640,22 +3729,12 @@ export class WildHearthEngine {
         continue;
       }
       const [tx, ty] = npc.route[npc.stop];
-      const dx = tx - npc.x;
-      const dy = ty - npc.y;
-      const left = Math.hypot(dx, dy);
-      const step = (npc.speed ?? 30) * dt;
-      if (left <= step) {
-        npc.x = tx;
-        npc.y = ty;
+      if (this.walkNpc(npc, tx, ty, (npc.speed ?? 30) * dt)) {
         npc.stop = (npc.stop + 1) % npc.route.length;
         // Mostly keep going, sometimes stop to look around
         npc.rest = Math.random() < 0.4 ? 1.5 + Math.random() * 3 : 0;
-        continue;
+        npc.walking = npc.rest <= 0;
       }
-      npc.x += (dx / left) * step;
-      npc.y += (dy / left) * step;
-      npc.walking = true;
-      if (Math.abs(dx) > 2) npc.facingLeft = dx < 0;
     }
   }
 
@@ -7665,7 +7744,7 @@ export class WildHearthEngine {
     return getEveningGlowValue(this.save.timeOfDay);
   }
 
-  private resolveWorldCollisions(x: number, y: number, radius: number, _isMonster: boolean, swims = false, over = false): { x: number; y: number } {
+  private resolveWorldCollisions(x: number, y: number, radius: number, _isMonster: boolean, swims = false, over = false, villager = false): { x: number; y: number } {
     let rx = x;
     let ry = y;
 
@@ -7813,13 +7892,13 @@ export class WildHearthEngine {
     if (rx < -330 && ry >= 0) for (const [sx, sy, sr] of SEA_SOLIDS) pushCircle(sx, sy, sr);
     if (rx < -330 && ry >= 0) for (const [x1, y1, x2, y2] of SEA_RECTS) pushRect(x1, y1, x2, y2);
     // Only the hero and their pet go into the sea
-    if (_isMonster && ry >= 0) rx = Math.max(rx, getShorelineX(ry) + 14 + radius);
+    if (_isMonster && !villager && ry >= 0) rx = Math.max(rx, getShorelineX(ry) + 14 + radius);
     const freed = escapeRock(rx, ry);
     rx = freed.x;
     ry = freed.y;
     eachCaveBlock(rx, ry, radius, pushRect);
     // Keep monsters out of the peaceful beach/town west side
-    if (_isMonster && rx < 640 && ry >= 0) rx = 640;
+    if (_isMonster && !villager && rx < 640 && ry >= 0) rx = 640;
 
     return { x: rx, y: ry };
   }
@@ -10675,19 +10754,7 @@ export class WildHearthEngine {
     const props: Array<{ y: number; x: number; draw: () => void }> = [
       { x: 204, y: 314, draw: () => drawNoticeboard(204, 314) },
       ...BENCHES.map(([x, y]) => ({ x, y, draw: () => drawBench(x, y) })),
-      { x: 196, y: 226, draw: () => drawCrateOrBarrel(196, 226, 'apples') },
-      { x: 298, y: 226, draw: () => drawCrateOrBarrel(298, 226, 'greens') },
-      { x: 438, y: 222, draw: () => drawCrateOrBarrel(438, 222, 'barrel') },
-      { x: 544, y: 224, draw: () => drawCrateOrBarrel(544, 224, 'barrel') },
-      { x: 196, y: 756, draw: () => drawCrateOrBarrel(196, 756, 'apples') },
-      { x: 84, y: 728, draw: () => drawCrateOrBarrel(84, 728, 'barrel') },
-      { x: 108, y: 736, draw: () => drawPot(108, 736, '#FF9EC6') },
-      { x: 176, y: 738, draw: () => drawPot(176, 738, '#FFD966') },
-      { x: 526, y: 682, draw: () => drawPot(526, 682, '#88C8FF') },
-      { x: 218, y: 274, draw: () => drawPot(218, 274, '#FF9EC6') },
-      { x: 528, y: 272, draw: () => drawPot(528, 272, '#FFE07D') },
-      { x: 318, y: 500, draw: () => drawPot(318, 500, '#FF9EC6') },
-      { x: 426, y: 500, draw: () => drawPot(426, 500, '#FFE07D') },
+      ...SQUARE_PROPS.map(({ kind, x, y, color }) => ({ x, y, draw: () => (kind === 'pot' ? drawPot(x, y, color!) : drawCrateOrBarrel(x, y, kind)) })),
     ];
     for (const p of VILLAGE_PROPS) {
       const draw =

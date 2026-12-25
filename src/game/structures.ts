@@ -16,7 +16,7 @@ export const FENCES_V: Array<[x: number, y1: number, y2: number]> = [
   ...VILLAGE_FENCES_V,
 ];
 
-const SIGNS: Array<{ x: number; y: number; way: SignWay; zone: ZoneId }> = [
+export const SIGNS: Array<{ x: number; y: number; way: SignWay; zone: ZoneId }> = [
   { x: -10, y: 318, way: 'left', zone: 'beach' },
   { x: 630, y: 312, way: 'right', zone: 'forest' },
   { x: 426, y: 524, way: 'down', zone: 'farm' },

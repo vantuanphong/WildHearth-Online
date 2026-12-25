@@ -251,7 +251,7 @@ export const VILLAGE_PROPS: Array<{ kind: 'bench' | 'apples' | 'greens' | 'barre
   { kind: 'barrel', x: 500, y: 968 },
   { kind: 'barrel', x: 84, y: 1450 },
   { kind: 'apples', x: 232, y: 1428 },
-  { kind: 'barrel', x: 520, y: 1654 },
+  { kind: 'barrel', x: 630, y: 1662 },
   { kind: 'pot', x: 112, y: 976 },
   { kind: 'pot', x: 204, y: 976 },
   { kind: 'pot', x: 544, y: 976 },
