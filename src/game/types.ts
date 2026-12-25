@@ -364,7 +364,7 @@ export interface PlayerSave {
   stats?: { str: number; vit: number; agi: number; spi: number };
 }
 
-export type ZoneId = 'beach' | 'town' | 'farm' | 'lakeside' | 'forest' | 'cavern' | 'frost_cavern' | 'meadow' | 'pinewood' | 'falls' | 'foothill' | 'peak';
+export type ZoneId = 'beach' | 'town' | 'farm' | 'lakeside' | 'forest' | 'cavern' | 'frost_cavern' | 'meadow' | 'pinewood' | 'mistwood' | 'falls' | 'foothill' | 'peak';
 
 export interface LiveHudSnapshot {
   hp: number;
@@ -383,6 +383,8 @@ export interface LiveHudSnapshot {
   orbKind: RopeKind;
   heartOrbs: number;
   zone: ZoneId;
+  /** A named spot inside the zone. English, then Vietnamese. */
+  place: [string, string] | null;
   /** Inside a house: no fighting, no map. */
   indoors: boolean;
   timeOfDay: number;
@@ -554,6 +556,10 @@ export interface ActiveMonster {
   slowTimer?: number;
   /** Seconds it stays calm next to a hero who sat still. */
   calm?: number;
+  /** Seconds it runs for home with its tail between its legs. */
+  flee?: number;
+  /** Wandered off towards the guards' post. */
+  astray?: boolean;
 }
 
 export interface WorldDrop {

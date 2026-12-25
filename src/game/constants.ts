@@ -130,7 +130,7 @@ export const SPAWN_POINTS: Array<{
   x: number;
   y: number;
   species: MonsterSpecies[];
-  zone: 'forest' | 'cavern' | 'frost_cavern';
+  zone: 'forest' | 'cavern' | 'frost_cavern' | 'mist';
   /** Lowest and highest level found here. */
   level: [number, number];
 }> = [
@@ -162,6 +162,33 @@ export const SPAWN_POINTS: Array<{
   { x: 780, y: -3640, species: ['fox', 'mushroom'], zone: 'forest', level: [7, 12] },
   { x: 1440, y: -3880, species: ['golem', 'fox'], zone: 'forest', level: [8, 13] },
   { x: 800, y: -4360, species: ['wisp', 'slime'], zone: 'forest', level: [9, 14] },
+  // The Misty Wood
+  { x: 1660, y: -3480, species: ['fox', 'mushroom'], zone: 'mist', level: [9, 14] },
+  { x: 1860, y: -3650, species: ['wisp', 'bat'], zone: 'mist', level: [10, 15] },
+  { x: 1660, y: -3930, species: ['mushroom', 'wisp'], zone: 'mist', level: [10, 15] },
+  { x: 1930, y: -3900, species: ['fox', 'golem'], zone: 'mist', level: [11, 16] },
+  { x: 1600, y: -3180, species: ['bat', 'fox'], zone: 'mist', level: [10, 15] },
+  { x: 1880, y: -3240, species: ['golem', 'mushroom'], zone: 'mist', level: [11, 17] },
+  { x: 1700, y: -2900, species: ['wisp', 'fox'], zone: 'mist', level: [11, 17] },
+  { x: 1920, y: -2840, species: ['bat', 'wisp'], zone: 'mist', level: [12, 18] },
+  // What lies to either side of the valley
+  { x: -40, y: -640, species: ['slime', 'sheep'], zone: 'forest', level: [2, 6] },
+  { x: 20, y: -1300, species: ['otter', 'slime'], zone: 'forest', level: [4, 8] },
+  { x: 1340, y: -640, species: ['fox', 'sheep'], zone: 'forest', level: [4, 8] },
+  { x: 1560, y: -1080, species: ['fox'], zone: 'forest', level: [5, 9] },
+  { x: 1500, y: -1760, species: ['mushroom', 'golem'], zone: 'forest', level: [5, 10] },
+  { x: 1740, y: -2120, species: ['fox', 'sheep'], zone: 'forest', level: [6, 11] },
+  { x: 120, y: -1980, species: ['mushroom', 'slime'], zone: 'forest', level: [5, 9] },
+  { x: 260, y: -2420, species: ['golem', 'fox'], zone: 'forest', level: [6, 11] },
+  { x: 40, y: -3060, species: ['sheep', 'mushroom'], zone: 'forest', level: [7, 12] },
+  { x: 300, y: -3860, species: ['wisp', 'golem'], zone: 'forest', level: [9, 14] },
+  { x: 160, y: -5260, species: ['goat', 'otter'], zone: 'forest', level: [11, 16] },
+  { x: 1620, y: -5600, species: ['goat', 'sheep'], zone: 'forest', level: [11, 16] },
+  { x: 300, y: -6400, species: ['goat', 'golem'], zone: 'forest', level: [13, 18] },
+  { x: 1560, y: -6620, species: ['bat', 'goat'], zone: 'forest', level: [13, 19] },
+  { x: 440, y: -7560, species: ['golem', 'goat'], zone: 'forest', level: [15, 21] },
+  { x: 1560, y: -7580, species: ['wisp', 'fox'], zone: 'frost_cavern', level: [16, 22] },
+  { x: 1480, y: -8320, species: ['goat', 'bat'], zone: 'frost_cavern', level: [17, 24] },
   // Up the mountain
   { x: 760, y: -5290, species: ['sheep', 'goat'], zone: 'forest', level: [10, 15] },
   { x: 1180, y: -5740, species: ['goat', 'fox'], zone: 'forest', level: [11, 16] },

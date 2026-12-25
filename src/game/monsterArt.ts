@@ -32,6 +32,9 @@ const TINTS: Record<string, SpriteTint[]> = {
   'frost-slime': slime('#74C4EE'),
   'ember-mushroom': [{ hue: [340, 22], sat: 0.35, light: [0.15, 0.72], y: [0, 0.65], to: '#5A464E' }],
   'frost-fox': coat('#8DB9DE'),
+  'mist-fox': coat('#B9C7C4'),
+  'mist-mushroom': cap('#8FB8AC'),
+  'mist-golem': golem('#56645E', '#8FBFA0'),
   'boss-night_alpha': coat('#7A6CC8'),
   // Evolved pets, first and second stage; the red scarf and the faces keep their colours
   'evo1-slime': slime('#5FB4F2'),
@@ -74,8 +77,9 @@ const FUR: Record<Look, string[]> = {
   rare3: ['#5A3410', '#96601E', '#D09030', '#FFD166'],
   ember: ['#3A1F26', '#5C2F33', '#80433D', '#A85C48'],
   frost: ['#2F4A6C', '#4C7097', '#76A0C6', '#B4D6EC'],
+  mist: ['#3C4A48', '#5E706C', '#8A9E98', '#C4D4CE'],
 };
-const EYES: Record<Look, string> = { evo1: '#FF9ECF', evo2: '#FFE27A', rare2: '#E0405E', rare3: '#D8FBFF', ember: '#FFD24A', frost: '#E9FBFF' };
+const EYES: Record<Look, string> = { evo1: '#FF9ECF', evo2: '#FFE27A', rare2: '#E0405E', rare3: '#D8FBFF', ember: '#FFD24A', frost: '#E9FBFF', mist: '#D8FF9A' };
 
 function getBat(variant: Look, frame: number): HTMLCanvasElement {
   const lift = [-9, -2, 5][frame];
@@ -104,11 +108,12 @@ const FLAME: Record<Look, string[]> = {
   rare2: ['#B0427A', '#E070A4', '#F7A6C8', '#FFD9E8', '#FFFFFF'],
   rare3: ['#1E7A5A', '#38B07C', '#74DEA0', '#C4F9CE', '#FFFFFF'],
   ember: ['#A9321E', '#E8602A', '#FFA63F', '#FFE08A', '#FFF7DA'],
+  mist: ['#3E7A54', '#6CB46E', '#A8E08A', '#DCF8B8', '#FFFFFF'],
   frost: ['#2E6EA8', '#4BA5DA', '#86D3F5', '#C9F1FF', '#FFFFFF'],
 };
 
 function getWisp(variant: Look, frame: number): HTMLCanvasElement {
-  return bake(`wisp-${variant}-${frame}`, 22, 28, { ember: '#5A1A18', frost: '#173A62', evo1: '#5A3410', evo2: '#2C1D62', rare2: '#5A1A40', rare3: '#0E3E30' }[variant], (x, y) => {
+  return bake(`wisp-${variant}-${frame}`, 22, 28, { ember: '#5A1A18', frost: '#173A62', mist: '#1C3A2C', evo1: '#5A3410', evo2: '#2C1D62', rare2: '#5A1A40', rare3: '#0E3E30' }[variant], (x, y) => {
     const up = Math.max(0, (18 - y) / 18);
     const mid = 10.5 + Math.sin(y * 0.42 + frame * 2.1) * 3.4 * up;
     const half = y > 18 ? Math.sqrt(Math.max(0, 64 - (y - 18) ** 2)) : 8 * Math.pow(1 - up, 0.75);

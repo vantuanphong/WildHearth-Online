@@ -1,7 +1,7 @@
 import { CardElement, MonsterSpecies } from './types';
 
 /** What monsters look like in each cave, how strong they are and how they fight. */
-export type Variant = 'ember' | 'frost';
+export type Variant = 'ember' | 'frost' | 'mist';
 export type BossId = 'forest' | 'cavern' | 'frost' | 'night_alpha' | 'summit';
 export type HazardKind = 'rock' | 'fire' | 'ice' | 'spore' | 'moon' | 'bolt';
 
@@ -112,6 +112,11 @@ const VARIANT_NAMES: Partial<Record<`${Variant}-${MonsterSpecies}`, [string, str
   'frost-bat': ['Frost Bat', 'Dơi Tuyết'],
   'frost-wisp': ['Ice Wisp', 'Đốm Băng'],
   'frost-goat': ['Snow Goat', 'Dê Tuyết'],
+  'mist-fox': ['Pale Fox', 'Cáo Sương'],
+  'mist-mushroom': ['Ghost Cap', 'Nấm Ma'],
+  'mist-golem': ['Mossback', 'Golem Rêu Cổ'],
+  'mist-bat': ['Fog Bat', 'Dơi Sương'],
+  'mist-wisp': ['Marsh Light', 'Ma Trơi'],
 };
 
 export function getVariantName(species: MonsterSpecies, variant?: Variant): [string, string] | undefined {

@@ -27,6 +27,8 @@ export interface WorldNpc {
   homeVia?: Array<[number, number]>;
   /** Sleeps in a tent out there instead of a house. */
   tent?: { x: number; y: number };
+  /** Holds the path into the Misty Wood, with a spear. */
+  guard?: boolean;
   /** Never leaves the house. */
   recluse?: boolean;
   /** Stops on a walk around the village, visited in order. */
@@ -101,6 +103,24 @@ export const TOWN_NPCS: WorldNpc[] = [
       ['Monsters past this gate.', 'Qua cổng này là có quái đó.'],
       ['Block just before they hit.', 'Đỡ ngay trước lúc nó đánh.'],
       ['Moonfang hunts at night.', 'Sói Nanh Trăng đi săn ban đêm.'],
+    ],
+  },
+  {
+    id: 'doran', guard: true, name: 'Doran', role: ['wood guard', 'lính canh rừng'], x: 1512, y: -3702, sprite: 'hero', speed: 150,
+    tint: [hood('#3E5A66'), tunic('#9A8F78')],
+    lines: [
+      ['Keep to the path. The mist moves the trees.', 'Đi theo đường mòn nha. Sương nó dời cây đó.'],
+      ['Pale foxes only show when they are close. Listen.', 'Cáo Sương tới sát bên mới thấy. Phải lắng nghe.'],
+      ['Nothing gets past this spear.', 'Không con nào qua được cây giáo này đâu.'],
+    ],
+  },
+  {
+    id: 'sela', guard: true, name: 'Sela', role: ['wood guard', 'lính canh rừng'], x: 1548, y: -3596, sprite: 'hero', speed: 158,
+    tint: [hood('#6A4A3E'), tunic('#8A9A86'), hair('#2F2A2C')],
+    lines: [
+      ['We push them back. There is no need to kill them.', 'Tụi tôi chỉ đẩy lùi tụi nó thôi, đâu cần giết.'],
+      ['The old gate at the far end never opens.', 'Cuối rừng có cái cổng đá, không ai mở được.'],
+      ['Wind clears the mist. Bring wind.', 'Sương sợ gió. Nhớ mang chiêu gió theo.'],
     ],
   },
   {

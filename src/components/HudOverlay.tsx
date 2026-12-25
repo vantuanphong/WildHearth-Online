@@ -587,10 +587,10 @@ export function HudOverlay({
         )}
         <div className="grid justify-items-center *:col-start-1 *:row-start-1">
           <p
-            key={hud.zone}
+            key={hud.place?.[0] ?? hud.zone}
             className={`hud-zone-title font-display hud-outline text-2xl font-bold whitespace-nowrap ${hud.toast ? 'invisible' : ''}`}
           >
-            {getZoneLabel(hud.zone, lang)}
+            {hud.place ? t(lang, ...hud.place) : getZoneLabel(hud.zone, lang)}
           </p>
           <p role="status" className={hud.toast ? 'hud-note w-max max-w-[80vw]' : ''}>
             {hud.toast?.text}

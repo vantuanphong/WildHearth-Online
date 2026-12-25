@@ -1,9 +1,10 @@
 import { getLoadedSprite } from './assetLoader';
 import { drawSnowCap } from './groundCover';
 import { RUBBLE } from './mountain';
-import { hash2 } from './noise';
-import { BRIDGE, CAMPS, FALLS, HOP_STONES, NORTH_CHESTS, getLyingSnow, WALL_TREES, getFlow, getRiverDepth } from './north';
+import { hash2, noise } from './noise';
+import { BRIDGE, CAMPS, FALLS, HOP_STONES, NORTH_CHESTS, PONDS, getLyingSnow, WALL_TREES, getFlow, getRiverDepth } from './north';
 import { bake, drawFlame, drawProp, getPropImage, mixHex, step } from './scenery';
+import { GUARD_POST, OLD_GATE } from './places';
 import { PlayerSave } from './types';
 
 type Visible = (x: number, y: number) => boolean;
@@ -30,6 +31,83 @@ export function getTent(cloth?: string): HTMLCanvasElement {
     if (y > 9 && Math.abs(d + 2) < (y - 9) * 0.34) return d < -2 ? '#3B2317' : '#24140D';
     if (Math.abs(Math.abs(d) - half) < 1.6) return '#F0DDB0';
     return step(d < 0 ? lit : dark, ((x * 3 + y) % 11) / 11);
+  });
+}
+
+/** Two posts and a lintel, with a slab let in between them that has not moved in an age. */
+function getOldGate(): HTMLCanvasElement {
+  const [w, h] = [66, 62];
+  return bake('old-gate', w, h, '#161C1C', (x, y) => {
+    const n = noise(x * 9, y * 9 + 300);
+    const mossy = (reach: number) => noise(x * 6 + 40, y * 7) > reach;
+    const tones = ['#39423F', '#4C5754', '#66726D', '#87938C', '#A5AFA6'];
+    const side = Math.abs(x - 32.5);
+    const sag = Math.round(Math.sin(x * 0.09 + 0.6) * 1.5);
+    if (y > 5 + sag && y < 17 + sag) {
+      // The lintel sticks out on both sides
+      if (y < 9 + sag && mossy(0.4)) return y < 7 + sag ? '#8DB455' : '#5F8A3F';
+      return side > 32 ? null : step(tones, 0.86 - (y - sag) * 0.035 + (n - 0.5) * 0.4);
+    }
+    if (y <= 5 + sag) return side < 5 && y > 1 ? step(tones, 0.7 + (n - 0.5) * 0.3) : null;
+    if (side > 17 && side < 29) {
+      const block = Math.floor((y + (x < 32 ? 0 : 5)) / 11);
+      if ((y + (x < 32 ? 0 : 5)) % 11 === 0) return tones[0];
+      if (y > h - 16 && mossy(0.5)) return y % 3 ? '#4C7038' : '#7BA04A';
+      return step(tones, 0.62 - ((x < 32 ? x - 4 : x - 50) / 12) * 0.34 + (hash2(block, x < 32 ? 1 : 2) - 0.5) * 0.24 + (n - 0.5) * 0.3);
+    }
+    if (side <= 17 && y > 16) {
+      if (side > 15 || y < 19 + sag) return '#1B2323';
+      // A sword inside a ring, worn nearly smooth
+      const d = Math.hypot(x - 32.5, y - 37);
+      if (Math.abs(d - 11) < 0.9 || (side < 1 && y > 24 && y < 50) || (Math.abs(y - 44) < 1 && side < 4)) return '#B9D8C4';
+      if (y > h - 9 && mossy(0.35)) return '#5F8A3F';
+      return step(tones, 0.36 - side * 0.006 + (n - 0.5) * 0.26);
+    }
+    return null;
+  });
+}
+
+/** Leaves that lie on still water, some with a flower, and rings where something rose. */
+function drawPonds(ctx: CanvasRenderingContext2D, elapsed: number, isVisible: Visible) {
+  PONDS.forEach((p, k) => {
+    if (!isVisible(p.x, p.y) && !isVisible(p.x - p.rx, p.y) && !isVisible(p.x + p.rx, p.y)) return;
+    for (let i = 0; i < p.lilies; i += 1) {
+      const a = hash2(i, k + 11) * Math.PI * 2;
+      const r = 0.42 + hash2(i, k + 31) * 0.42;
+      const sway = Math.round(Math.sin(elapsed * 0.7 + i * 1.7));
+      const x = Math.round((p.x + Math.cos(a) * r * p.rx) / 2) * 2 + sway;
+      const y = Math.round((p.y + Math.sin(a) * r * p.ry) / 2) * 2;
+      const big = hash2(i, k + 51) > 0.4;
+      const w = big ? 18 : 12;
+      ctx.fillStyle = 'rgba(18, 48, 78, 0.4)';
+      ctx.fillRect(x - w / 2 + 2, y + 2, w, big ? 8 : 6);
+      ctx.fillStyle = '#2F6B3C';
+      ctx.fillRect(x - w / 2, y - 2, w, big ? 8 : 6);
+      ctx.fillRect(x - w / 2 + 2, y - 4, w - 4, big ? 12 : 10);
+      ctx.fillStyle = '#5FA34E';
+      ctx.fillRect(x - w / 2 + 2, y - 2, w - 6, big ? 4 : 2);
+      ctx.fillStyle = '#3E93C9';
+      ctx.fillRect(x + (i % 2 ? 2 : -4), y + (big ? 2 : 0), 2, big ? 6 : 4);
+      if (big && i % 3 === 0) {
+        const petal = i % 2 ? '#F58FB4' : '#FFF6F0';
+        ctx.fillStyle = petal;
+        ctx.fillRect(x - 5, y - 6, 10, 4);
+        ctx.fillRect(x - 3, y - 10, 6, 8);
+        ctx.fillStyle = '#F7C948';
+        ctx.fillRect(x - 1, y - 6, 2, 2);
+      }
+    }
+    for (let i = 0; i < 3; i += 1) {
+      const t = (elapsed * 0.22 + i / 3 + k * 0.17) % 1;
+      const seed = Math.floor(elapsed * 0.22 + i / 3 + k * 0.17) * 3 + i;
+      const x = p.x + (hash2(seed, k) - 0.5) * p.rx;
+      const y = p.y + (hash2(k, seed) - 0.5) * p.ry;
+      const r = 3 + t * 15;
+      ctx.globalAlpha = (1 - t) * 0.6;
+      ctx.fillStyle = '#CDEEF8';
+      for (let j = 0; j < 10; j += 1) ctx.fillRect(Math.round((x + Math.cos(j * 0.628) * r) / 2) * 2, Math.round((y + Math.sin(j * 0.628) * r * 0.5) / 2) * 2, 4, 2);
+    }
+    ctx.globalAlpha = 1;
   });
 }
 
@@ -111,6 +189,8 @@ export function getNorthItems(ctx: CanvasRenderingContext2D, save: PlayerSave, e
       },
     });
   }
+  if (isVisible(OLD_GATE.x, OLD_GATE.y - 40)) items.push({ y: OLD_GATE.y, draw: () => drawProp(ctx, getOldGate(), OLD_GATE.x, OLD_GATE.y) });
+  if (isVisible(GUARD_POST.x, GUARD_POST.y - 60)) items.push({ y: GUARD_POST.y - 74, draw: () => drawProp(ctx, getTent('#4F6E78'), GUARD_POST.x - 40, GUARD_POST.y - 74) });
   for (const chest of NORTH_CHESTS) {
     if (!isVisible(chest.x, chest.y) || save.chests?.includes(chest.id)) continue;
     items.push({
@@ -134,6 +214,7 @@ const WAVES = [[[4, 0, 8], [0, 1, 4], [12, 1, 4]], [[2, 0, 5], [7, 1, 6]], [[0, 
 
 /** The river's surface: small waves carried down with the current, stones with foam about them, and the falls themselves. */
 export function drawNorthWater(ctx: CanvasRenderingContext2D, elapsed: number, isVisible: Visible) {
+  drawPonds(ctx, elapsed, isVisible);
   for (const g of getWaves()) {
     if (!isVisible(g.x, g.y)) continue;
     const flow = getFlow(g.x, g.y);

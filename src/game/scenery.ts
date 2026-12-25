@@ -1,6 +1,7 @@
 import { BRAZIERS } from './caves';
 import { hash2, noise } from './noise';
 import { NORTH_ROCKS } from './north';
+import { GUARD_POST, RING_STONES } from './places';
 
 /** Small hand-shaped props, drawn pixel by pixel at half the world's resolution. */
 type Shader = (x: number, y: number) => string | null;
@@ -100,6 +101,23 @@ function getSpire(ground: Ground, variant: number): HTMLCanvasElement {
   });
 }
 
+/** A tall stone set on end by somebody, long ago. */
+function getMenhir(variant: number): HTMLCanvasElement {
+  const w = 17 + variant * 2;
+  const h = 34 + variant * 7;
+  return bake(`menhir-${variant}`, w, h, '#1B211F', (x, y) => {
+    const lean = (variant - 1) * (1 - y / h) * 2.4;
+    const half = w / 2 - 1.4 + (noise(y * 5, variant * 70) - 0.5) * 2.6 - Math.max(0, 5 - y) * (0.9 + variant * 0.3);
+    const d = x - w / 2 + 0.5 - lean;
+    if (Math.abs(d) > half) return null;
+    // One spiral or ring each, cut deep
+    const r = Math.hypot(d, y - h * 0.42);
+    if (Math.abs(r - 4.4) < 0.6 || (variant === 1 ? r < 1 : variant === 2 && Math.abs(d) < 0.7 && r < 8 && y > h * 0.42)) return '#2E3633';
+    if (noise(x * 6 + variant * 30, y * 6 + 200) > (y > h - 9 || y < 7 ? 0.45 : 0.72)) return d < 0 ? '#86AE52' : '#5F8A3F';
+    return step(STONE.forest, 0.62 - (d / half) * 0.34 + (noise(x * 10, y * 7 + variant * 50) - 0.5) * 0.4);
+  });
+}
+
 function getLog(): HTMLCanvasElement {
   return bake('log', 40, 13, '#22140C', (x, y) => {
     if (x > 32) {
@@ -160,7 +178,7 @@ function getBrazier(): HTMLCanvasElement {
   });
 }
 
-type PropKind = 'boulder' | 'spire' | 'log' | 'stump' | 'mushrooms' | 'boat' | 'brazier';
+type PropKind = 'boulder' | 'menhir' | 'spire' | 'log' | 'stump' | 'mushrooms' | 'boat' | 'brazier';
 
 export interface Prop {
   x: number;
@@ -185,6 +203,8 @@ export const SCENERY: Prop[] = [
     if (r < 0.5) return { x, y, kind: 'boulder', ground: 'forest', variant: r < 0.25 ? 0 : 1, solid: r < 0.25 ? 15 : 19 };
     return r < 0.68 ? { x, y, kind: 'log', solid: 15 } : r < 0.84 ? { x, y, kind: 'stump', solid: 13 } : { x, y, kind: 'mushrooms' };
   }),
+  { x: GUARD_POST.x + 26, y: GUARD_POST.y - 34, kind: 'brazier', solid: 10 },
+  ...RING_STONES.map(([x, y, variant]): Prop => ({ x, y, kind: 'menhir', variant, solid: 12 + variant * 2 })),
   ...BRAZIERS.map((b): Prop => ({ ...b, kind: 'brazier', solid: 10 })),
   ...spires('ember', [[1622, 246, 1], [1700, 118, 2], [1840, 330, 0], [2056, 160, 1], [2070, 640, 2], [1968, 772, 1], [1742, 600, 1], [1658, 646, 0], [2024, 238, 0]]),
   ...boulders('ember', [[1740, 180, 1], [1664, 420, 0], [1966, 640, 1], [1796, 560, 0], [2050, 730, 0], [1990, 118, 0], [1720, 776, 1]]),
@@ -208,6 +228,7 @@ export const SCENERY: Prop[] = [
 export function getPropImage(prop: Prop): HTMLCanvasElement {
   const { kind, ground = 'forest', variant = 0 } = prop;
   if (kind === 'boulder') return getBoulder(ground, variant);
+  if (kind === 'menhir') return getMenhir(variant);
   if (kind === 'spire') return getSpire(ground, variant);
   if (kind === 'log') return getLog();
   if (kind === 'stump') return getStump();

@@ -19,7 +19,7 @@ export const BEASTS: Beast[] = [];
 for (const { x, y, species, zone, level } of SPAWN_POINTS) {
   const place = getZoneAt(x, y);
   for (const s of species) {
-    const cave: Variant | undefined = zone === 'cavern' ? 'ember' : zone === 'frost_cavern' ? 'frost' : undefined;
+    const cave: Variant | undefined = zone === 'cavern' ? 'ember' : zone === 'frost_cavern' ? 'frost' : zone === 'mist' ? 'mist' : undefined;
     const variant = getVariantName(s, cave) && cave;
     const id = getBeastId(s, variant);
     const known = BEASTS.find((b) => b.id === id);

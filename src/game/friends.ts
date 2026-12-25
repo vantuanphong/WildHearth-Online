@@ -24,6 +24,8 @@ export const TASTES: Record<string, Taste> = {
   poppy: { likes: ['ember_flower', 'blue_berry'], secret: ['I name every flower. Do not tell anyone which one is called Bram.', 'Bông nào mình cũng đặt tên. Đừng nói ai biết có một bông tên Bram nha.'] },
   hana: { likes: ['moon_fish', 'gold_shroom'], secret: ['The stew is my grandmother’s. She never wrote it down, so I guess each time.', 'Món hầm là của bà mình. Bà không ghi lại nên lần nào mình cũng đoán.'] },
   nora: { likes: ['orange', 'golden_carp'], secret: ['I have not lost one traveller at this gate. I count them, out and in.', 'Chưa có ai đi qua cổng này mà không về. Ra vào mấy người tôi đều đếm.'] },
+  doran: { likes: ['coral_bream', 'honey'], secret: ['I am scared of bats. Sela knows. Nobody else does.', 'Tôi sợ dơi. Sela biết, ngoài ra không ai biết hết.'] },
+  sela: { likes: ['red_berry', 'gold_shroom'], secret: ['Some nights a bell rings behind the old gate. Doran says it is the wind. There is no wind in there.', 'Có đêm tôi nghe chuông kêu sau cái cổng cũ. Doran nói là gió. Mà trong đó làm gì có gió.'] },
   otto: { likes: ['moon_berry', 'wood_oak'], secret: ['Your house leans a little to the left. I thought you should know.', 'Nhà của bạn hơi nghiêng qua trái. Tôi nghĩ bạn nên biết.'] },
   iris: { likes: ['moon_berry', 'shell_pearl'], secret: ['The cards are drawn, not made. Somebody drew yours before you were born.', 'Thẻ là do người ta vẽ ra. Thẻ của bạn có người vẽ từ trước khi bạn sinh ra rồi.'] },
   finn: { likes: ['coral_bream', 'forest_eel'], secret: ['There is one big fish under the lake dock. I let it go every year.', 'Dưới cầu hồ có một con cá to lắm. Năm nào tôi cũng câu được rồi thả.'] },

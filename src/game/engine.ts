@@ -131,12 +131,14 @@ import { takeItem } from './petFood';
 import { MOUNTS, whyNotRide } from './riding';
 import { RunFrame, getCarry, getRunFrame } from './run';
 import {
-  BEE_TENT, BRIDGE, CAMPS, CLIFF_Y, FALLS, HOP_END, HOP_START, HOP_STONES, NORTH_CHESTS, NORTH_TOP, UNDER_FALLS, VALLEY_TOP, WALL_TREES, getFlow, getRiverDepth, getWhirl, isOnBridge, isOnLedge, getLyingSnow, keepInValley,
+  BEE_TENT, BRIDGE, CAMPS, CLIFF_Y, FALLS, HOP_END, HOP_START, HOP_STONES, NORTH_CHESTS, NORTH_TOP, UNDER_FALLS, VALLEY_TOP, WALL_TREES, getFlow, getPondDepth, getRiverDepth, getWhirl, isOnBridge, isOnLedge, getLyingSnow, keepInValley,
 } from './north';
 import { drawNorthCover, drawNorthGround, getNorthOverview } from './northGround';
 import { countSlain, getBeastId, note, noteBag } from './handbook';
 import { CLOTHES, canRun, getBody, getClothesDue, getSleeve, getWornId } from './wardrobe';
 import { getZoneAt } from './zones';
+import { GUARD_POST, OLD_GATE, getMist, getPlaceName } from './places';
+import { GUARDS, GUARD_BEAT, Guard, drawGuardGear } from './guards';
 import { drawDragonflies, getNorthLife, updateNorthLife } from './northLife';
 import { CLIFFS, RUBBLE, getSnowline, isOnCliff, setRubbleCleared } from './mountain';
 import { drawNorthWater, getNorthItems, getTent } from './northScene';
@@ -913,7 +915,7 @@ export class WildHearthEngine {
   }
 
   private canStandAt(x: number, y: number): boolean {
-    if (x < -276 || x > WORLD_WIDTH - 46 || y > WORLD_HEIGHT - 44 || this.isUnderRoof(x, y) || this.isTooDeep(x, y) || isOnCliff(x, y)) return false;
+    if ((y >= 0 && x < -276) || x > WORLD_WIDTH - 46 || y > WORLD_HEIGHT - 44 || this.isUnderRoof(x, y) || this.isTooDeep(x, y) || isOnCliff(x, y)) return false;
     const free = this.resolveWorldCollisions(x, y, 15, false);
     const kept = keepInValley(x, y, 15);
     return Math.abs(free.x - x) + Math.abs(free.y - y) + Math.abs(kept.x - x) + Math.abs(kept.y - y) < 0.5;
@@ -2377,6 +2379,12 @@ export class WildHearthEngine {
       this.callbacks.onOpenModal('quests');
       return;
     }
+    if (this.isAtOldGate()) {
+      sfx.monster('wisp', 'alert', 0, false);
+      this.triggerShake(1.6, 0.5);
+      this.tell(this.tr('Far behind the stone, a bell rings once. The gate does not move.', 'Tít sau lớp đá có tiếng chuông ngân một hồi. Cổng vẫn đứng im.'));
+      return;
+    }
     const camp = this.getCampNear();
     if (camp) {
       this.useCamp(camp);
@@ -2453,6 +2461,10 @@ export class WildHearthEngine {
 
   private getCampNear() {
     return CAMPS.find((c) => Math.hypot(c.x - this.px, c.y - this.py) < 62) ?? null;
+  }
+
+  private isAtOldGate(): boolean {
+    return Math.abs(this.px - OLD_GATE.x) < 58 && this.py > OLD_GATE.y - 10 && this.py < OLD_GATE.y + 62;
   }
 
   private getWildChest() {
@@ -3167,8 +3179,80 @@ export class WildHearthEngine {
     return true;
   }
 
+  /** Now and then something wanders out of the mist. */
+  private strayIn = 9;
+
+  private updateStrays(dt: number) {
+    if (Math.hypot(this.px - GUARD_POST.x, this.py - GUARD_POST.y) > 900 || (this.strayIn -= dt) > 0) return;
+    this.strayIn = 20 + Math.random() * 16;
+    const near = this.monsters
+      .filter((m) => m.variant === 'mist' && !m.boss && !m.tied && !m.flee && m.state === 'idle' && m.hp > 0)
+      .sort((a, b) => Math.hypot(a.x - GUARD_POST.x, a.y - GUARD_POST.y) - Math.hypot(b.x - GUARD_POST.x, b.y - GUARD_POST.y));
+    const pick = near[Math.floor(Math.random() * Math.min(3, near.length))];
+    if (pick) pick.astray = true;
+  }
+
+  /** Runs to meet whatever comes near the post, and sends it home with the spear. Never kills. */
+  private updateGuard(npc: Villager, g: Guard, dt: number) {
+    if (Math.hypot(this.px - npc.post.x, this.py - npc.post.y) > 1500) return;
+    npc.walking = false;
+    g.rest = Math.max(0, g.rest - dt);
+    const foes = this.monsters
+      .filter((m) => m.hp > 0 && !m.boss && !m.tied && !m.flee && (m.astray || m.state !== 'idle') && Math.hypot(m.x - GUARD_POST.x, m.y - GUARD_POST.y) < GUARD_BEAT.watch)
+      .sort((a, b) => Math.hypot(a.x - npc.x, a.y - npc.y) - Math.hypot(b.x - npc.x, b.y - npc.y));
+    const foe = foes[0];
+    const away = foe ? Math.hypot(foe.x - npc.x, foe.y - npc.y) : 0;
+    if (g.thrust >= 0) {
+      const before = g.thrust;
+      g.thrust += dt;
+      if (before < GUARD_BEAT.land && g.thrust >= GUARD_BEAT.land && foe && away < GUARD_BEAT.reach + 26) {
+        const a = Math.atan2(foe.y - npc.y, foe.x - npc.x);
+        // Leaves plenty for the hero, and a push from a guard never counts as a slam
+        foe.hp = Math.max(Math.min(foe.hp, Math.ceil(foe.maxHp * 0.4)), Math.round(foe.hp - foe.maxHp * 0.12));
+        foe.hitFlash = 0.16;
+        foe.wallSlamCd = 1;
+        foe.bowlingCd = 1;
+        foe.vx = Math.cos(a) * 330;
+        foe.vy = Math.sin(a) * 330;
+        foe.state = 'stunned';
+        foe.stateTimer = 0.4;
+        foe.jump = null;
+        foe.rush = 0;
+        foe.astray = false;
+        foe.flee = 7;
+        if (Math.hypot(this.px - npc.x, this.py - npc.y) < 520) sfx.hit(false);
+        for (let i = 0; i < 7; i += 1) this.spawnParticle(foe.x, foe.y - 10, Math.cos(a) * 90 + (Math.random() - 0.5) * 90, Math.sin(a) * 90 - 20 - Math.random() * 50, i % 2 ? '#FFF6E0' : '#C6D0D6', 3.5, 0.3, 'circle');
+        if (Math.random() < 0.5) this.npcSpeech[npc.id] = { text: npc.id === 'doran' ? this.tr('Back in there!', 'Về rừng đi!') : this.tr('Not this way.', 'Lối này không được qua.'), timer: 2 };
+      }
+      if (g.thrust >= GUARD_BEAT.thrust) {
+        g.thrust = -1;
+        g.rest = GUARD_BEAT.rest;
+      }
+      return;
+    }
+    const [tx, ty] = foe ? [foe.x, foe.y] : [npc.post.x, npc.post.y];
+    const left = Math.hypot(tx - npc.x, ty - npc.y);
+    if (Math.abs(tx - npc.x) > 3) npc.facingLeft = tx < npc.x;
+    if (foe && away < GUARD_BEAT.reach) {
+      if (g.rest > 0) return;
+      g.thrust = 0;
+      g.aim = Math.atan2(foe.y - npc.y, Math.abs(foe.x - npc.x));
+      return;
+    }
+    if (!foe && left < 5) return;
+    const step = Math.min(left, (foe ? npc.speed ?? 150 : 64) * dt);
+    const free = this.resolveWorldCollisions(npc.x + ((tx - npc.x) / left) * step, npc.y + ((ty - npc.y) / left) * step, 11, true);
+    Object.assign(npc, free, { walking: true });
+    g.runs = Boolean(foe);
+  }
+
   private updateNpcs(dt: number) {
+    this.updateStrays(dt);
     for (const npc of this.npcs) {
+      if (npc.guard) {
+        this.updateGuard(npc, GUARDS[npc.id], dt);
+        continue;
+      }
       if (this.help(npc, dt) || this.commute(npc, dt) || !npc.route) continue;
       const nearHero = Math.hypot(npc.x - this.px, npc.y - this.py) < 58;
       npc.walking = false;
@@ -3711,7 +3795,7 @@ export class WildHearthEngine {
     if (y < 0) {
       if (isOnBridge(x, y) || isOnLedge(x, y)) return null;
       const depth = getRiverDepth(x, y);
-      return depth > 0 ? { place: 'river', depth } : null;
+      return depth > 0 ? { place: getPondDepth(x, y) > 0 ? 'lake' : 'river', depth } : null;
     }
     const inPool = (cx: number, cy: number, rx: number, ry: number) => (1 - Math.hypot((x - cx) / rx, (y - cy) / ry)) * ry;
     const onDock = (x > 776 && x < 844 && y > 488 && y < 550) || (Math.abs(x - LAKE.x) < 30 && y < LAKE.y - LAKE.ry + 54) || (Math.abs(x - 1320) < 32 && y < 1046 && y > 990)
@@ -5300,7 +5384,7 @@ export class WildHearthEngine {
       const startY = this.py;
       const dir = w === 'bow' ? -1 : 1;
       const dist = w === 'bow' ? 42 : 54;
-      this.px = Math.max(WORLD_MIN_X + 260, Math.min(WORLD_WIDTH - 48, this.px + Math.cos(angle) * dist * dir));
+      this.px = Math.max(WORLD_MIN_X + (this.py < 0 ? 60 : 260), Math.min(WORLD_WIDTH - 48, this.px + Math.cos(angle) * dist * dir));
       this.py = Math.min(WORLD_HEIGHT - 48, this.py + Math.sin(angle) * dist * dir);
       Object.assign(this, this.toHero(keepInValley(this.px, this.py, 15)));
       const fixed = this.resolveWorldCollisions(this.px, this.py, 15, false);
@@ -5375,7 +5459,7 @@ export class WildHearthEngine {
       const cursorDist = Math.hypot(worldX - this.px, worldY - this.py);
       const maxSlamDist = w === 'sword' ? 82 : w === 'bow' ? 195 : 175;
       const slamDist = Math.max(36, Math.min(maxSlamDist, cursorDist));
-      const slamX = Math.max(WORLD_MIN_X + 260, Math.min(WORLD_WIDTH - 48, this.px + Math.cos(angle) * slamDist));
+      const slamX = Math.max(WORLD_MIN_X + (this.py < 0 ? 60 : 260), Math.min(WORLD_WIDTH - 48, this.px + Math.cos(angle) * slamDist));
       const slamY = Math.max(NORTH_TOP, Math.min(WORLD_HEIGHT - 48, this.py + Math.sin(angle) * slamDist));
       const delay = SLAM_IMPACT_DELAY;
       if (!isFire) {
@@ -6357,7 +6441,7 @@ export class WildHearthEngine {
       bossId: opts.bossId,
       level,
       variant: opts.variant,
-      weakElement: boss ? boss.weak : opts.variant === 'ember' ? 'spirit' : opts.variant === 'frost' ? 'fire' : undefined,
+      weakElement: boss ? boss.weak : opts.variant === 'ember' ? 'spirit' : opts.variant === 'frost' ? 'fire' : opts.variant === 'mist' ? 'wind' : undefined,
       resistElement: boss ? boss.resist : opts.variant === 'ember' ? 'fire' : opts.variant === 'frost' ? 'spirit' : undefined,
     };
   }
@@ -6377,7 +6461,7 @@ export class WildHearthEngine {
       {
         // The first steps into the woods should not meet a champion
         elite: this.save.level >= 3 && Math.random() < eliteChance,
-        variant: sp.zone === 'cavern' ? 'ember' : sp.zone === 'frost_cavern' ? 'frost' : undefined,
+        variant: sp.zone === 'cavern' ? 'ember' : sp.zone === 'frost_cavern' ? 'frost' : sp.zone === 'mist' ? 'mist' : undefined,
       }
     );
     m.homeX = sp.x;
@@ -7281,6 +7365,7 @@ export class WildHearthEngine {
     pushRect(442, 180, 542, 212);
     pushRect(514, 608, 630, 666);
     pushRect(184, 302, 224, 322);
+    pushRect(OLD_GATE.x - 62, OLD_GATE.y - 26, OLD_GATE.x + 62, OLD_GATE.y + 2);
 
     // Timber rail fences (matching visible segments with wide gates)
     if (!over && (_isMonster || !this.canLeap())) {
@@ -7319,7 +7404,7 @@ export class WildHearthEngine {
     } else if (_isMonster) {
       pushWater(LAKE.x, LAKE.y, LAKE.rx - 6, LAKE.ry - 6, false);
     }
-    if (_isMonster && !swims && ry < -2100 && !isOnBridge(rx, ry)) {
+    if (_isMonster && !swims && ry < 0 && !isOnBridge(rx, ry)) {
       const depth = getRiverDepth(rx, ry) + radius;
       if (depth > 0) {
         const out = this.getBank(rx, ry);
@@ -8048,7 +8133,7 @@ export class WildHearthEngine {
       this.guideWalked += Math.hypot(x, y) * dt;
       if (this.guideWalked > 0.5) this.finishStep('walk');
     }
-    this.px = Math.max(-276, Math.min(WORLD_WIDTH - 46, pCol.x));
+    this.px = Math.max(pCol.y < 0 ? WORLD_MIN_X : -276, Math.min(WORLD_WIDTH - 46, pCol.x));
     this.py = Math.min(WORLD_HEIGHT - 44, pCol.y);
     if (!this.goOverFalls(dt)) Object.assign(this, this.toHero(keepInValley(this.px, this.py, 15, this.canClimb(), Boolean(this.flight))));
     if (this.plunge <= 0 && !this.swimming && this.drill?.kind !== 'hop' && !this.isAloft()) this.stayInShallows(from, dt);
@@ -8612,6 +8697,11 @@ export class WildHearthEngine {
         this.updateTied(m, m.tied, dt);
         continue;
       }
+      // Nothing far off needs to be thought about until somebody comes near
+      if (m.state === 'idle' && !m.boss && !m.astray && !m.flee && !m.burnTimer && !m.lift && Math.hypot(m.vx, m.vy) < 1 && Math.hypot(m.x - this.px, m.y - this.py) > 1500) {
+        m.hp = Math.min(m.maxHp, m.hp + m.maxHp * 0.06 * dt);
+        continue;
+      }
       m.bobPhase += dt * 4.5;
       const covered = Math.hypot(m.x - (m.lastX ?? m.x), m.y - (m.lastY ?? m.y));
       m.walking = covered > 8 * dt;
@@ -8675,7 +8765,7 @@ export class WildHearthEngine {
       const isFrostMon = (m.homeX >= 1120 && m.homeY >= 865) || m.bossId === 'frost';
       const isNorthMon = m.homeY < 0;
       const minX = isNorthMon ? WORLD_MIN_X : isCavernMon ? 1585 : isFrostMon ? 1135 : 675;
-      const maxX = isCavernMon || isFrostMon ? WORLD_WIDTH - 48 : 1518;
+      const maxX = isNorthMon || isCavernMon || isFrostMon ? WORLD_WIDTH - 48 : 1518;
       const minY = isNorthMon ? NORTH_TOP : isFrostMon ? 880 : 85;
       const clampedX = Math.max(minX, Math.min(maxX, mc1.x));
       const clampedY = Math.max(minY, Math.min(WORLD_HEIGHT - 48, mc1.y));
@@ -8801,7 +8891,20 @@ export class WildHearthEngine {
       const slowMul = m.slowTimer && m.slowTimer > 0 ? 0.58 : 1.0;
       if (m.calm) m.calm = Math.max(0, m.calm - dt);
       const chaseSpeed = meta.speed * monPhase.speedMul * slowMul;
-      if (playerInForest && this.comeCloser(m, distToPlayer, dt)) {
+      if (m.flee && m.flee > 0) {
+        // Had enough of the spear
+        const a = Math.atan2(m.homeY - m.y, m.homeX - m.x);
+        m.state = 'idle';
+        m.flee = Math.hypot(m.homeX - m.x, m.homeY - m.y) < 50 ? 0 : m.flee - dt;
+        m.x += Math.cos(a) * meta.speed * 1.35 * slowMul * dt;
+        m.y += Math.sin(a) * meta.speed * 1.35 * slowMul * dt;
+      } else if (m.astray && !(playerInForest && distToPlayer < aggroRadius)) {
+        const a = Math.atan2(GUARD_POST.y - m.y, GUARD_POST.x - m.x);
+        m.state = 'idle';
+        m.x += Math.cos(a) * meta.speed * 0.7 * dt;
+        m.y += Math.sin(a) * meta.speed * 0.7 * dt;
+        if (Math.hypot(m.x - GUARD_POST.x, m.y - GUARD_POST.y) < 70) m.astray = false;
+      } else if (playerInForest && this.comeCloser(m, distToPlayer, dt)) {
         // Curious, or not yet done being so
       } else if (playerInForest && distToPlayer < aggroRadius) {
         if (m.state === 'idle') sfx.monster(m.species, 'alert', m.x - this.px, Boolean(m.boss));
@@ -9142,6 +9245,7 @@ export class WildHearthEngine {
       hint = this.tr('Notice board', 'Bảng nhiệm vụ');
     }
     const camp = hint || this.indoors ? null : this.getCampNear();
+    if (!hint && !this.indoors && this.isAtOldGate()) hint = this.tr('Listen at the old gate', 'Áp tai vào cổng đá');
     if (camp) hint = this.save.camps?.includes(camp.id) ? this.tr('Rest by the fire', 'Nghỉ bên bếp lửa') : this.tr('Light the fire', 'Nhóm lửa');
     if (!hint && !this.indoors && !this.save.openings?.includes('rubble') && Math.hypot(RUBBLE.x - this.px, RUBBLE.y + 24 - this.py) < 74) {
       hint = this.tr('Too heavy. A golem at a run could break it.', 'Nặng quá. Cưỡi golem lướt vào may ra vỡ.');
@@ -9219,6 +9323,7 @@ export class WildHearthEngine {
       orbKind: getRopeInHand(this.save),
       heartOrbs: countRopes(this.save, getRopeInHand(this.save)),
       zone: curZone,
+      place: this.indoors ? null : getPlaceName(this.px, this.py),
       indoors: Boolean(this.indoors),
       timeOfDay: this.save.timeOfDay,
       dayCount: this.save.dayCount,
@@ -9369,7 +9474,7 @@ export class WildHearthEngine {
     drawNorthGround(ctx, view);
     drawNorthCover(ctx, 'puddles', this.wetness, view);
     drawNorthCover(ctx, 'snow', this.snowCover, view);
-    if (this.camY < -2000) drawNorthWater(ctx, this.elapsed, isVisible);
+    if (this.camY < 0) drawNorthWater(ctx, this.elapsed, isVisible);
     for (const r of this.waterRings) {
       const t = 1 - r.life;
       ctx.strokeStyle = `rgba(222, 246, 252, ${r.life * 0.7})`;
@@ -10209,6 +10314,11 @@ export class WildHearthEngine {
     for (const m of this.monsters) {
       if (!isVisible(m.x, m.y)) continue;
       const wet = m.y < 0 && !HOVER[m.species] && !m.jump && getRiverDepth(m.x, m.y) > 8;
+      const veil = this.getVeil(m);
+      if (veil < 1) {
+        renderList.push({ y: m.y, draw: () => { ctx.save(); ctx.globalAlpha = veil; this.drawMonster(ctx, m); ctx.restore(); } });
+        continue;
+      }
       renderList.push({ y: m.y, draw: () => (wet ? this.drawAfloat(ctx, m.x, m.y, 9, () => this.drawMonster(ctx, m)) : this.drawMonster(ctx, m)) });
     }
     for (const s of this.stones) renderList.push({ y: s.hops[s.hops.length - 1].y, draw: () => this.drawStone(ctx, s) });
@@ -10472,6 +10582,9 @@ export class WildHearthEngine {
     if (!plain && (this.save.weather === 'sunny' || this.save.weather === 'autumn')) drawCloudShadows(ctx, air, this.weatherBlend);
     if (this.prevWeather !== this.save.weather) drawWeather(ctx, this.prevWeather, 1 - this.weatherBlend, air, plain);
     drawWeather(ctx, this.save.weather, this.weatherBlend, air, plain);
+    // The mist in the wood never lifts
+    const mist = getMist(this.px, this.py) * (this.save.weather === 'fog' ? 0.35 : 0.95);
+    if (mist > 0.02) drawWeather(ctx, 'fog', mist, air, plain);
     // It snows a little up there on any day
     if (this.save.weather !== 'snow' && this.py < -6900) drawWeather(ctx, 'snow', getSnowline(this.py) * 0.7, air, plain);
 
@@ -10529,7 +10642,7 @@ export class WildHearthEngine {
     this.drawFloatingLights(ctx, evening, isVisible);
     this.drawSlashes(ctx);
     this.drawProjectiles(ctx);
-    if (!this.meeting) for (const m of this.monsters) if (isVisible(m.x, m.y)) this.drawMonsterInfo(ctx, m);
+    if (!this.meeting) for (const m of this.monsters) if (isVisible(m.x, m.y) && this.getVeil(m) > 0.7) this.drawMonsterInfo(ctx, m);
     this.drawGuide(ctx, isVisible);
     this.drawTexts(ctx);
     ctx.restore();
@@ -11757,7 +11870,8 @@ export class WildHearthEngine {
     const height = npc.height ?? 50;
     const near = Math.hypot(this.px - npc.x, this.py - npc.y) < 145;
     const tool = npc.atWork ? CREW[npc.id].does : null;
-    const lookLeft = npc.walking || tool || this.feast?.tower ? npc.facingLeft : near ? this.px < npc.x - 6 : npc.facingLeft;
+    const gear = npc.guard ? GUARDS[npc.id] : null;
+    const lookLeft = npc.walking || (gear && gear.thrust >= 0) || tool || this.feast?.tower ? npc.facingLeft : near ? this.px < npc.x - 6 : npc.facingLeft;
     ctx.fillStyle = 'rgba(20, 16, 10, 0.32)';
     ctx.beginPath();
     ctx.ellipse(x, y + 13, height * 0.23, 4.5, 0, 0, Math.PI * 2);
@@ -11765,7 +11879,7 @@ export class WildHearthEngine {
     const sprite = getNpcImage(npc);
     if (sprite) {
       const width = Math.round((sprite.width / sprite.height) * height);
-      const stride = this.elapsed * (npc.speed ?? 30) * 0.24;
+      const stride = this.elapsed * Math.min(70, npc.speed ?? 30) * 0.24;
       const breath = npc.walking ? 1 : 1 + Math.sin(this.elapsed * 2.8 + npc.y) * 0.015;
       ctx.save();
       ctx.translate(x, y + 14 - (npc.walking ? Math.round(Math.abs(Math.sin(stride)) * 3) : 0));
@@ -11775,6 +11889,7 @@ export class WildHearthEngine {
       ctx.scale(1, breath);
       ctx.drawImage(sprite, Math.round(-width / 2), -height, width, height);
       if (tool) drawCrewTool(ctx, npc.id, tool, this.elapsed, height);
+      if (gear) drawGuardGear(ctx, height, gear, this.elapsed, npc.walking && Boolean(gear.runs));
       ctx.restore();
     }
 
@@ -12031,6 +12146,13 @@ export class WildHearthEngine {
     }
     if (m.state === 'stunned' || m.hitFlash > 0) return 'Hurt' as const;
     return m.walking ? getStep(m.walked ?? 0) : null;
+  }
+
+  /** Those of the misty wood are only a shape until they are close, or about to strike. */
+  private getVeil(m: ActiveMonster): number {
+    if (m.variant !== 'mist' || m.boss || m.tied || m.hitFlash > 0 || (m.state !== 'idle' && m.state !== 'chase')) return 1;
+    const mist = getMist(m.x, m.y);
+    return 1 - mist * 0.86 * Math.max(0, Math.min(1, (Math.hypot(m.x - this.px, m.y - this.py) - 120) / 130));
   }
 
   private drawMonster(ctx: CanvasRenderingContext2D, m: ActiveMonster) {

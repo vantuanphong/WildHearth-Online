@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { WORLD_HEIGHT, WORLD_MIN_X, WORLD_WIDTH } from '../game/data';
 import { NORTH_TOP, VALLEY_TOP } from '../game/north';
+import { PLACES } from '../game/places';
 import { getZoneLabel, t } from '../game/i18n';
 import { LanguageCode, ZoneId } from '../game/types';
 import { Panel } from './Panel';
@@ -104,6 +105,9 @@ export function WorldMapModal({ language, currentZone, hero, goal, camps, paint,
           {goal && regionOf(goal.y) === region && (
             <span className="atlas-goal" style={place(goal.x, goal.y)} title={tr('The quest you follow', 'Việc đang theo')} />
           )}
+          {north && [...PLACES, { name: ['Mistwood', 'Rừng Sương Mù'] as [string, string], at: [1790, -3180] as [number, number] }]
+            .filter(({ at }) => regionOf(at[1]) === region)
+            .map(({ name, at }) => <span key={name[0]} className="atlas-name" style={place(at[0], at[1])}>{tr(name[0], name[1])}</span>)}
           {zones.map((z) => (
             <div key={z.id} className="atlas-tag" style={place(z.x, z.y)}>{zoneButton(z)}</div>
           ))}

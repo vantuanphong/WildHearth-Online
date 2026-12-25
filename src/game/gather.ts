@@ -26,6 +26,10 @@ export const WILD_CHESTS: WildChest[] = [
   { id: 'beach', x: 2, y: 744, gold: 80, orbs: 1, buried: true },
   { id: 'meadow', x: 960, y: -1262, gold: 120, orbs: 2 },
   { id: 'terrace', x: 1120, y: -7764, gold: 320, orbs: 3 },
+  { id: 'lilies', x: -232, y: -1092, gold: 110, orbs: 2 },
+  { id: 'mistwood', x: 1890, y: -4060, gold: 340, orbs: 4 },
+  { id: 'ledges', x: 60, y: -5560, gold: 280, orbs: 3 },
+  { id: 'hollow', x: 1640, y: -7560, gold: 400, orbs: 4 },
   { id: 'snowfield', x: 1334, y: -8640, gold: 460, orbs: 4 },
 ];
 

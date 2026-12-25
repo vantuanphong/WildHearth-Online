@@ -4,6 +4,7 @@ import { CLIFFS, getRockiness, getSnowline, isByCliff } from './mountain';
 import { getHighCover, getHighTrail, getMountainDetail } from './mountainGround';
 import { hash2, noise, noiseTexture } from './noise';
 import { BRIDGE, CLIFF_Y, FALLS, FAR_TREES, NORTH_TOP, getRiverDepth, getSeaEdge, getTrailDistance, getValley } from './north';
+import { getMist } from './places';
 import { getGrassTile } from './sprites';
 import { getAverage } from './tileAverage';
 import { WOODS_LIGHT, getForestBorderX } from './terrain';
@@ -44,7 +45,7 @@ function getShade(x: number, y: number): number {
   const { left, right } = getValley(north);
   const open = Math.min(x - left, right - x) + (noise(x * 0.7, y * 0.7) - 0.5) * 130;
   const fields = smooth(-1640, -1240, y + (noise(x * 0.5 + 60, y * 0.5) - 0.5) * 260);
-  const glade = smooth(0.62, 0.78, noise(x * 0.32 + 20, y * 0.4 + 90)) * 0.6 * smooth(0, 90, open);
+  const glade = smooth(0.56, 0.7, noise(x * 0.32 + 20, y * 0.4 + 90) * 0.62 + noise(x * 0.13 + y * 0.05 + 170, y * 0.11 + 31) * 0.38) * (1 - getMist(x, y)) * 0.6 * smooth(0, 90, open);
   const wild = 1 - Math.max(fields * smooth(-70, 60, open), glade);
   const old = smooth(-110, 110, x - getForestBorderX(y));
   return (old + (wild - old) * smooth(0, 260, -y)) * (1 - smooth(-5100, -5950, y));
@@ -429,7 +430,9 @@ export function getNorthOverview(): HTMLCanvasElement {
         ? hit[0]
         : outside && wy > -6000 ? pick(woods, speck * 0.7) : getShade(wx, wy) > 0.5 ? pick(woods, 0.5 + speck * 0.5) : pick(grass, speck);
       const i = (y * w + x) * 4;
-      image.data.set(color, i);
+      // Pale wisps over the misty wood
+      const veil = getMist(wx, wy) * (0.3 + 0.4 * noise(wx * 0.22, wy * 0.5 + 60));
+      image.data.set(veil > 0.02 ? color.map((c, k) => c + ([206, 220, 222][k] - c) * veil) : color, i);
       image.data[i + 3] = 255;
     }
   }

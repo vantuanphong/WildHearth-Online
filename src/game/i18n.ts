@@ -15,6 +15,7 @@ export function getZoneLabel(zone: ZoneId, lang: LanguageCode = 'en'): string {
     if (zone === 'cavern') return 'Hang Lửa';
     if (zone === 'meadow') return 'Đồng Hoa';
     if (zone === 'pinewood') return 'Rừng Thông';
+    if (zone === 'mistwood') return 'Rừng Sương Mù';
     if (zone === 'falls') return 'Thác Bạc';
     if (zone === 'foothill') return 'Sườn Đá';
     if (zone === 'peak') return 'Đỉnh Bão';
@@ -28,6 +29,7 @@ export function getZoneLabel(zone: ZoneId, lang: LanguageCode = 'en'): string {
   if (zone === 'cavern') return 'Ember Cavern';
   if (zone === 'meadow') return 'Flower Fields';
   if (zone === 'pinewood') return 'Pinewood';
+  if (zone === 'mistwood') return 'Mistwood';
   if (zone === 'falls') return 'Silver Falls';
   if (zone === 'foothill') return 'Stone Slopes';
   if (zone === 'peak') return 'Storm Peak';
