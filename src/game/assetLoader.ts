@@ -51,6 +51,7 @@ export type LoadedSpriteKey =
   | 'heroLand'
   | 'heroStomp'
   | 'heroSit'
+  | 'heroRide'
   | 'heroFly'
   | 'flySword'
   | 'sage'

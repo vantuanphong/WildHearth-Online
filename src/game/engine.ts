@@ -3420,9 +3420,9 @@ export class WildHearthEngine {
     const was = this.swimming;
     const wet = Boolean(water && water.depth > (was || this.surfing ? 5 : 10));
     if (!wet) this.sunk = false;
-    this.updateSurf(dt, wet && !this.sunk && this.maySurf(water!.place));
     // An otter swims for its rider, who has to know how in case of falling off
-    this.ferried = wet && !this.surfing && !this.sunk && this.riding && this.getActivePet()?.species === 'otter' && this.maySwim(water!.place);
+    this.ferried = wet && !this.sunk && this.riding && this.getActivePet()?.species === 'otter' && this.maySwim(water!.place);
+    this.updateSurf(dt, wet && !this.sunk && !this.ferried && this.maySurf(water!.place));
     this.swimming = wet && !this.surfing && !this.ferried && (this.sunk || this.maySwim(water!.place));
     this.wading = Boolean(water && water.depth > 0 && !this.swimming && !this.surfing);
     if (this.swimming !== was) {
@@ -7286,7 +7286,7 @@ export class WildHearthEngine {
       g.life -= dt;
       return g.life > 0;
     });
-    if (this.dashTimer > 0 && Math.random() < dt * 28) {
+    if (this.dashTimer > 0 && !this.riding && Math.random() < dt * 28) {
       this.dashGhosts.push({
         x: this.px,
         y: this.py,
@@ -9695,7 +9695,7 @@ export class WildHearthEngine {
           if (kind === 'balance') drawShower(ctx, this.px, this.py, this.elapsed);
         },
       });
-    } else if (!this.riding) {
+    } else if (!this.riding || !activePet) {
       renderList.push({
         y: heroDepth,
         draw: () => {
@@ -11136,13 +11136,11 @@ export class WildHearthEngine {
     return { standing, custom };
   }
 
-  /** The hero sits behind the pet's head, so the pet is drawn over their legs. */
+  /** Astride the pet's back, one leg down its near side. */
   private drawRider(ctx: CanvasRenderingContext2D, pet: CaughtPet) {
-    const { standing, custom } = this.getPetPose(pet);
     const h = this.getPetHeight(pet);
-    // Stretched out in a run it is lower than when it stands
-    const back = h * (standing && custom ? custom.height / standing.height : 1);
-    const [across, up] = MOUNTS[pet.species].seat;
+    const mount = MOUNTS[pet.species];
+    const [across, up] = (this.elapsed - this.petActedAt < 0.3 ? mount.slam ?? mount.run : this.elapsed - this.petWalkedAt < 0.12 ? mount.run : null) ?? mount.seat;
     const side = Math.cos(this.pFacing) < -0.15 ? -1 : 1;
     const hop = Math.abs(Math.sin(this.petBob + this.elapsed * 3.2)) * 3;
     const air = this.leap * 20;
@@ -11150,20 +11148,20 @@ export class WildHearthEngine {
     ctx.beginPath();
     ctx.ellipse(this.px, this.py + 12, h * 0.42 * (1 - this.leap * 0.2), h * 0.15 * (1 - this.leap * 0.2), 0, 0, Math.PI * 2);
     ctx.fill();
-    const sprite = this.getHero('hero');
+    const sprite = this.getHero('heroRide') ?? this.getHero('hero');
     ctx.save();
     ctx.translate(0, -Math.round(air));
+    this.drawPet(ctx, pet);
     if (sprite) {
-      const dw = Math.round((sprite.width / sprite.height) * 56);
+      const k = HERO_SCALE * 0.94;
       ctx.save();
-      ctx.translate(Math.round(this.px + side * across * h), Math.round(this.py + 26 - up * back - hop));
+      ctx.translate(Math.round(this.px + side * across * h), Math.round(this.py + 12 - up * h - hop));
       ctx.scale(side, 1);
       ctx.rotate(this.dashTimer > 0 ? 0.16 : Math.sin(this.petBob) * 0.03 * this.pMoveAmp);
-      // Seated: the boots are out of sight behind the pet
-      ctx.drawImage(sprite, 0, 0, sprite.width, sprite.height * 0.75, Math.round(-dw / 2), -56, dw, 42);
+      // The seat of the trousers in the drawing
+      ctx.drawImage(sprite, Math.round(-23 * k), Math.round(-63 * k), Math.round(sprite.width * k), Math.round(sprite.height * k));
       ctx.restore();
     }
-    this.drawPet(ctx, pet);
     ctx.restore();
   }
 
@@ -11214,7 +11212,8 @@ export class WildHearthEngine {
     // Floating cozy heart / music note / twilight Zzz emote bubble above companion pet
     if (this.petEmote) {
       const ratio = Math.max(0, this.petEmote.life / this.petEmote.maxLife);
-      const ey = this.petY - 38 - (1 - ratio) * 14;
+      // Over the rider's head, not across their face
+      const ey = this.petY - (this.riding ? this.getPetHeight(pet) * MOUNTS[pet.species].seat[1] + 36 : 38) - (1 - ratio) * 14;
       ctx.save();
       ctx.globalAlpha = Math.min(1, ratio * 2.2);
       ctx.font = '17px "VT323", monospace';
