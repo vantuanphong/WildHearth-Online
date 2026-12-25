@@ -165,6 +165,8 @@ import {
   isWorkTime, lightTower,
 } from './tower';
 import { drawBeam, drawCrewTool, drawFarLights, getCrewLean, getTowerImage, getTowerItems, getTowerLights } from './towerScene';
+import { BLOW_CARDS, BLOW_END, BladePose, Blow, DROP, FREE, FLAT, HOLD, ON_BACK, READY, SHOULDER, TOUCH, TRAILING, WALL, getBladeLine, getBlowPose, getBlowWalk, getFling, isCommitted } from './heavy';
+import { WEAPONS, WeaponId, getChosen, getHeld, holdWeapon, ownsWeapon } from './weapons';
 import { GROW_DAYS, TreeStage, WOODS, WOOD_TREES, WoodTree, countSeeds, fell, getTreeStage, plantTree, readWoods, tidyTrees } from './wood';
 import { BITE, CHOP, CHOP_STAND, Chop, PUNCH, DOWN_AT, FALL_TIME, Falling, FlyingWood, drawAxe, drawFalling, drawFlyingWood, drawNotch, drawYoung, getChopPose, moveWood } from './woodScene';
 import { FEATHER_REACH, Flyover, LANDINGS, drawFeather, drawFlyover, hasLanded, isFlyoverDue, startFlyover } from './flyover';
@@ -263,6 +265,8 @@ export class WildHearthEngine {
   private pBob = 0;
   private pMoveAmp = 0;
   private stamina = 100;
+  /** A heavy weapon on its way up, down or out. See heavy.ts. */
+  private blow: Blow | null = null;
   private swingTimer = 0;
   private swingAngleOffset = 0;
   private heroPose: 'none' | 'spin' | 'slam' | 'lunge' | 'uppercut' | 'cast' = 'none';
@@ -470,6 +474,8 @@ export class WildHearthEngine {
     tierRank: number;
     delay: number;
     maxDelay: number;
+    /** From a weapon that throws what it hits. */
+    heavy?: boolean;
   }> = [];
   private waterRipples: Array<{ x: number; y: number; life: number; maxLife: number; maxR: number }> = [];
   private dynamicLights: Array<{
@@ -607,6 +613,7 @@ export class WildHearthEngine {
   public setPaused(p: boolean) {
     this.paused = p;
     if (p) {
+      if (this.blow) this.blow.block = false;
       this.keys.clear();
       this.mouseDownLeft = false;
       this.mouseDownRight = false;
@@ -664,6 +671,7 @@ export class WildHearthEngine {
     this.decals = [];
     this.shockwaves = [];
     this.pendingSlams = [];
+    this.blow = null;
     this.flyover = null;
     this.flyoverWait = 6;
     this.sit = null;
@@ -1025,8 +1033,8 @@ export class WildHearthEngine {
       this.airSteps.push({ x: this.px, y: this.py + 13 - this.jump.z, t: 0 });
       return;
     }
-    if (this.dashTimer > 0 || (this.jump && this.jump.phase !== 'land')) {
-      this.bufferedAction = { type: 'jump', timer: 0.14 };
+    if (this.dashTimer > 0 || (this.jump && this.jump.phase !== 'land') || isCommitted(this.blow)) {
+      this.bufferedAction = { type: 'jump', timer: isCommitted(this.blow) ? FREE - this.blow!.t + 0.05 : 0.14 };
       return;
     }
     if (this.isTooDeep(this.px, this.py)) return;
@@ -1034,6 +1042,8 @@ export class WildHearthEngine {
       this.showToast(this.tr('Not enough stamina to jump', 'Không đủ thể lực để nhảy'), 'warn');
       return;
     }
+    // A raised blade comes along and lands with the feet
+    if (this.blow?.struck) this.dropBlow();
     this.stamina -= JUMP_COST;
     this.wantDive = false;
     this.stopWork();
@@ -1183,6 +1193,7 @@ export class WildHearthEngine {
     const j = this.jump;
     if (!j) return;
     this.stamina -= BELL_COST;
+    this.blow = null;
     this.bellRest = BELL_REST;
     j.push = null;
     j.dive = startDive(j.z, this.getFloor());
@@ -1207,9 +1218,9 @@ export class WildHearthEngine {
     if (onRoof) return;
     this.zoomPunch = Math.max(this.zoomPunch, 0.04);
     if (!this.getWater(this.px, this.py)) this.triggerEnvImpact(this.px, this.py + 8, reach * 0.8, 'crack', -Math.PI / 2, 1, 'earth');
-    const weapon = WEAPON_META[this.save.weapon];
+    const weapon = getHeld(this.save);
     const relicId = this.getEquippedRelicId();
-    const dmg = (weapon.baseDmg + getWeaponDamageBonus(this.save.weaponLevels?.[this.save.weapon] ?? 1) + (relicId ? RELIC_WEAPONS[relicId].dmgBonus : 0))
+    const dmg = (weapon.dmg + getWeaponDamageBonus(this.save.weaponLevels?.[this.save.weapon] ?? 1) + (relicId ? RELIC_WEAPONS[relicId].dmgBonus : 0))
       * (1 + (this.save.level - 1) * 0.12) * getStatBonus(this.save).damage * power;
     let hits = 0;
     for (const m of [...this.monsters]) {
@@ -1286,7 +1297,7 @@ export class WildHearthEngine {
       return;
     }
     const move = this.getMoveVector();
-    if (move.x || move.y || this.dashTimer > 0) return;
+    if (move.x || move.y || this.dashTimer > 0 || this.blow) return;
     this.dismount();
     this.stopWork();
     this.fishingState = 'idle';
@@ -1422,11 +1433,16 @@ export class WildHearthEngine {
       }
       return;
     }
+    if (isCommitted(this.blow)) {
+      this.bufferedAction = { type: 'dash', timer: FREE - this.blow!.t + 0.05 };
+      return;
+    }
     const maxStam = getHeroMaxStamina(this.save);
     if (this.stamina < 16) {
       this.showToast(this.tr('Not enough stamina to dash', 'Không đủ thể lực để lướt'), 'warn');
       return;
     }
+    this.dropBlow();
     this.attackCooldown = Math.min(this.attackCooldown, 0.05);
     this.stamina = Math.max(0, this.stamina - 16);
     const move = this.getMoveVector();
@@ -1479,6 +1495,11 @@ export class WildHearthEngine {
 
   public setBlockingState(active: boolean) {
     if (active && (this.indoors || this.swimming || this.drill || this.flight || this.jump?.dive)) return;
+    if (this.blow && (isCommitted(this.blow) || !active)) {
+      this.blow.block = active;
+      if (active) return;
+    }
+    if (active) this.dropBlow();
     if (active) this.dismount();
     if (active && !this.blocking) {
       this.blockStartTime = this.elapsed;
@@ -1547,9 +1568,10 @@ export class WildHearthEngine {
   public cycleWeapon() {
     const order: WeaponType[] = ['sword', 'bow', 'staff'];
     const idx = order.indexOf(this.save.weapon);
+    this.dropBlow();
     this.save.weapon = order[(idx + 1) % order.length];
     const lvl = this.save.weaponLevels?.[this.save.weapon] ?? 1;
-    this.showToast(this.tr(`${WEAPON_META[this.save.weapon].name} (Lv.${lvl})`, `${getWeaponLabel(this.save.weapon, 'vi')} (Lv.${lvl})`), 'info');
+    this.showToast(this.tr(`${getHeld(this.save).name[0]} (Lv.${lvl})`, `${getHeld(this.save).name[1]} (Lv.${lvl})`), 'info');
     sfx.pickup();
     this.callbacks.onSaveChange({ ...this.save });
     this.pushHud();
@@ -1695,7 +1717,31 @@ export class WildHearthEngine {
     this.pushHud();
   }
 
+  /** Bram makes one weapon of a kind, and it goes straight into the hand. */
+  public forgeWeapon(id: WeaponId) {
+    const { forge, name } = WEAPONS[id];
+    if (!forge || ownsWeapon(this.save, id)) return;
+    const ore = this.save.ores?.[forge.ore] ?? 0;
+    if (ore < forge.qty || this.save.gold < forge.gold) {
+      this.showToast(ore < forge.qty
+        ? this.tr(`Need ${forge.qty} ${ORES[forge.ore].name[0].toLowerCase()}`, `Cần ${forge.qty} ${ORES[forge.ore].name[1].toLowerCase()}`)
+        : this.tr(`Need ${forge.gold}g`, `Cần ${forge.gold} vàng`), 'warn');
+      return;
+    }
+    this.save.gold -= forge.gold;
+    this.save.ores = { ...this.save.ores!, [forge.ore]: ore - forge.qty };
+    this.save.arms = [...(this.save.arms ?? []), id];
+    this.dropBlow();
+    Object.assign(this.save, holdWeapon(this.save, id));
+    sfx.thud();
+    sfx.upgrade();
+    this.showToast(this.tr(`Bram hands you the ${name[0]}`, `Bram trao cho bạn ${name[1]}`), 'gold');
+    this.callbacks.onSaveChange({ ...this.save });
+    this.pushHud();
+  }
+
   public setWeapon(weapon: WeaponType) {
+    this.dropBlow();
     this.save.weapon = weapon;
     sfx.pickup();
     this.callbacks.onSaveChange({ ...this.save });
@@ -1875,6 +1921,7 @@ export class WildHearthEngine {
     this.stopWork();
     this.flyingOre = [];
     this.dashGhosts = [];
+    this.blow = null;
     this.swingTimer = 0;
     this.heroPoseTimer = 0;
     this.heroPose = 'none';
@@ -4501,6 +4548,7 @@ export class WildHearthEngine {
   };
 
   private onBlur = () => {
+    if (this.blow) this.blow.block = false;
     this.keys.clear();
     this.mouseDownLeft = false;
     this.mouseDownRight = false;
@@ -4793,17 +4841,124 @@ export class WildHearthEngine {
 
     const entry = equippedCards[chosenIdx];
     this.executeCard(entry.card, entry.slot, rhythmMul);
+    if (this.blow) this.blow.cursor = chosenIdx;
     this.comboCursor = (chosenIdx + 1) % equippedCards.length;
     this.comboResetTimer = 2.4;
     this.rhythmActive = mode === 'rhythm';
     this.rhythmElapsed = 0;
   }
 
+  private startBlow(card: ComboCard, slot: number, rhythm: number) {
+    const speed = (this.save.activeMealBuff?.speedPct ?? 0) + card.affixes.reduce((sum, a) => sum + (a.type === 'speed_pct' ? a.value : 0), 0);
+    const aim = this.getAimPoint();
+    this.blow = {
+      t: 0, rate: 1 + speed / 100, card, slot, rhythm, cursor: null, aim, angle: Math.atan2(aim.y - this.py, aim.x - this.px), struck: false, wet: false, block: false, from: this.bladePose,
+    };
+    this.pFacing = this.blow.angle;
+    this.heroPose = 'none';
+    this.heroPoseTimer = 0;
+    this.rhythmPeriod = READY / this.blow.rate + 0.24;
+    this.attackCooldown = READY / this.blow.rate;
+    this.swingTimer = 0.1;
+    sfx.heave();
+  }
+
+  /** Lets go of a blow. One that never landed costs nothing, and its card is still there. */
+  private dropBlow() {
+    const { blow } = this;
+    if (!blow) return;
+    this.blow = null;
+    this.swingTimer = 0;
+    if (blow.struck) return;
+    if (blow.cursor !== null) this.comboCursor = blow.cursor;
+    this.rhythmActive = false;
+    this.attackCooldown = Math.min(this.attackCooldown, 0.2);
+  }
+
+  /** The card of a blow is being played: what it hits is thrown by weight. */
+  private releasing = false;
+  /** How the blade was last held, so that the next move starts from there. */
+  private bladePose: BladePose = SHOULDER;
+
+  private updateBlow(dt: number) {
+    const { blow } = this;
+    if (!blow) {
+      this.bladePose = SHOULDER;
+      return;
+    }
+    const { heavy } = getHeld(this.save);
+    if (!heavy || this.indoors || this.drill || this.riding || this.flight || this.sit || this.swimming || this.plunge > 0 || this.jump?.dive || (this.getFloor() > 0 && this.jump?.phase !== 'air')) {
+      this.dropBlow();
+      return;
+    }
+    const before = blow.t;
+    blow.t += dt * blow.rate;
+    // Off the ground there is nothing to hit yet
+    const { jump } = this;
+    if (jump && jump.phase !== 'land' && (jump.vz >= 0 || jump.z - this.getFloor() > 26) && before <= HOLD) blow.t = Math.min(blow.t, HOLD);
+    if (blow.t < DROP && !blow.struck) {
+      blow.aim = this.getAimPoint();
+      blow.angle = Math.atan2(blow.aim.y - this.py, blow.aim.x - this.px);
+    }
+    this.pFacing = blow.t < READY ? blow.angle : this.pFacing;
+    if (before < DROP && blow.t >= DROP) sfx.heavySwing();
+    // Slams bring their own short delay
+    const slam = blow.card.actionId === 'meteor_slam' || blow.card.actionId === 'ember_nova';
+    if (!blow.struck && blow.t >= TOUCH - (slam ? SLAM_IMPACT_DELAY * blow.rate : 0)) this.strikeBlow(blow);
+    if (before < TOUCH && blow.t >= TOUCH) this.landBlow(blow, heavy.reach);
+    this.attackCooldown = Math.max(0, READY - blow.t) / blow.rate;
+    this.swingTimer = Math.max(0.02, BLOW_END - blow.t);
+    this.bladePose = getBlowPose(blow.t, blow.from);
+    if (blow.block && !isCommitted(blow)) {
+      this.dropBlow();
+      this.setBlockingState(true);
+    } else if (blow.t >= BLOW_END) this.dropBlow();
+  }
+
+  private strikeBlow(blow: Blow) {
+    blow.struck = true;
+    this.releasing = true;
+    this.executeCard(blow.card, blow.slot, blow.rhythm);
+    this.releasing = false;
+    this.heroPose = 'none';
+    this.heroPoseTimer = 0;
+    this.rhythmPeriod = READY / blow.rate + 0.24;
+  }
+
+  /** The point meets the ground: earth flies, or water. */
+  private landBlow(blow: Blow, reach: number) {
+    const x = this.px + Math.cos(blow.angle) * (reach + 20);
+    const y = this.py + 11 + Math.sin(blow.angle) * (reach + 14) * GROUND_SQUASH;
+    const wet = Boolean(this.getWater(x, y)?.depth);
+    const snow = !wet && (this.snowCover > 0.4 || getSnowline(y) > 0.5 || getCave(x, y) === 'frost');
+    blow.wet = wet;
+    sfx.thud(wet);
+    this.hitstop = Math.max(this.hitstop, 0.06);
+    this.triggerShake(6.5, 0.18);
+    if (wet) {
+      this.waterRings.push({ x, y, life: 1 });
+      this.waterRings.push({ x, y, life: 0.7 });
+    } else this.pushDecal(x, y, 'crack', 24, 3.2, 0, '#8A7350');
+    const tones = wet ? ['#F2FBFF', '#A9DDF2', '#D6F3FB'] : snow ? ['#FFFFFF', '#DCE8F2', '#B9CBDA'] : ['#D9C292', '#B3925E', '#8A6B44'];
+    for (let i = 0; i < 16; i += 1) {
+      const a = (i / 16) * Math.PI * 2;
+      this.spawnParticle(x + Math.cos(a) * 7, y + Math.sin(a) * 4, Math.cos(a) * (70 + Math.random() * 70), Math.sin(a) * 40 - 24 - Math.random() * 40, tones[i % 3], 4 + (i % 3), 0.42, wet ? 'circle' : 'square', { gravity: 150, drag: 0.9 });
+    }
+    for (let i = 0; i < 7; i += 1) this.spawnParticle(x + (Math.random() - 0.5) * 14, y, (Math.random() - 0.5) * 120, -120 - Math.random() * 90, tones[2 - (i % 2)], 4, 0.55, wet ? 'circle' : 'square', { gravity: 420 });
+  }
+
   private executeCard(card: ComboCard, slotIndex: number, rhythmMul: number) {
     this.dismount();
     if (!isStrikeCard(card.actionId)) return;
     const meta = CARD_ACTIONS[card.actionId];
-    const weaponMeta = WEAPON_META[this.save.weapon];
+    const held = getHeld(this.save);
+    if (!this.releasing) this.dropBlow();
+    const { blow } = this;
+    // A heavy weapon has to go up first; the card is played, and paid for, when it comes down
+    if (held.heavy && !blow && BLOW_CARDS.has(card.actionId) && (card.uid === 'basic' || this.stamina >= meta.staminaCost * 0.55)) {
+      this.startBlow(card, slotIndex, rhythmMul);
+      return;
+    }
     const activePet = this.getActivePet();
 
     // Aggregate affixes on this card (+ active cooking meal buffs)
@@ -4874,18 +5029,19 @@ export class WildHearthEngine {
     const relicMeta = equippedRelicId ? RELIC_WEAPONS[equippedRelicId] : null;
     if (relicMeta) critPct += relicMeta.critBonus;
     const baseDmg =
-      (weaponMeta.baseDmg + weaponLevelBonus + (relicMeta?.dmgBonus ?? 0) + (activePet?.bonusDmg ?? 0)) *
+      (held.dmg + weaponLevelBonus + (relicMeta?.dmgBonus ?? 0) + (activePet?.bonusDmg ?? 0)) *
       levelScale *
       stat.damage *
       meta.dmgMul *
+      (blow ? (isBasicSwing ? held.heavy!.power : held.heavy!.cards) : 1) *
       getCardPowerMultiplier(card) *
       (1 + dmgPct / 100) *
       synMul *
       parryMul *
       rhythmMul;
 
-    const areaScale = 1 + areaPct / 100 + Math.min(0.18, tierRank * 0.045);
-    const speedFactor = weaponMeta.speedMul * (1 + speedPct / 100);
+    const areaScale = (1 + areaPct / 100 + Math.min(0.18, tierRank * 0.045)) * (blow ? 1.12 : 1);
+    const speedFactor = held.speed * (1 + speedPct / 100);
     this.attackCooldown = Math.max(0.18, meta.cooldown / speedFactor);
     this.rhythmPeriod = this.attackCooldown + 0.24;
     this.swingTimer = 0.22 + (tierRank >= 2 ? 0.04 : 0);
@@ -4936,10 +5092,10 @@ export class WildHearthEngine {
     }
 
     // Aim toward cursor in zoomed world coordinates
-    const { x: worldX, y: worldY } = this.getAimPoint();
-    this.pFacing = Math.atan2(worldY - this.py, worldX - this.px);
+    const { x: worldX, y: worldY } = blow?.aim ?? this.getAimPoint();
+    this.pFacing = blow?.angle ?? Math.atan2(worldY - this.py, worldX - this.px);
 
-    sfx.swing(this.save.weapon);
+    if (!blow) sfx.swing(this.save.weapon);
     if (!isBasicSwing) {
       sfx.elementCast(meta.element, tierRank);
     }
@@ -4950,7 +5106,7 @@ export class WildHearthEngine {
     const color = meta.accent;
 
     // Epic elemental cast particles + motion afterimages for higher-tier cards!
-    this.spawnElementalCastBurst(this.px, this.py, angle, meta.element, color, tierRank);
+    if (!blow || !isBasicSwing) this.spawnElementalCastBurst(this.px, this.py, angle, meta.element, color, tierRank);
     if (!isBasicSwing) {
       this.pushLight(this.px + Math.cos(angle) * 20, this.py + Math.sin(angle) * 16, 72 + tierRank * 24, ELEMENT_META[meta.element].color, 0.24 + tierRank * 0.08, 0.26 + tierRank * 0.06);
     }
@@ -5115,9 +5271,11 @@ export class WildHearthEngine {
         tierRank,
         delay,
         maxDelay: delay,
+        heavy: Boolean(blow),
       });
       if (w !== 'sword') {
         const count = isFire ? 3 : 2;
+        const struck = w === 'bow' ? new Set<number>() : undefined;
         for (let i = 0; i < count; i += 1) {
           const spread = (i - (count - 1) / 2) * 0.22;
           this.spawnProjectile(
@@ -5132,7 +5290,8 @@ export class WildHearthEngine {
             lifesteal,
             bonusSeed,
             tierRank,
-            meta.element
+            meta.element,
+            struck
           );
         }
       }
@@ -5233,15 +5392,20 @@ export class WildHearthEngine {
     }
 
     // Default: sweep
-    if (w === 'sword') {
+    if (blow) {
+      const { reach, radius } = held.heavy!;
+      this.damageEnemiesInArc(0, radius * areaScale, Math.PI * 2, baseDmg, critPct, lifesteal, seedDrop, 105, undefined, this.px + Math.cos(angle) * reach, this.py + Math.sin(angle) * reach * GROUND_SQUASH, isBasicSwing ? undefined : meta.element, GROUND_SQUASH);
+    } else if (w === 'sword') {
       this.spawnSlashArc(angle, 74 * areaScale, 1.95, color, 'arc', tierRank);
       this.damageEnemiesInArc(angle, 76 * areaScale, 1.95, baseDmg, critPct, lifesteal, seedDrop, 105, undefined, this.px, this.py, isBasicSwing ? undefined : meta.element);
       if (!isBasicSwing || tierRank >= 1) {
         this.triggerEnvImpact(this.px + Math.cos(angle) * 38, this.py + Math.sin(angle) * 38, 66 * areaScale, 'wind', angle, tierRank, meta.element);
       }
     } else if (w === 'bow') {
-      for (const offset of [-0.18, 0, 0.18]) {
-        this.spawnProjectile(angle + offset, 430, baseDmg * 0.72, 'arrow', color, false, undefined, critPct, lifesteal, seedDrop, tierRank, isBasicSwing ? undefined : meta.element);
+      // One shot, three arrows: whoever has one in them is passed over by the others
+      const struck = new Set<number>();
+      for (const offset of [0, -0.18, 0.18]) {
+        this.spawnProjectile(angle + offset, 430, baseDmg * 0.92, 'arrow', color, false, undefined, critPct, lifesteal, seedDrop, tierRank, isBasicSwing ? undefined : meta.element, struck);
       }
       if (tierRank >= 2) {
         this.triggerEnvImpact(this.px + Math.cos(angle) * 28, this.py + Math.sin(angle) * 28, 56 * areaScale, 'wind', angle, tierRank, meta.element);
@@ -5298,7 +5462,8 @@ export class WildHearthEngine {
     lifesteal: number,
     seedDropBonus: number,
     tierRank = 0,
-    element?: CardElement
+    element?: CardElement,
+    hitIds = new Set<number>()
   ) {
     this.projectiles.push({
       id: this.entityId++,
@@ -5313,7 +5478,7 @@ export class WildHearthEngine {
       kind,
       life: 0.75,
       maxLife: 0.75,
-      hitIds: new Set(),
+      hitIds,
       pierce,
       statusEffect,
       critBonus,
@@ -5439,8 +5604,17 @@ export class WildHearthEngine {
       : m.species === 'slime' || m.species === 'mushroom'
       ? 1.28
       : 0.96;
-    m.vx += Math.cos(hitAngle) * knockback * weightMul;
-    m.vy += Math.sin(hitAngle) * knockback * weightMul;
+    const shove = this.releasing ? getFling(m) : knockback * weightMul;
+    const away = this.releasing ? Math.atan2(m.y - this.py, m.x - this.px) : hitAngle;
+    m.vx += Math.cos(away) * shove;
+    m.vy += Math.sin(away) * shove;
+    if (this.releasing && shove > 300 && m.state !== 'stunned') {
+      // Off its feet for a moment, whatever it was about to do
+      m.state = 'recover';
+      m.stateTimer = 0.4;
+      m.jump = null;
+      m.rush = 0;
+    }
 
     this.hitCombo += 1;
     this.hitComboTimer = 2.6;
@@ -7246,6 +7420,11 @@ export class WildHearthEngine {
     }
     const dmg = full - soaked;
     this.save.hp -= dmg;
+    // Knocked out of the hands on its way up; once falling it falls
+    if (this.blow && !this.blow.struck && !isCommitted(this.blow)) {
+      this.dropBlow();
+      this.attackCooldown = 0.25;
+    }
     this.dismount();
     this.hitFlash = getSettings().flashes ? 0.18 : 0;
     this.hurtFlash = 1.0;
@@ -7259,6 +7438,7 @@ export class WildHearthEngine {
       this.save.gold -= lost;
       this.save.hp = this.getEffectiveMaxHp();
       this.knockoutFade = 1.0;
+      this.blow = null;
       this.jump = null;
       this.roof = null;
       this.flight = null;
@@ -7574,6 +7754,8 @@ export class WildHearthEngine {
       else this.cardCooldowns.set(uid, next);
     }
 
+    this.updateBlow(dt);
+
     // Delayed aimed heavy slams (crisp anticipation windup -> massive impact!)
     if (this.pendingSlams.length > 0) {
       const remaining: typeof this.pendingSlams = [];
@@ -7601,6 +7783,7 @@ export class WildHearthEngine {
           this.triggerShake(5.5 + ps.tierRank * 1.1, 0.2);
           this.zoomPunch = Math.max(this.zoomPunch, 0.048 + ps.tierRank * 0.008);
           this.hitstop = Math.max(this.hitstop, 0.048 + ps.tierRank * 0.006);
+          this.releasing = Boolean(ps.heavy);
           this.damageEnemiesInArc(
             0,
             ps.radius,
@@ -7616,6 +7799,7 @@ export class WildHearthEngine {
             ps.element,
             GROUND_SQUASH
           );
+          this.releasing = false;
           this.triggerEnvImpact(ps.x, ps.y, ps.radius, ps.isFire ? 'fire' : 'crack', ps.angle, ps.tierRank, ps.element);
         } else {
           remaining.push(ps);
@@ -7687,10 +7871,10 @@ export class WildHearthEngine {
     if (this.bufferedAction) {
       this.bufferedAction.timer -= dt;
       const ba = this.bufferedAction;
-      if (ba.type === 'dash' && this.dashCooldown <= 0 && this.dashTimer <= 0) {
+      if (ba.type === 'dash' && this.dashCooldown <= 0 && this.dashTimer <= 0 && !isCommitted(this.blow)) {
         this.bufferedAction = null;
         this.triggerDash();
-      } else if (ba.type === 'jump' && this.dashTimer <= 0 && (!this.jump || this.jump.phase === 'land')) {
+      } else if (ba.type === 'jump' && this.dashTimer <= 0 && !isCommitted(this.blow) && (!this.jump || this.jump.phase === 'land')) {
         this.bufferedAction = null;
         this.triggerJump();
       } else if (ba.type === 'card' && ba.slot !== undefined && this.attackCooldown <= 0 && !this.blocking) {
@@ -7725,7 +7909,12 @@ export class WildHearthEngine {
       this.steerFlight(this.flight, dt);
     } else {
       const move = this.drill || this.plunge > 0 || this.sit || (this.jump?.dive && (this.jump.phase === 'air' || this.jump.t < STUCK)) ? { x: 0, y: 0 } : this.jump?.push ?? this.getMoveVector();
-      const baseSpeed = this.save.weapon === 'bow' ? 231 : 210;
+      const baseSpeed = getHeld(this.save).walk * (this.blow && !(this.jump && this.jump.phase !== 'land') ? getBlowWalk(this.blow.t) : 1);
+      if (this.blow && this.blow.t >= DROP && this.blow.t < TOUCH) {
+        // One step into it
+        this.px += Math.cos(this.blow.angle) * 100 * dt;
+        this.py += Math.sin(this.blow.angle) * 75 * dt;
+      }
       const windSpeedMul = activeAura === 'aura_wind' ? 1 + Math.min(0.24, 0.12 * auraScale) : 1.0;
       const mealSpeedMul = 1 + (this.save.activeMealBuff?.speedPct ?? 0) / 100;
       const chill = this.chillTimer > 0 ? 0.62 : 1;
@@ -7826,7 +8015,7 @@ export class WildHearthEngine {
     this.updateLivingWorld(dt);
 
     // Update facing toward mouse in zoomed world space
-    if (this.dig || this.chop || this.planting || this.gather || this.sit) {
+    if (this.dig || this.chop || this.planting || this.gather || this.sit || (this.blow && this.blow.t < READY)) {
       // Eyes on the work
     } else if (this.pointerAim) {
       const { x: wx, y: wy } = this.screenToWorld(this.mouseX, this.mouseY);
@@ -8810,6 +8999,7 @@ export class WildHearthEngine {
       timeOfDay: this.save.timeOfDay,
       dayCount: this.save.dayCount,
       weapon: this.save.weapon,
+      heldWeapon: getHeld(this.save).id,
       controlMode: this.save.controlMode,
       comboCursor: this.comboCursor,
       comboSlotCount: unlocked,
@@ -10905,15 +11095,67 @@ export class WildHearthEngine {
 
   /** Held back and out of the way, behind the body, while jumping. */
   private drawTrailingWeapon(ctx: CanvasRenderingContext2D, [x, y, angle]: [number, number, number]) {
-    const { weapon } = this.save;
-    const sprite = getLoadedSprite(weapon === 'sword' ? 'weaponSword' : weapon === 'bow' ? 'weaponBow' : 'weaponStaff');
-    if (!sprite) return;
-    const size = weapon === 'staff' ? 30 : 28;
+    if (getHeld(this.save).heavy) {
+      this.drawHeavyBlade(ctx, ON_BACK, 0, 1);
+      return;
+    }
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate(angle + (weapon === 'bow' ? 0 : Math.PI / 4));
-    ctx.drawImage(sprite, Math.round(-size * 0.22), Math.round(-size * 0.78), size, size);
+    this.drawHeldWeapon(ctx, angle);
     ctx.restore();
+  }
+
+  /** The weapon in hand, with the hand at the origin. */
+  private drawHeldWeapon(ctx: CanvasRenderingContext2D, angle: number) {
+    const { sprite: key, tall, grip, turn } = getHeld(this.save);
+    const sprite = getLoadedSprite(key);
+    if (!sprite) return;
+    const wide = (sprite.width / sprite.height) * tall;
+    ctx.rotate(angle + turn);
+    ctx.drawImage(sprite, Math.round(-wide * grip[0]), Math.round(-tall * grip[1]), Math.round(wide), tall);
+  }
+
+  /** A heavy blade by the pose of the arms. The context stands at the hero's feet, not mirrored. */
+  private drawHeavyBlade(ctx: CanvasRenderingContext2D, pose: BladePose, angle: number, side: 1 | -1 | 0) {
+    const { sprite: key, tall, grip } = getHeld(this.save);
+    const sprite = getLoadedSprite(key);
+    if (!sprite) return;
+    const { blow } = this;
+    const length = tall * grip[1];
+    if (blow && blow.t > DROP + 0.02 && blow.t < TOUCH + 0.05) {
+      // The air behind the edge
+      const edge: Array<[number, number]> = [];
+      const inner: Array<[number, number]> = [];
+      for (let i = 0; i <= 6; i += 1) {
+        const l = getBladeLine(getBlowPose(Math.max(DROP, Math.min(blow.t, TOUCH) - (6 - i) * 0.008), blow.from), angle, length, side);
+        edge.push([l.x + l.dx, l.y + l.dy]);
+        inner.unshift([l.x + l.dx * 0.55, l.y + l.dy * 0.55]);
+      }
+      ctx.save();
+      ctx.globalAlpha *= blow.t < TOUCH ? 0.5 : 0.5 * (1 - (blow.t - TOUCH) / 0.05);
+      ctx.fillStyle = '#FFF3CC';
+      ctx.beginPath();
+      [...edge, ...inner].forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.fill();
+      ctx.restore();
+    }
+    const line = getBladeLine(pose, angle, length, side);
+    // The point is under the ground while it is stuck
+    const sunk = blow && blow.t >= TOUCH && blow.t < 0.76 ? 0.14 : 0;
+    const wide = (sprite.width / sprite.height) * tall;
+    ctx.save();
+    ctx.translate(Math.round(line.x), Math.round(line.y));
+    ctx.rotate(Math.atan2(line.dy, line.dx) + Math.PI / 2);
+    ctx.scale(1, Math.max(0.5, Math.min(1, Math.hypot(line.dx, line.dy) / length)));
+    ctx.drawImage(sprite, 0, sprite.height * sunk, sprite.width, sprite.height * (1 - sunk), Math.round(-wide / 2), Math.round(-tall * (grip[1] - sunk)), Math.round(wide), Math.round(tall * (1 - sunk)));
+    ctx.restore();
+    if (!sunk || blow!.wet) return;
+    // Earth heaped up round it
+    const k = 1 - sunk / grip[1];
+    ctx.fillStyle = '#6E5436';
+    for (const [x, y, w] of [[-9, 0, 18], [-6, -3, 12], [-3, -5, 5]]) ctx.fillRect(Math.round(line.x + line.dx * k + x), Math.round(line.y + line.dy * k + y), w, 4);
+    ctx.fillStyle = '#9A7B50';
+    for (const [x, y, w] of [[-8, -1, 6], [-4, -4, 5], [3, -1, 4]]) ctx.fillRect(Math.round(line.x + line.dx * k + x), Math.round(line.y + line.dy * k + y), w, 2);
   }
 
   private drawPlayer(ctx: CanvasRenderingContext2D) {
@@ -11042,6 +11284,8 @@ export class WildHearthEngine {
     }
 
     const dig = this.dig && this.dig.t >= 0 ? getDigPose(this.dig.t) : this.chop && this.chop.t >= 0 ? getChopPose(this.chop.t) : null;
+    const { heavy } = getHeld(this.save);
+    const blowPose = this.blow && heavy ? getBlowPose(this.blow.t, this.blow.from) : null;
     const isAttacking = this.swingTimer > 0 || this.dashTimer > 0 || poseActive || Boolean(dig?.lunge);
     const stoop = this.gather && getStoop(this.gather);
     const kneel = this.planting ? Math.sin(Math.min(1, this.planting.t / 0.72) * Math.PI) : stoop ?? 0;
@@ -11049,13 +11293,13 @@ export class WildHearthEngine {
       ? { sprite: 'heroLand' as const, turn: 0, wide: 1 + kneel * 0.04, tall: 1 - kneel * 0.08, lift: 0, hand: [-13, -18, 3.5] as [number, number, number] }
       : this.sit ? getSitPose(this.sit) : this.jump && !isAttacking && !this.blocking ? getJumpPose(this.jump) : null;
     const isWalkingFrame = this.pMoveAmp > 0.25 && Math.sin(this.pBob) > 0;
-    const activeHeroKey = leap ? leap.sprite : isAttacking ? 'heroAttack' : isWalkingFrame ? 'heroWalk' : 'hero';
+    const activeHeroKey = blowPose ? blowPose.sprite === 'hero' && isWalkingFrame ? 'heroWalk' : blowPose.sprite : leap ? leap.sprite : isAttacking ? 'heroAttack' : isWalkingFrame ? 'heroWalk' : 'hero';
     const heroSprite = this.getHero(activeHeroKey) ?? this.getHero('hero');
     const heroFlashKey = getLoadedSprite(activeHeroKey) ? activeHeroKey : 'hero';
     const facingLeft = Math.cos(this.pFacing) < -0.15;
     const invulnBlink = this.invulnTimer > 0.08 && Math.floor(this.elapsed * 18) % 2 === 0;
     // Snappy cubic swing curve: anticipation windup -> explosive whip-through -> soft settle
-    const swingProg = this.swingTimer > 0 ? Math.max(0, Math.min(1, 1 - this.swingTimer / 0.22)) : 0;
+    const swingProg = this.swingTimer > 0 && !blowPose ? Math.max(0, Math.min(1, 1 - this.swingTimer / 0.22)) : 0;
     const swingEase = swingProg < 0.22
       ? -0.35 * (swingProg / 0.22)
       : -0.35 + (1 - Math.pow(1 - (swingProg - 0.22) / 0.78, 3)) * 1.35;
@@ -11063,23 +11307,39 @@ export class WildHearthEngine {
     const blockSpring = this.blocking ? Math.min(1, blockElapsed / 0.09) : 0;
     const blockBrace = this.blocking ? 1 + Math.sin(blockSpring * Math.PI) * 0.08 : 1;
 
+    // A heavy blade rests on the shoulder, and blocks standing upright in front
+    const blade: BladePose | null = !heavy || dig || leap || this.swimming ? null : blowPose ?? (this.heroPose === 'spin' ? FLAT : this.swingTimer > 0 ? null : this.blocking ? WALL : this.dashTimer > 0 ? TRAILING : SHOULDER);
+    const bladeAngle = this.blow ? this.blow.angle : this.heroPose === 'spin' ? this.pFacing + poseSpinRot : facingLeft ? Math.PI : 0;
+    const bladeBehind = Boolean(blade) && !this.blocking && (blade!.tilt > 1.6 || Math.sin(bladeAngle) < (blade === FLAT ? 0 : -0.4));
+    const jolt = blowPose ? Math.round(Math.sin(this.elapsed * 75) * blowPose.jolt) : 0;
+    const putBlade = () => {
+      if (!blade) return;
+      ctx.save();
+      if (invulnBlink) ctx.globalAlpha = 0.55;
+      ctx.translate(Math.round(this.px) + jolt, Math.round(this.py + 13 - bob - poseJumpY));
+      ctx.rotate((facingLeft ? -1 : 1) * (blowPose?.lean ?? 0));
+      this.drawHeavyBlade(ctx, blade, bladeAngle, blade === FLAT ? 0 : facingLeft ? -1 : 1);
+      ctx.restore();
+    };
+    if (bladeBehind) putBlade();
+
     ctx.save();
     if (invulnBlink) ctx.globalAlpha = 0.55;
-    ctx.translate(Math.round(this.px), Math.round(this.py + 13 - bob - poseJumpY));
+    ctx.translate(Math.round(this.px) + jolt, Math.round(this.py + 13 - bob - poseJumpY));
     if (facingLeft) {
       ctx.scale(-1, 1);
     }
     if (heroSprite) {
-      const targetH = leap ? Math.round(heroSprite.height * HERO_SCALE) : isAttacking ? 58 : 56;
+      const targetH = leap || blowPose ? Math.round(heroSprite.height * HERO_SCALE) : isAttacking ? 58 : 56;
       const dw = Math.round((heroSprite.width / heroSprite.height) * targetH);
       const breath = 1 + Math.sin(this.elapsed * 3.8) * 0.022;
       const waddle = isAttacking || this.blocking ? 0 : Math.sin(this.pBob) * 0.072 * this.pMoveAmp;
-      const swingLean = this.swingTimer > 0 ? 0.16 * swingEase : 0;
+      const swingLean = blowPose ? blowPose.lean : this.swingTimer > 0 ? 0.16 * swingEase : 0;
       const slamSquash = this.heroPose === 'slam' && poseP > slamLand ? Math.sin(((poseP - slamLand) / (1 - slamLand)) * Math.PI) : 0;
       const blockSquashX = this.blocking ? 1.07 * blockBrace : 1;
       const blockSquashY = this.blocking ? 0.93 / Math.max(0.95, blockBrace * 0.98) : 1;
       const stretchX = ((this.dashTimer > 0 || this.heroPose === 'lunge' ? 1.18 : (2 - breath) - bob * 0.015) + slamSquash * 0.2) * blockSquashX;
-      const stretchY = ((this.dashTimer > 0 || this.heroPose === 'lunge' ? 0.86 : breath + bob * 0.015) - slamSquash * 0.16 - (dig?.squash ?? 0)) * blockSquashY;
+      const stretchY = ((this.dashTimer > 0 || this.heroPose === 'lunge' ? 0.86 : breath + bob * 0.015) - slamSquash * 0.16 - (dig?.squash ?? 0) - (blowPose?.squash ?? 0)) * blockSquashY;
       if (leap) {
         const mid = targetH / 2;
         const planted = leap.sprite === 'heroLand' || leap.sprite === 'heroSit';
@@ -11112,6 +11372,7 @@ export class WildHearthEngine {
     }
     ctx.restore();
 
+    if (blade && !bladeBehind) putBlade();
     if (this.swimming || leap) return;
     if (dig) {
       // The weapon hangs away while both hands are on the pick or the axe
@@ -11128,20 +11389,14 @@ export class WildHearthEngine {
     const handOffsetX = isAttacking ? (facingLeft ? -11 : 11) : (facingLeft ? -6 : 6);
     const handOffsetY = isAttacking ? 6 : (heroSprite ? 5 : 0);
     const swing = this.swingTimer > 0 ? this.swingAngleOffset * (1 - swingEase * 0.92) : 0;
-    const wSpriteKey =
-      this.save.weapon === 'sword'
-        ? 'weaponSword'
-        : this.save.weapon === 'bow'
-        ? 'weaponBow'
-        : 'weaponStaff';
-    const wSprite = getLoadedSprite(wSpriteKey);
+    const wSprite = getLoadedSprite(getHeld(this.save).sprite);
     const weaponAngle = this.pFacing + swing + poseSpinRot + poseLean * 1.4;
 
     // Crisp tapered weapon motion smear ribbon while swinging melee/staff
-    if (this.swingTimer > 0 && swingProg > 0.16 && swingProg < 0.85 && this.save.weapon !== 'bow') {
+    if (!blade && this.swingTimer > 0 && swingProg > 0.16 && swingProg < 0.85 && this.save.weapon !== 'bow') {
       const smearFade = Math.sin(((swingProg - 0.16) / 0.69) * Math.PI);
       const smearColor = this.heroPoseTierRank >= 1 ? this.heroPoseColor : '#FFF3CC';
-      const smearR = this.save.weapon === 'staff' ? 32 : 34;
+      const smearR = heavy ? 52 : this.save.weapon === 'staff' ? 32 : 34;
       const arcStart = weaponAngle - (this.swingAngleOffset >= 0 ? 1.15 : -1.15);
       ctx.save();
       ctx.translate(Math.round(this.px), Math.round(this.py - bob - poseJumpY));
@@ -11177,11 +11432,10 @@ export class WildHearthEngine {
       ctx.fill();
       ctx.restore();
     }
-    if (wSprite) {
-      const rotOffset = this.save.weapon === 'bow' ? 0 : Math.PI / 4;
-      ctx.rotate(weaponAngle + rotOffset);
-      const sz = this.save.weapon === 'staff' ? 30 : 28;
-      ctx.drawImage(wSprite, Math.round(-sz * 0.22), Math.round(-sz * 0.78), sz, sz);
+    if (blade) {
+      // Already drawn
+    } else if (wSprite) {
+      this.drawHeldWeapon(ctx, weaponAngle);
     } else {
       drawWeaponOnHero(ctx, this.save.weapon, this.pFacing + poseSpinRot, swing);
     }

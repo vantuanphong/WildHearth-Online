@@ -1,3 +1,4 @@
+import type { WeaponId } from '../game/weapons';
 import { BossMaterialId, CardActionId, CookingRecipeId, CropId, FishId, JuiceId, WoodId, YardId, ShellId, WaterSkill, WeaponType, WeatherType, OreId } from '../game/types';
 
 export type PixelItemKind =
@@ -52,7 +53,7 @@ export function WaterGlyph({ skill, className = '' }: { skill: WaterSkill; class
   return <img src={skillUrls[`../assets/skills/water_${skill}.png`]} alt="" draggable={false} className={`item-art ${className}`} />;
 }
 
-export function WeaponGlyph({ weapon, className = '' }: { weapon: WeaponType | `relic_${WeaponType}`; className?: string }) {
+export function WeaponGlyph({ weapon, className = '' }: { weapon: WeaponId | `relic_${WeaponType}`; className?: string }) {
   return <img src={itemUrls[`../assets/items/${weapon}.png`]} alt="" draggable={false} className={`item-art ${className}`} />;
 }
 

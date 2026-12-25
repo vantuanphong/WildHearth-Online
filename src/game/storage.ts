@@ -18,6 +18,7 @@ import { readHives, readShells, readShore } from './gather';
 import { readStory } from './story';
 import { readFavors } from './favors';
 import { readOres, readTrades } from './trades';
+import { readArms, readFamily, readHeld } from './weapons';
 import { TEAM_SIZE, TRAITS, pickActive, sizeFromUid, traitsFromUid } from './pets';
 
 const STORAGE_KEY = 'wildhearth_online_save_v1';
@@ -137,6 +138,7 @@ export function parseSave(raw: string): PlayerSave | null {
       bow: clampWeaponLvl(parsed.weaponLevels?.bow),
       staff: clampWeaponLvl(parsed.weaponLevels?.staff),
     };
+    const arms = readArms(parsed.arms);
     const rawBuff = parsed.activeMealBuff;
     const activeMealBuff =
       rawBuff &&
@@ -158,6 +160,9 @@ export function parseSave(raw: string): PlayerSave | null {
     return writeBookFor({
       ...base,
       ...parsed,
+      weapon: readFamily(parsed.weapon),
+      arms,
+      held: readHeld(parsed.held, arms),
       book: parsed.book === undefined ? undefined : readBook(parsed.book),
       slain: parsed.slain === undefined ? undefined : readSlain(parsed.slain),
       level,

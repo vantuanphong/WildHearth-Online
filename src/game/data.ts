@@ -66,9 +66,6 @@ export const WEAPON_META: Record<
     short: string;
     blockName: string;
     color: string;
-    baseDmg: number;
-    range: number;
-    speedMul: number;
     desc: string;
   }
 > = {
@@ -77,9 +74,6 @@ export const WEAPON_META: Record<
     short: 'Sword',
     blockName: 'Steel Guard',
     color: '#D4A373',
-    baseDmg: 17,
-    range: 70,
-    speedMul: 1.0,
     desc: 'Balanced melee strikes with wide sweeps and sturdy blocking.',
   },
   bow: {
@@ -87,9 +81,6 @@ export const WEAPON_META: Record<
     short: 'Bow',
     blockName: 'Gale Ward',
     color: '#6BBF73',
-    baseDmg: 14,
-    range: 240,
-    speedMul: 1.15,
     desc: 'Agile ranged shots ideal for weakening monsters to tame.',
   },
   staff: {
@@ -97,9 +88,6 @@ export const WEAPON_META: Record<
     short: 'Staff',
     blockName: 'Verdant Veil',
     color: '#65AFFF',
-    baseDmg: 15,
-    range: 205,
-    speedMul: 0.96,
     desc: 'Arcane blasts and support magic that boosts nearby crops.',
   },
 };
